@@ -49,7 +49,11 @@ jobs:
           # On the Intel image Homebrew builds from source and reports a failed
           # link of the keg-only openssl@3 although Python and Tk are installed.
           # Accept that exit status only when the runtime itself is proven below.
-          brew install --overwrite python@3.12 python-tk@3.12 || echo "brew reported a non-zero status; verifying the runtime"
+          if ! brew install --overwrite python@3.12 python-tk@3.12; then
+            echo "brew reported a non-zero status; linking openssl@3 and completing the install"
+            brew link --overwrite openssl@3 || true
+            brew install --overwrite python@3.12 python-tk@3.12 || true
+          fi
           "$(brew --prefix python@3.12)/bin/python3.12" -c 'import ssl, tkinter; print(ssl.OPENSSL_VERSION, tkinter.TkVersion)'
           "$(brew --prefix python@3.12)/bin/python3.12" -m venv .venv-macos
           .venv-macos/bin/python -m pip install --upgrade pip
