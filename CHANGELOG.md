@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.6.7 — Figure Studio 0.2.8
+
 - Add multi-group statistics to Figure Studio: one-way ANOVA with Tukey HSD or Dunnett comparisons and Kruskal–Wallis with Dunn comparisons for three or more independent groups, each reporting its omnibus test.
 - Add the Fisher exact test for independent yes/no (0/1) outcomes, with the difference of proportions, a Newcombe 95% interval and the odds ratio.
 - Add the exact McNemar test for paired yes/no outcomes, with the paired difference of proportions and its Newcombe 95% interval.
