@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add multi-group statistics to Figure Studio: one-way ANOVA with Tukey HSD or Dunnett comparisons and Kruskal–Wallis with Dunn comparisons for three or more independent groups, each reporting its omnibus test.
+- Add the Fisher exact test for independent yes/no (0/1) outcomes, with the difference of proportions, a Newcombe 95% interval and the odds ratio.
+- Add the exact McNemar test for paired yes/no outcomes, with the paired difference of proportions and its Newcombe 95% interval.
+- Report the omnibus test for three or more paired conditions: repeated-measures ANOVA with the Greenhouse–Geisser correction beside paired t-tests and the Friedman test beside Wilcoxon tests.
+- Add two-way ANOVA with interaction for independent data with a facet column: Type III sums of squares for unbalanced designs, partial eta squared, and Holm-adjusted comparisons within each facet from the pooled error.
+- Recognise a sample-ID column in pasted statistics data without opening the column settings.
+- Offer the new methods as recommendation cards in the existing workflow. Choosing Tukey or Dunnett sets the matching comparison range; changing the range keeps the choice by moving to its counterpart.
+- Record the interval scope of every result, so simultaneous Tukey/Dunnett intervals and individual intervals are described correctly in the summary and the exported report.
+
 ## v1.6.6 — Figure Studio 0.2.7
 
 - Retain the validated canvas after pure object/label translation instead of rebuilding the entire SVG and inspector on pointer-up. Structural/dependent graphics retain canonical rendering.

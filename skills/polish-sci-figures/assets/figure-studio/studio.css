@@ -605,6 +605,9 @@ input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; }
 #statisticsDialog details summary { cursor:pointer; font-size:var(--fs-font-xs); color:var(--fs-text-secondary); }
 #statisticsDialog h3 { margin:var(--fs-space-4) 0 var(--fs-space-3); font-size:var(--fs-font-md); }
 #statisticsDialog .statistics-method-cards { display:grid; gap:var(--fs-space-2); }
+/* Four or five multi-group choices stay visible together instead of scrolling. */
+#statisticsDialog .statistics-method-cards.is-many { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; }
+@media (max-width:760px) { #statisticsDialog .statistics-method-cards.is-many { grid-template-columns:1fr; } }
 #statisticsDialog .statistics-method-card { display:grid; gap:var(--fs-space-1); padding:var(--fs-space-3) var(--fs-space-4); border:1px solid var(--fs-stroke-subtle); border-radius:var(--fs-radius-lg); background:var(--fs-surface-raised); text-align:left; white-space:normal; transition:border-color var(--fs-motion-hover) ease,background var(--fs-motion-hover) ease; }
 #statisticsDialog .statistics-method-card:hover:not(:disabled) { border-color:var(--fs-stroke-strong); background:var(--fs-hover); }
 #statisticsDialog .statistics-method-card[aria-pressed="true"] { border-color:var(--fs-accent); background:var(--fs-accent-selected-bg); box-shadow:inset 3px 0 var(--fs-accent); }
