@@ -267,6 +267,7 @@ jobs:
       - name: Figure Studio analysis and data reflow
         run: |
           python scripts/test_studio_statistics.py
+          python scripts/test_studio_multigroup_statistics.py
           python scripts/test_studio_render_statistics_cache.py
           python scripts/test_studio_updates.py
           python scripts/test_studio_image_links.py

@@ -17,7 +17,10 @@ const record = {binding:'current', data_sha256:'synthetic', config:{}, analysis:
 }]}}};
 const original = JSON.stringify(record);
 const document = new JSDOM('').window.document;
-const report = vm.runInNewContext(source.slice(start,end)+'\nstatisticsReport', {document, StudioI18n:i18n, T:i18n.t});
+// The report shares its omnibus and interval wording with the on-screen summary.
+const helpers = [['function statisticalPText(','function statisticalSymbol('],['function statisticalMethodName(','function methodOrder('],['  function statisticsOmnibusText(','  function statisticsRows(']]
+  .map(([from,to]) => { const at = source.indexOf(from), stop = source.indexOf(to, at); assert.ok(at >= 0 && stop > at, from); return source.slice(at, stop); }).join('\n');
+const report = vm.runInNewContext(helpers+'\n'+source.slice(start,end)+'\nstatisticsReport', {document, StudioI18n:i18n, T:i18n.t});
 for (const language of ['en','zh-CN']) {
   i18n.setLanguage(language);
   const output = new JSDOM(report(record,'用户图名')).window.document;
@@ -33,4 +36,18 @@ for (const language of ['en','zh-CN']) {
   }
 }
 assert.equal(JSON.stringify(record), original, 'report localization must not alter analysis data');
-console.log('Statistical report bilingual rendering, columns, precision and provenance passed');
+const multi = {binding:'current', data_sha256:'synthetic', config:{}, analysis:{correction:'Tukey HSD', primary_test:{name:'One-way ANOVA; Tukey HSD pairwise comparisons',
+  omnibus:{name:'One-way ANOVA', statistic:63.2938, statistic_label:'F', degrees_of_freedom:[3,20], p:2.18e-10},
+  pairwise:[{group_a:'A', group_b:'B', n_a:6, n_b:6, statistic:1.1167, estimand:'mean(group_b) - mean(group_a)', estimate:1.1167, ci95:[.2524,1.9809], ci_scope:'simultaneous 95% CI within this comparison family', p_method:'Tukey-Kramer studentized range', p_family:.0086, p:.0086}]}}};
+const binary = {binding:'current', data_sha256:'synthetic', config:{}, analysis:{correction:'Holm', primary_test:{name:'Fisher exact test; Holm-adjusted pairwise comparisons',
+  pairwise:[{group_a:'A', group_b:'B', n_a:12, n_b:11, events_a:2, events_b:9, estimand:'proportion(group_b) - proportion(group_a)', estimate:.6515, ci95:[.2437,.8286], ci_scope:'unadjusted pairwise 95% CI', odds_ratio:22.5, p_method:'Fisher exact, two-sided', p_raw:.0033, p:.0033}]}}};
+for (const [language, omnibus, joint, events, proportion] of [['en','Overall test: One-way ANOVA, F = 63.3, P = 2.18 × 10⁻¹⁰','simultaneous within each set','Events (first / second)','Proportion-difference 95% CIs are individual'],['zh-CN','总体检验：单因素方差分析，F = 63.3，P = 2.18 × 10⁻¹⁰','同一组比较内的联合区间','事件数（前组 / 后组）','比例差的 95% CI 为单项区间']]) {
+  i18n.setLanguage(language);
+  const first = new JSDOM(report(multi,'Tukey')).window.document.body.textContent;
+  for (const value of [omnibus, joint]) assert.ok(first.includes(value), value);
+  assert.ok(!/individual intervals|单项区间/.test(first), 'simultaneous intervals are never described as individual');
+  const second = new JSDOM(report(binary,'Fisher')).window.document.body.textContent;
+  for (const value of [events, proportion, '2 / 9', '22.5']) assert.ok(second.includes(value), value);
+  assert.ok(!/Overall test|总体检验|Mean-difference|均值差/.test(second), 'no omnibus or mean wording for a two-proportion test');
+}
+console.log('Statistical report bilingual rendering, columns, precision, omnibus, interval scope and provenance passed');

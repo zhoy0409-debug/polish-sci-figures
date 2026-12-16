@@ -154,10 +154,16 @@ Analysis of observations requires a confirmed independent or paired design, grou
 | --- | --- | --- |
 | Independent groups | Welch *t* test | Difference in means |
 | Independent groups | Mann–Whitney *U* test | Distributional or rank differences; generally not equivalent to a median test |
+| Independent, three or more groups | One-way ANOVA with Tukey HSD | All pairwise mean differences; assumes similar group variances |
+| Independent, three or more groups | One-way ANOVA with Dunnett test | Each group mean against one control; assumes similar group variances |
+| Independent, three or more groups | Kruskal–Wallis with Dunn test | Pairwise rank differences among several groups (Holm-adjusted) |
+| Independent groups, yes/no outcome | Fisher exact test | Difference between two proportions |
+| Independent groups with a facet column (second factor) | Two-way ANOVA | Both main effects, their interaction, and group differences within each facet |
 | Paired observations | Paired *t* test | Mean paired difference |
 | Paired observations | Wilcoxon signed-rank test | Rank-based location of paired differences, subject to the method's assumptions |
+| Paired observations, yes/no outcome | McNemar test | Difference between proportions of the same samples under two conditions |
 
-For all-pairs or specified-control comparisons, **one Holm correction covers every comparison requested, including those within different facets**. Different facets are not combined into cross-facet comparisons. Recommendations follow the design and estimation target, not the smallest *P* value. Complete pairwise results can be displayed as letter groups, hashes, stars, or explicit *P* values. An omnibus ANOVA *P* value is not a pairwise result, and shared letters do not establish equivalence.
+For all-pairs or specified-control comparisons, **one Holm correction covers every comparison requested, including those within different facets**; Tukey and Dunnett use their own adjustment, with a further factor for the number of facets. With three or more groups the multi-group procedures appear among the recommendations and report their overall test; three or more paired conditions report a repeated-measures ANOVA (Greenhouse–Geisser corrected) beside paired *t* tests and the Friedman test beside Wilcoxon tests. Different facets are not combined into cross-facet comparisons. Recommendations follow the design and estimation target, not the smallest *P* value. Complete pairwise results can be displayed as letter groups, hashes, stars, or explicit *P* values. An omnibus ANOVA *P* value is not a pairwise result, and shared letters do not establish equivalence.
 
 Existing comparisons can be connected through column mapping, with the method and correction status declared. Linked external results and retained split-facet results become stale when the corresponding chart data change; old significance is not carried forward. Result templates for SHAP, GSEA, model intervals, diagnostic synthesis, and similar analyses present supplied outputs rather than replacing the upstream model. See the [local analysis protocol and method scope](skills/polish-sci-figures/references/figure_studio.md#analyze-observations-or-connect-comparison-results).
 

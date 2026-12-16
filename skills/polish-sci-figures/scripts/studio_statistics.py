@@ -4,6 +4,18 @@ No model is inferred from a plot or from the resulting P values. Unit identity,
 design and the comparison family must be confirmed before raw-data analysis.
 References: scipy.stats.ttest_ind, ttest_rel, mannwhitneyu, wilcoxon;
 statsmodels.stats.multitest.multipletests (Holm step-down adjustment).
+Multi-group procedures: scipy.stats.f_oneway with tukey_hsd (Tukey-Kramer) or
+dunnett; scipy.stats.kruskal with Dunn's rank-sum comparisons (Dunn 1964, tie
+corrected); scipy.stats.fisher_exact for binary outcomes with a Newcombe
+hybrid-score interval for the difference of proportions (Newcombe 1998).
+Paired designs: exact McNemar test on discordant pairs with Newcombe's
+paired-difference interval (1998, method 10); three or more paired conditions
+also report scipy.stats.friedmanchisquare or a one-way repeated-measures ANOVA
+with the Greenhouse-Geisser correction as their omnibus test.
+Two factors: a fixed-effects two-way ANOVA with interaction, Type III sums of
+squares from sum-to-zero contrasts (the convention of SAS, SPSS and Prism for
+unbalanced data), followed by simple-effect comparisons within each level of
+the second factor that use the model's pooled error.
 """
 from __future__ import annotations
 
@@ -31,9 +43,28 @@ METHOD_NAMES = {
     'mannwhitney': 'Mann–Whitney U distribution test',
     'paired_t': 'Paired t-test',
     'wilcoxon': 'Wilcoxon signed-rank test',
+    'tukey': 'One-way ANOVA with Tukey HSD comparisons',
+    'dunnett': 'One-way ANOVA with Dunnett comparisons',
+    'dunn': 'Kruskal–Wallis test with Dunn comparisons',
+    'fisher': 'Fisher exact test',
+    'mcnemar': 'McNemar exact test',
+    'twoway': 'Two-way ANOVA',
 }
 METHOD_DESIGNS = {'welch': 'independent', 'mannwhitney': 'independent',
-                  'paired_t': 'paired', 'wilcoxon': 'paired'}
+                  'paired_t': 'paired', 'wilcoxon': 'paired',
+                  'tukey': 'independent', 'dunnett': 'independent',
+                  'dunn': 'independent', 'fisher': 'independent', 'mcnemar': 'paired',
+                  'twoway': 'independent'}
+BINARY_METHODS = {'independent': 'fisher', 'paired': 'mcnemar'}
+# Procedures that analyse every group of a facet together. Their comparison
+# family is part of the method: Tukey is all-pairs, Dunnett is many-to-one.
+GROUP_METHODS = {'tukey': 'all_pairs', 'dunnett': 'control', 'dunn': None}
+TEST_NAMES = {
+    'tukey': 'One-way ANOVA; Tukey HSD pairwise comparisons',
+    'dunnett': 'One-way ANOVA; Dunnett comparisons with control',
+    'dunn': 'Kruskal–Wallis test; Dunn pairwise comparisons, Holm-adjusted',
+    'twoway': 'Two-way ANOVA; comparisons within each facet from the pooled error, Holm-adjusted',
+}
 RAW_KEYS = {'mode', 'group', 'value', 'unit', 'design', 'method', 'family',
             'control', 'facet', 'order', 'design_confirmed', 'unit_role', 'goal',
             'filter_column', 'filter_value', 'unit_mode', 'outcome_type'}
@@ -106,14 +137,32 @@ def holm(values):
     return output
 
 
-def recommendations(design, goal='mean'):
-    """Order by declared design/estimand, never by observed significance."""
+def recommendations(design, goal='mean', groups=2, family='all_pairs', outcome_type='continuous', facet=False):
+    """Order by declared design/estimand, never by observed significance.
+
+    With three or more independent groups the matching multi-group procedure
+    follows each two-sample method; two-group requests are unchanged.
+    """
     if design not in ('independent', 'paired') or goal not in ('mean', 'distribution'):
         return []
-    methods = ['welch', 'mannwhitney'] if design == 'independent' else ['paired_t', 'wilcoxon']
-    if goal == 'distribution':
-        methods.reverse()
+    if outcome_type == 'binary':
+        methods = [BINARY_METHODS[design]]
+    elif design == 'paired':
+        methods = ['paired_t', 'wilcoxon']
+        if goal == 'distribution':
+            methods.reverse()
+    else:
+        many = isinstance(groups, int) and groups >= 3
+        mean = ['welch'] + (['twoway'] if facet else []) + ((['dunnett', 'tukey'] if family == 'control' else ['tukey', 'dunnett']) if many else [])
+        rank = ['mannwhitney'] + (['dunn'] if many else [])
+        methods = rank if outcome_type == 'ordinal' else rank + mean if goal == 'distribution' else mean + rank
     conditions = {
+        'tukey': ('多组均值的全部两两比较；单因素方差分析后用 Tukey HSD 控制整体错误率，要求各组方差相近。', 'All pairwise mean comparisons after one-way ANOVA; Tukey HSD controls the family-wise error rate and assumes similar group variances.'),
+        'dunnett': ('各组均值分别与同一对照组比较；Dunnett 法控制整体错误率，要求各组方差相近。', 'Compare each group mean with one control; Dunnett controls the family-wise error rate and assumes similar group variances.'),
+        'dunn': ('多组分布的秩比较；Kruskal–Wallis 检验后用 Dunn 法两两比较并作 Holm 校正。', 'Rank comparison of several distributions; Dunn comparisons after Kruskal–Wallis with Holm adjustment.'),
+        'twoway': ('同时分析组别与分层两个因素及其交互作用；各分层内的组间比较使用模型的合并误差，要求各单元格方差相近。', 'Analyse the group factor, the facet factor and their interaction together; comparisons within each facet use the model pooled error and assume similar cell variances.'),
+        'mcnemar': ('比较同一研究单位在两种条件下的是／否比例；只使用结果不一致的配对，精确计算。', 'Compare yes/no proportions of the same units under two conditions; exact, using the discordant pairs only.'),
+        'fisher': ('比较独立组的是／否比例；适用于小样本，不依赖大样本近似。', 'Compare yes/no proportions between independent groups; exact, without a large-sample approximation.'),
         'welch': ('比较独立研究单位的均值；不要求组间等方差。', 'Compare means of independent experimental units without assuming equal variances.'),
         'mannwhitney': ('比较独立样本的分布；不能一般性解释为中位数检验。', 'Compare independent distributions; this is not generally a test of medians.'),
         'paired_t': ('比较同一研究单位的平均差值；小样本时需关注差值分布。', 'Compare mean within-unit differences; examine the difference distribution in small samples.'),
@@ -259,6 +308,342 @@ def _pair_test(a, b, method, permutation_budget):
             'n_a': len(x), 'n_b': len(y), **extra}, notes
 
 
+def _spread_note(spread, smallest, zh, en):
+    """Report clearly unequal standard deviations, allowing for small-sample noise.
+
+    A twofold ratio is the usual rule of thumb, but with fewer than ten units
+    per group equal-variance samples exceed it often by chance, so the note
+    then waits for a threefold ratio.
+    """
+    limit = 2 if smallest >= 10 else 3
+    if min(spread) > 0 and max(spread) / min(spread) <= limit:
+        return []
+    ratio = '' if min(spread) == 0 else f'{max(spread) / min(spread):.1f}'
+    return [{'zh': zh.format('有一组为恒定值' if not ratio else f'最大与最小标准差相差 {ratio} 倍'),
+             'en': en.format('one of them is constant' if not ratio else f'the largest standard deviation is {ratio} times the smallest')}]
+
+
+def _seeded(function):
+    """Seed keyword for SciPy's random_state/rng transition, as a Generator."""
+    keyword = 'rng' if 'rng' in inspect.signature(function).parameters else 'random_state'
+    return {keyword: np.random.default_rng(SEED)}
+
+
+def _wilson(successes, n):
+    z = stats.norm.ppf(.975)
+    p = successes / n
+    centre, half = p + z * z / (2 * n), z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return (centre - half) / (1 + z * z / n), (centre + half) / (1 + z * z / n)
+
+
+def _fisher_test(a, b):
+    """Exact two-sided test of two independent proportions; direction b - a."""
+    x = np.asarray([v[0] for v in a.values()], dtype=float)
+    y = np.asarray([v[0] for v in b.values()], dtype=float)
+    if min(len(x), len(y)) < 2:
+        fail('每组至少需要 2 个独立研究单位或完整配对', 'Each group requires at least two experimental units or complete pairs')
+    if np.any((x != 0) & (x != 1)) or np.any((y != 0) & (y != 1)):
+        fail('是／否结局只能包含 0 和 1', 'A yes/no outcome may contain only 0 and 1')
+    ya, yb = int(x.sum()), int(y.sum())
+    if ya + yb in (0, len(x) + len(y)):
+        fail('所有观测值相同，无法估计差异的不确定性', 'All observations are identical; uncertainty of a difference cannot be estimated')
+    test = stats.fisher_exact([[yb, len(y) - yb], [ya, len(x) - ya]], alternative='two-sided')
+    pa, pb = ya / len(x), yb / len(y)
+    (la, ua), (lb, ub) = _wilson(ya, len(x)), _wilson(yb, len(y))
+    low = pb - pa - math.sqrt((pb - lb) ** 2 + (ua - pa) ** 2)
+    high = pb - pa + math.sqrt((ub - pb) ** 2 + (pa - la) ** 2)
+    odds = float(test.statistic)
+    return {'p_raw': float(test.pvalue), 'n_a': len(x), 'n_b': len(y),
+            'events_a': ya, 'events_b': yb, 'proportion_a': pa, 'proportion_b': pb,
+            'estimate': pb - pa, 'estimand': 'proportion(group_b) - proportion(group_a)',
+            'ci95': [max(-1.0, low), min(1.0, high)], 'ci_scope': 'unadjusted pairwise 95% CI',
+            'ci_method': 'Newcombe hybrid score', 'odds_ratio': odds if math.isfinite(odds) else None,
+            'p_method': 'Fisher exact, two-sided'}, []
+
+
+def _mcnemar_test(a, b):
+    """Exact McNemar test for paired yes/no outcomes; direction b - a."""
+    keys = sorted(a)
+    x = np.asarray([a[k][0] for k in keys], dtype=float)
+    y = np.asarray([b[k][0] for k in keys], dtype=float)
+    if len(keys) < 2:
+        fail('每组至少需要 2 个独立研究单位或完整配对', 'Each group requires at least two experimental units or complete pairs')
+    if np.any((x != 0) & (x != 1)) or np.any((y != 0) & (y != 1)):
+        fail('是／否结局只能包含 0 和 1', 'A yes/no outcome may contain only 0 and 1')
+    n = len(keys)
+    both, only_a = int(((x == 1) & (y == 1)).sum()), int(((x == 1) & (y == 0)).sum())
+    only_b, neither = int(((x == 0) & (y == 1)).sum()), int(((x == 0) & (y == 0)).sum())
+    if only_a + only_b == 0:
+        fail('所有配对的结果都一致，无法检验两种条件的差异', 'Every pair has the same outcome under both conditions; a difference cannot be tested')
+    test = stats.binomtest(only_b, only_a + only_b, .5, alternative='two-sided')
+    pa, pb = (both + only_a) / n, (both + only_b) / n
+    (la, ua), (lb, ub) = _wilson(both + only_a, n), _wilson(both + only_b, n)
+    # Newcombe (1998) method 10: square-and-add with the continuity-corrected
+    # phi coefficient of the paired table.
+    margins = (both + only_a) * (only_b + neither) * (both + only_b) * (only_a + neither)
+    numerator = both * neither - only_a * only_b
+    if numerator > 0:
+        numerator = max(numerator - n / 2, 0)
+    phi = numerator / math.sqrt(margins) if margins else 0.0
+    low = pb - pa - math.sqrt(max(0.0, (pb - lb) ** 2 - 2 * phi * (pb - lb) * (ua - pa) + (ua - pa) ** 2))
+    high = pb - pa + math.sqrt(max(0.0, (ub - pb) ** 2 - 2 * phi * (ub - pb) * (pa - la) + (pa - la) ** 2))
+    return {'p_raw': float(test.pvalue), 'n_a': n, 'n_b': n,
+            'events_a': both + only_a, 'events_b': both + only_b,
+            'discordant_a': only_a, 'discordant_b': only_b,
+            'proportion_a': pa, 'proportion_b': pb,
+            'estimate': pb - pa, 'estimand': 'proportion(group_b) - proportion(group_a), paired',
+            'ci95': [max(-1.0, low), min(1.0, high)], 'ci_scope': 'unadjusted pairwise 95% CI',
+            'ci_method': 'Newcombe paired score (method 10)',
+            'p_method': 'exact binomial test of discordant pairs, two-sided'}, []
+
+
+def _paired_omnibus(groups, order, method):
+    """Omnibus test across three or more paired conditions, or None.
+
+    The pairwise tests remain the basis of every annotation; this adds the
+    overall test that reports usually state beside them.
+    """
+    keys = sorted(groups[order[0]])
+    matrix = np.asarray([[groups[g][k][0] for g in order] for k in keys], dtype=float)
+    n, k = matrix.shape
+    notes = []
+    try:
+        with warnings.catch_warnings(), np.errstate(over='raise', invalid='raise', divide='raise'):
+            warnings.simplefilter('ignore')
+            if method == 'wilcoxon':
+                test = stats.friedmanchisquare(*matrix.T)
+                omnibus = {'name': 'Friedman test', 'statistic': float(test.statistic), 'statistic_label': 'χ²',
+                           'degrees_of_freedom': [k - 1], 'p': float(test.pvalue)}
+                if n < 10:
+                    notes.append({'zh': '研究单位少于 10 个；Friedman 检验的卡方近似较粗略。', 'en': 'Fewer than ten units; the chi-square approximation of the Friedman test is rough.'})
+            else:
+                grand = matrix.mean()
+                ss_condition = n * float(((matrix.mean(axis=0) - grand) ** 2).sum())
+                ss_unit = k * float(((matrix.mean(axis=1) - grand) ** 2).sum())
+                ss_error = float(((matrix - grand) ** 2).sum()) - ss_condition - ss_unit
+                if n < 2 or ss_error <= 0:
+                    return None, notes
+                f = (ss_condition / (k - 1)) / (ss_error / ((k - 1) * (n - 1)))
+                covariance = np.cov(matrix, rowvar=False)
+                centred = covariance - covariance.mean(axis=0) - covariance.mean(axis=1)[:, None] + covariance.mean()
+                epsilon = float(np.trace(centred) ** 2 / ((k - 1) * (centred ** 2).sum()))
+                epsilon = min(1.0, max(1 / (k - 1), epsilon))
+                df = [epsilon * (k - 1), epsilon * (k - 1) * (n - 1)]
+                omnibus = {'name': 'Repeated-measures ANOVA, Greenhouse–Geisser corrected', 'statistic': float(f),
+                           'statistic_label': 'F', 'degrees_of_freedom': df, 'epsilon': epsilon,
+                           'p': float(stats.f.sf(f, *df)),
+                           'p_uncorrected': float(stats.f.sf(f, k - 1, (k - 1) * (n - 1)))}
+    except (FloatingPointError, OverflowError, ValueError):
+        return None, notes
+    if not math.isfinite(omnibus['statistic']) or not math.isfinite(omnibus['p']):
+        return None, notes
+    return omnibus, notes
+
+
+def _effect_coding(index, levels):
+    """Sum-to-zero contrast columns: the last level is minus the others."""
+    columns = np.zeros((len(index), levels - 1))
+    for row, level in enumerate(index):
+        if level < levels - 1:
+            columns[row, level] = 1.0
+        else:
+            columns[row, :] = -1.0
+    return columns
+
+
+def _two_way(jobs, group_name, facet_name):
+    """Fixed-effects two-way ANOVA with interaction and simple-effect tests.
+
+    ``jobs`` holds one (item, groups, pairs) entry per facet. Returns the
+    pairwise results per facet, the ANOVA table and notes. Effect direction
+    is group b minus group a within a facet.
+    """
+    order = jobs[0][0]['group_order']
+    if len(jobs) < 2:
+        fail('双因素方差分析需要分层列含有至少两个水平', 'Two-way ANOVA requires a facet column with at least two levels')
+    if any(set(item['group_order']) != set(order) for item, _, _ in jobs):
+        fail('每个分层须包含相同的全部组别，才能估计交互作用', 'Every facet must contain the same complete set of groups to estimate the interaction')
+    seen = set()
+    for _, groups, _ in jobs:
+        units = {unit for observations in groups.values() for unit in observations}
+        if seen & units:
+            fail('同一研究单位出现在多个分层中；这是重复测量设计，不适用此独立样本的双因素方差分析', 'A unit appears in several facets; that is a repeated-measures design, which this independent two-way ANOVA does not cover')
+        seen |= units
+    cells, values, a_index, b_index = {}, [], [], []
+    for b, (_, groups, _) in enumerate(jobs):
+        for a, name in enumerate(order):
+            cell = np.sort(np.asarray([v[0] for v in groups[name].values()], dtype=float))
+            if len(cell) < 2:
+                fail('每个组别与分层的组合至少需要 2 个独立研究单位', 'Every group-by-facet cell requires at least two experimental units')
+            cells[a, b] = cell
+            values.extend(cell); a_index.extend([a] * len(cell)); b_index.extend([b] * len(cell))
+    y = np.asarray(values)
+    levels_a, levels_b, total = len(order), len(jobs), len(values)
+    error_df = total - levels_a * levels_b
+    notes = []
+    with warnings.catch_warnings(), np.errstate(over='raise', invalid='raise', divide='raise'):
+        warnings.simplefilter('ignore')
+        try:
+            xa, xb = _effect_coding(a_index, levels_a), _effect_coding(b_index, levels_b)
+            xab = np.einsum('ni,nj->nij', xa, xb).reshape(total, -1)
+            one = np.ones((total, 1))
+
+            def rss(*blocks):
+                design = np.hstack(blocks)
+                return float(((y - design @ np.linalg.lstsq(design, y, rcond=None)[0]) ** 2).sum())
+            error_ss = sum(float(((cell - cell.mean()) ** 2).sum()) for cell in cells.values())
+            if error_ss <= 0:
+                fail('各单元格均为恒定值，无法估计组内方差', 'Every cell is constant; within-cell variance cannot be estimated')
+            mse = error_ss / error_df
+            terms = [('group', group_name, levels_a - 1, rss(one, xb, xab)),
+                     ('facet', facet_name, levels_b - 1, rss(one, xa, xab)),
+                     ('interaction', f'{group_name} × {facet_name}', (levels_a - 1) * (levels_b - 1), rss(one, xa, xb))]
+            effects = []
+            for term, label, df, reduced in terms:
+                ss = max(0.0, reduced - error_ss)
+                f = (ss / df) / mse
+                effects.append({'term': term, 'label': label, 'sum_of_squares': ss, 'degrees_of_freedom': df,
+                                'mean_square': ss / df, 'f': float(f), 'p': float(stats.f.sf(f, df, error_df)),
+                                'partial_eta_squared': ss / (ss + error_ss)})
+            critical = float(stats.t.ppf(.975, error_df))
+            results = []
+            for b, (_, _, pairs) in enumerate(jobs):
+                facet_results = []
+                for i, j in pairs:
+                    first, second = cells[i, b], cells[j, b]
+                    estimate = float(second.mean() - first.mean())
+                    se = math.sqrt(mse * (1 / len(first) + 1 / len(second)))
+                    t = estimate / se
+                    facet_results.append({'p_raw': float(2 * stats.t.sf(abs(t), error_df)), 'statistic': float(t),
+                                          'n_a': len(first), 'n_b': len(second), 'estimate': estimate,
+                                          'estimand': 'mean(group_b) - mean(group_a) within this facet',
+                                          'ci95': [estimate - critical * se, estimate + critical * se],
+                                          'ci_scope': 'unadjusted pairwise 95% CI', 'degrees_of_freedom': float(error_df),
+                                          'p_method': 't with the two-way ANOVA pooled error'})
+                results.append(facet_results)
+        except (FloatingPointError, OverflowError, np.linalg.LinAlgError):
+            fail('数值范围或精度无法稳定支持本次检验', 'Numeric range or precision prevents stable inference')
+    numbers = [e[k] for e in effects for k in ('f', 'p')] + [r[k] for facet in results for r in facet for k in ('statistic', 'p_raw')]
+    if any(not math.isfinite(v) for v in numbers):
+        fail('本次检验未得到有限结果，请检查数据变异与样本数', 'The test did not produce finite results; check variation and sample sizes')
+    notes.extend(_spread_note([float(np.std(cell, ddof=1)) for cell in cells.values()], min(len(cell) for cell in cells.values()),
+                              '各组合的波动大小不一致（{}）；此方法假定方差相近，可改用 Welch t 检验（Holm 校正）在各分层内比较。',
+                              'The group-by-facet cells vary unequally ({}); this procedure assumes similar variances. Consider Welch t-tests with Holm adjustment within each facet.'))
+    sizes = {len(cell) for cell in cells.values()}
+    table = {'name': 'Two-way ANOVA', 'sums_of_squares': 'Type III, sum-to-zero contrasts',
+             'factor_a': group_name, 'factor_b': facet_name, 'effects': effects,
+             'residual': {'sum_of_squares': error_ss, 'degrees_of_freedom': error_df, 'mean_square': mse},
+             'balanced': len(sizes) == 1, 'observations': total}
+    return results, table, notes
+
+
+def _group_tests(groups, order, pairs, method, control):
+    """Analyse all groups of one facet together; effect direction is b - a.
+
+    Returns the comparisons in ``pairs`` order, the omnibus test and notes.
+    Tukey and Dunnett P values are already adjusted within this family; Dunn
+    returns unadjusted P values for the caller's Holm step.
+    """
+    if len(order) < 3:
+        fail('此方法用于三组及以上；两组请选择两样本检验', 'This procedure is for three or more groups; choose a two-sample test for two groups')
+    # Sorted local copies keep floating-point reductions and seeded integration
+    # independent of table row order.
+    samples = [np.sort(np.asarray([v[0] for v in groups[g].values()], dtype=float)) for g in order]
+    if min(len(x) for x in samples) < 2:
+        fail('每组至少需要 2 个独立研究单位或完整配对', 'Each group requires at least two experimental units or complete pairs')
+    pooled = np.concatenate(samples)
+    if np.ptp(pooled) == 0:
+        fail('所有观测值相同，无法估计差异的不确定性', 'All observations are identical; uncertainty of a difference cannot be estimated')
+    notes = []
+    if any(np.ptp(x) == 0 for x in samples):
+        notes.append({'zh': '至少一组观测值恒定；请确认测量精度与数据来源。', 'en': 'At least one group is constant; verify measurement precision and source data.'})
+    total, results = len(pooled), []
+    with warnings.catch_warnings(record=True) as caught, np.errstate(over='raise', invalid='raise', divide='raise'):
+        warnings.simplefilter('always')
+        try:
+            if method == 'dunn':
+                omnibus_test = stats.kruskal(*samples, nan_policy='raise')
+                ranks = stats.rankdata(pooled)
+                bounds = np.cumsum([0] + [len(x) for x in samples])
+                mean_rank = [float(ranks[bounds[i]:bounds[i + 1]].mean()) for i in range(len(samples))]
+                _, counts = np.unique(pooled, return_counts=True)
+                tie_term = float(((counts ** 3 - counts).sum()) / (12 * (total - 1)))
+                base = total * (total + 1) / 12 - tie_term
+                for a, b in pairs:
+                    z = (mean_rank[b] - mean_rank[a]) / math.sqrt(base * (1 / len(samples[a]) + 1 / len(samples[b])))
+                    results.append({'p_raw': float(2 * stats.norm.sf(abs(z))), 'statistic': float(z),
+                                    'n_a': len(samples[a]), 'n_b': len(samples[b]),
+                                    'mean_rank_a': mean_rank[a], 'mean_rank_b': mean_rank[b],
+                                    'estimand': 'mean rank(group_b) - mean rank(group_a), ranks pooled over all groups',
+                                    'p_method': "Dunn z, tie-corrected normal approximation"})
+                omnibus = {'name': 'Kruskal–Wallis test', 'statistic': float(omnibus_test.statistic), 'statistic_label': 'H',
+                           'degrees_of_freedom': [len(samples) - 1], 'p': float(omnibus_test.pvalue)}
+                if min(len(x) for x in samples) < 5:
+                    notes.append({'zh': '部分组少于 5 个单位；Dunn 法的正态近似在小样本下较粗略。', 'en': 'Some groups have fewer than five units; the normal approximation behind Dunn comparisons is rough in small samples.'})
+            else:
+                spread = [float(np.std(x, ddof=1)) for x in samples]
+                if max(spread) == 0:
+                    fail('各组均为恒定值，无法估计组内方差', 'Every group is constant; within-group variance cannot be estimated')
+                omnibus_test = stats.f_oneway(*samples)
+                omnibus = {'name': 'One-way ANOVA', 'statistic': float(omnibus_test.statistic), 'statistic_label': 'F',
+                           'degrees_of_freedom': [len(samples) - 1, total - len(samples)], 'p': float(omnibus_test.pvalue)}
+                notes.extend(_spread_note(spread, min(len(x) for x in samples),
+                                          '各组的波动大小不一致（{}）；此方法假定方差相近，可改用 Welch t 检验（Holm 校正）。',
+                                          'The groups vary unequally ({}); this procedure assumes similar variances. Consider Welch t-tests with Holm adjustment.'))
+                if method == 'tukey':
+                    test = stats.tukey_hsd(*samples)
+                    interval = test.confidence_interval(confidence_level=.95)
+                    for a, b in pairs:
+                        results.append({'p_family': float(test.pvalue[b, a]), 'statistic': float(test.statistic[b, a]),
+                                        'n_a': len(samples[a]), 'n_b': len(samples[b]),
+                                        'estimate': float(samples[b].mean() - samples[a].mean()),
+                                        'estimand': 'mean(group_b) - mean(group_a)',
+                                        'ci95': [float(interval.low[b, a]), float(interval.high[b, a])],
+                                        'ci_scope': 'simultaneous 95% CI within this comparison family',
+                                        'degrees_of_freedom': float(total - len(samples)),
+                                        'p_method': 'Tukey-Kramer studentized range'})
+                else:
+                    c = order.index(control)
+                    others = [j for j in range(len(order)) if j != c]
+                    test = stats.dunnett(*[samples[j] for j in others], control=samples[c],
+                                         alternative='two-sided', **_seeded(stats.dunnett))
+                    interval = test.confidence_interval(confidence_level=.95)
+                    position = {j: i for i, j in enumerate(others)}
+                    for a, b in pairs:
+                        i = position[b]
+                        results.append({'p_family': float(test.pvalue[i]), 'statistic': float(test.statistic[i]),
+                                        'n_a': len(samples[a]), 'n_b': len(samples[b]),
+                                        'estimate': float(samples[b].mean() - samples[a].mean()),
+                                        'estimand': 'mean(group_b) - mean(group_a)',
+                                        'ci95': [float(interval.low[i]), float(interval.high[i])],
+                                        'ci_scope': 'simultaneous 95% CI within this comparison family',
+                                        'degrees_of_freedom': float(total - len(samples)),
+                                        'p_method': 'Dunnett multivariate t; quasi-Monte Carlo integration, seed 18731'})
+        except (FloatingPointError, OverflowError):
+            fail('数值范围或精度无法稳定支持本次检验', 'Numeric range or precision prevents stable inference')
+    values = [omnibus['statistic'], omnibus['p']] + [r['statistic'] for r in results] + [r.get('p_raw', r.get('p_family')) for r in results]
+    if any(not math.isfinite(v) for v in values):
+        fail('本次检验未得到有限结果，请检查数据变异与样本数', 'The test did not produce finite results; check variation and sample sizes')
+    if method != 'dunn':
+        # A family-wise adjusted P lies between the unadjusted pooled-variance
+        # P and its Bonferroni multiple. Enforcing these exact bounds keeps a
+        # very small P from being reported as zero (or as seed-dependent
+        # noise) once it falls below the precision of the numerical integral.
+        family_size = len(order) * (len(order) - 1) // 2 if method == 'tukey' else len(order) - 1
+        error_df = total - len(samples)
+        within = math.sqrt(sum(float(((x - x.mean()) ** 2).sum()) for x in samples) / error_df)
+        for result in results:
+            t = result['estimate'] / (within * math.sqrt(1 / result['n_a'] + 1 / result['n_b']))
+            unadjusted = float(2 * stats.t.sf(abs(t), error_df))
+            bounded = min(max(result['p_family'], unadjusted), min(1.0, family_size * unadjusted))
+            if bounded != result['p_family']:
+                result['p_method'] += '; limited by the exact unadjusted and Bonferroni bounds'
+            result['p_family'] = bounded
+    for item in caught:
+        notes.append({'zh': '统计引擎提示：' + str(item.message), 'en': str(item.message)})
+    return results, omnibus, notes
+
+
 def _raw(recipe, rows, config):
     _base_config(config, RAW_KEYS)
     if config.get('design_confirmed') is not True or config.get('unit_role') != 'independent_experimental_unit':
@@ -269,10 +654,16 @@ def _raw(recipe, rows, config):
     if config.get('goal', 'mean') not in ('mean', 'distribution'):
         fail('请选择均值或分布的分析目标', 'Choose a mean or distribution estimand')
     outcome_type = config.get('outcome_type', 'continuous')
-    if outcome_type not in ('continuous', 'ordinal'):
+    if outcome_type not in ('continuous', 'ordinal', 'binary'):
         fail('此数据类型需要专门分析；请连接已完成的比较结果', 'This outcome type requires a dedicated analysis; import completed comparison results')
-    if outcome_type == 'ordinal' and (method != 'mannwhitney' or design != 'independent'):
+    if outcome_type == 'ordinal' and (method not in ('mannwhitney', 'dunn') or design != 'independent'):
         fail('等级数据不能自动采用均值或配对差值检验', 'Ordinal outcomes cannot automatically use mean or paired-difference tests')
+    if (outcome_type == 'binary') != (method in BINARY_METHODS.values()):
+        fail('是／否结局使用 Fisher 精确检验（独立组）或 McNemar 检验（配对）；其他数据类型不适用这两种检验', 'Yes/no outcomes use the Fisher exact test (independent groups) or the McNemar test (paired); neither applies to other outcome types')
+    if method == 'twoway' and (outcome_type != 'continuous' or config.get('facet') in (None, '')):
+        fail('双因素方差分析需要连续测量值，并选择分层列作为第二个因素', 'Two-way ANOVA requires a continuous outcome and a facet column as the second factor')
+    if GROUP_METHODS.get(method) not in (None, config['family']):
+        fail('Tukey 法用于全部两两比较，Dunnett 法用于各组与对照组比较', 'Tukey applies to all pairwise comparisons and Dunnett to comparisons with one control')
     unit_mode = config.get('unit_mode', 'column')
     if unit_mode not in ('column', 'row') or unit_mode == 'row' and design != 'independent':
         fail('配对分析必须提供真实样本编号，不能按行号配对', 'Paired analysis requires genuine sample IDs; rows cannot establish pairing')
@@ -320,31 +711,68 @@ def _raw(recipe, rows, config):
         if design == 'paired' and any(s != unitsets[0] for s in unitsets[1:]):
             fail(f'分面 {label or "全部"} 配对不完整；没有自动删除单位', f'Facet {label or "all"}: pairing is incomplete; no units were silently dropped')
         item = {'label': label, 'group_order': order, 'group_n': {g: len(groups[g]) for g in order},
-                'primary_test': {'name': METHOD_NAMES[method] + '; Holm-adjusted pairwise comparisons', 'pairwise': []}}
+                'primary_test': {'name': TEST_NAMES.get(method, METHOD_NAMES[method] + '; Holm-adjusted pairwise comparisons'), 'pairwise': []}}
         output.append(item)
-        jobs.extend((item, groups, a, b) for a, b in pairs)
-    if len(jobs) > MAX_COMPARISONS:
+        jobs.append((item, groups, pairs))
+    if sum(len(pairs) for _, _, pairs in jobs) > MAX_COMPARISONS:
         fail('比较数量超过 120，请按预先指定的研究问题拆分', 'More than 120 comparisons; split according to prespecified research questions')
-    flat, permutation_budget = [], [0]
-    for item, groups, a, b in jobs:
+    flat, permutation_budget, two_way = [], [0], None
+    if method == 'twoway':
+        two_way_results, two_way, diagnostic = _two_way(jobs, config['group'], config['facet'])
+        notes.extend(diagnostic)
+    for index, (item, groups, pairs) in enumerate(jobs):
         order = item['group_order']
-        result, diagnostic = _pair_test(groups[order[a]], groups[order[b]], method, permutation_budget)
-        result.update(a=a, b=b, group_a=order[a], group_b=order[b])
-        item['primary_test']['pairwise'].append(result)
-        flat.append(result)
-        notes.extend({**note, 'facet': item['label'], 'group_a': order[a], 'group_b': order[b]} for note in diagnostic)
-    for comparison, adjusted in zip(flat, holm(c['p_raw'] for c in flat)):
-        comparison['p'] = adjusted
+        if method == 'twoway':
+            results = two_way_results[index]
+        elif method in GROUP_METHODS:
+            results, omnibus, diagnostic = _group_tests(groups, order, pairs, method, config.get('control'))
+            item['primary_test']['omnibus'] = omnibus
+            notes.extend({**note, 'facet': item['label']} for note in diagnostic)
+        else:
+            results = []
+            for a, b in pairs:
+                if method == 'fisher':
+                    result, diagnostic = _fisher_test(groups[order[a]], groups[order[b]])
+                elif method == 'mcnemar':
+                    result, diagnostic = _mcnemar_test(groups[order[a]], groups[order[b]])
+                else:
+                    result, diagnostic = _pair_test(groups[order[a]], groups[order[b]], method, permutation_budget)
+                results.append(result)
+                notes.extend({**note, 'facet': item['label'], 'group_a': order[a], 'group_b': order[b]} for note in diagnostic)
+            if method in ('paired_t', 'wilcoxon') and len(order) >= 3:
+                omnibus, diagnostic = _paired_omnibus(groups, order, method)
+                if omnibus:
+                    item['primary_test']['omnibus'] = omnibus
+                notes.extend({**note, 'facet': item['label']} for note in diagnostic)
+        for (a, b), result in zip(pairs, results):
+            result.update(a=a, b=b, group_a=order[a], group_b=order[b])
+            item['primary_test']['pairwise'].append(result)
+            flat.append(result)
+    if method in ('tukey', 'dunnett'):
+        # Each facet is one single-step family. A Bonferroni factor across
+        # facets keeps the error rate of the whole analysis at alpha, matching
+        # the all-facet scope of the Holm-adjusted methods.
+        for comparison in flat:
+            comparison['p'] = min(1.0, comparison['p_family'] * len(output))
+        single = 'Tukey HSD' if method == 'tukey' else 'Dunnett'
+        correction = single if len(output) == 1 else single + ' within facet; Bonferroni across facets'
+    else:
+        for comparison, adjusted in zip(flat, holm(c['p_raw'] for c in flat)):
+            comparison['p'] = adjusted
+        correction = 'Holm'
+    group_count = max(len(item['group_order']) for item in output)
     analysis = {'schema': 'studio-statistics/1', 'mode': 'raw', 'design': design,
                 'method': method, 'family': config['family'], 'control': config.get('control'),
-                'correction': 'Holm', 'correction_scope': 'all_facets', 'comparison_count': len(flat),
+                'correction': correction, 'correction_scope': 'all_facets', 'comparison_count': len(flat),
                 'alternative': 'two-sided', 'alpha': .05, 'rows_used': rows_used,
                 'rows_supplied': len(rows) - 1, 'rows_filtered_out': len(rows) - 1 - rows_used,
                 'experimental_unit_column': config.get('unit') if ui is not None else None,
                 'experimental_unit_mode': unit_mode, 'outcome_type': outcome_type, 'diagnostics': notes,
-                'recommendations': [item for item in recommendations(design, config.get('goal', 'mean'))
-                                    if outcome_type != 'ordinal' or item['method'] == 'mannwhitney'],
+                'recommendations': recommendations(design, config.get('goal', 'mean'), group_count,
+                                                   config['family'], outcome_type, fi is not None),
                 'engine': {'library': 'SciPy', 'version': scipy.__version__}}
+    if two_way:
+        analysis['two_way'] = two_way
     if filter_index is not None:
         analysis['row_filter'] = {'column': config['filter_column'], 'value': filter_value.strip()}
     if view == 'pca_loadings':

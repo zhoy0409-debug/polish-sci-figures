@@ -572,12 +572,19 @@ function statisticsDataProfile(rows=[],mapping={}){
   const groups=gi<0?[]:[...new Set(body.map(row=>String(row[gi]??'').trim()).filter(Boolean))],units=ui<0?[]:body.map(row=>String(row[ui]??'').trim());
   return {group,value,unit,kind,validNumeric,rows:body.length,groups,missingValues:values.filter(v=>String(v??'').trim()==='').length,unitCount:new Set(units.filter(Boolean)).size,candidates};
 }
-function statisticsMethodChoices(design,goal='mean',kind='continuous'){
-  if(!['independent','paired'].includes(design)||!['continuous','ordinal'].includes(kind)||kind==='ordinal'&&design==='paired')return [];
-  let choices=design==='independent'?['welch','mannwhitney']:['paired_t','wilcoxon'];
-  if(kind==='ordinal')return ['mannwhitney'];
-  if(goal==='distribution')choices.reverse();return choices;
+function statisticsMethodChoices(design,goal='mean',kind='continuous',groups=2,family='all_pairs',facet=false){
+  if(!['independent','paired'].includes(design)||!['continuous','ordinal','binary'].includes(kind)||kind==='ordinal'&&design==='paired')return [];
+  if(kind==='binary')return [design==='paired'?'mcnemar':'fisher'];
+  if(design==='paired')return goal==='distribution'?['wilcoxon','paired_t']:['paired_t','wilcoxon'];
+  // Three or more independent groups add the matching multi-group procedure
+  // after each two-sample method; two-group choices stay as they were.
+  const many=groups>=3,mean=['welch',...(facet?['twoway']:[]),...(many?(family==='control'?['dunnett','tukey']:['tukey','dunnett']):[])],rank=['mannwhitney',...(many?['dunn']:[])];
+  if(kind==='ordinal')return rank;
+  return goal==='distribution'?[...rank,...mean]:[...mean,...rank];
 }
+// Tukey is an all-pairs procedure and Dunnett a many-to-one procedure, so the
+// comparison range follows the chosen method instead of asking twice.
+const statisticsMethodFamily={tukey:'all_pairs',dunnett:'control'};
 function validateStatistics(value){
   if(!value||typeof value!=='object'||!['current','external','results'].includes(value.binding)||typeof value.tableKey!=='string'||value.tableKey.length>128||!value.config||typeof value.config!=='object'||JSON.stringify(value.config).length>16000)throw Error('统计分析记录无效');
   if(value.stale!==undefined&&typeof value.stale!=='boolean')throw Error('统计分析记录无效');
@@ -659,7 +666,11 @@ function statisticalMethodName(name){return ({
   'Welch two-sample t-test; Holm-adjusted pairwise comparisons':'Welch t 检验（Holm 校正）','Paired t-test; Holm-adjusted pairwise comparisons':'配对 t 检验（Holm 校正）','Mann–Whitney U distribution test; Holm-adjusted pairwise comparisons':'Mann–Whitney U 检验（Holm 校正）','Wilcoxon signed-rank test; Holm-adjusted pairwise comparisons':'Wilcoxon 符号秩检验（Holm 校正）','Welch two-sample t-test':'Welch 两独立样本 t 检验','Paired t-test':'配对 t 检验',
   'Mann-Whitney U rank/distribution test':'Mann–Whitney U 秩检验','Wilcoxon signed-rank test':'Wilcoxon 符号秩检验',
   'Welch one-way ANOVA':'Welch 单因素方差分析','Kruskal-Wallis rank/distribution test':'Kruskal–Wallis 秩检验',
-  'Welch t-tests with Holm correction':'Welch t 检验（Holm 校正）','Holm':'Holm 校正'
+  'Welch t-tests with Holm correction':'Welch t 检验（Holm 校正）','Holm':'Holm 校正',
+  'One-way ANOVA; Tukey HSD pairwise comparisons':'单因素方差分析 + Tukey HSD 多重比较','One-way ANOVA; Dunnett comparisons with control':'单因素方差分析 + Dunnett 检验','Kruskal–Wallis test; Dunn pairwise comparisons, Holm-adjusted':'Kruskal–Wallis 检验 + Dunn 检验（Holm 校正）','Fisher exact test; Holm-adjusted pairwise comparisons':'Fisher 精确检验（Holm 校正）',
+  'One-way ANOVA':'单因素方差分析','Kruskal–Wallis test':'Kruskal–Wallis 检验',
+  'Two-way ANOVA; comparisons within each facet from the pooled error, Holm-adjusted':'双因素方差分析 + 各分层内比较（Holm 校正）','Two-way ANOVA':'双因素方差分析',
+  'McNemar exact test; Holm-adjusted pairwise comparisons':'McNemar 检验（Holm 校正）','Repeated-measures ANOVA, Greenhouse–Geisser corrected':'重复测量方差分析（Greenhouse–Geisser 校正）','Friedman test':'Friedman 检验'
 })[name]||name||'';}
 function methodOrder(analysis,goal='mean'){
   const keys=['primary_test','sensitivity_test'].filter(k=>analysis[k]&&Number.isFinite(analysis[k].p_value));
@@ -5311,15 +5322,31 @@ if (typeof document !== 'undefined') (async () => {
     welch:['Welch t 检验','比较两组平均水平；允许两组波动大小不同。','小样本需关注严重偏态或极端值。'],
     mannwhitney:['Mann–Whitney U 检验','比较两组数值的排序和分布，也适合独立等级评分。','不是通用的中位数检验；分布形状影响解释。'],
     paired_t:['配对 t 检验','比较同一样本前后／不同条件下的平均变化。','小样本需关注配对差值的分布与极端值。'],
-    wilcoxon:['Wilcoxon 符号秩检验','比较同一样本的配对差值，使用差值的符号和排序。','位置差异的解释要求配对差值分布对称。']
+    wilcoxon:['Wilcoxon 符号秩检验','比较同一样本的配对差值，使用差值的符号和排序。','位置差异的解释要求配对差值分布对称。'],
+    tukey:['Tukey HSD 多重比较','多组平均水平的全部两两比较；先做单因素方差分析。','要求各组波动大小相近；差别明显时改用 Welch t 检验。'],
+    dunnett:['Dunnett 检验','各组平均水平分别与同一个对照组比较；先做单因素方差分析。','要求各组波动大小相近；对照组可在“检查数据列与比较范围”中更改。'],
+    dunn:['Dunn 检验','多组数值排序的两两比较；先做 Kruskal–Wallis 检验。','小样本时近似较粗略；分布形状影响解释。'],
+    fisher:['Fisher 精确检验','比较各组中“是”的比例；小样本同样适用。','每个样本只计入一次；同一样本的配对数据需用 McNemar 检验。'],
+    twoway:['双因素方差分析','同时分析组别、分层两个因素及其交互作用，再比较各分层内的组别。','要求各组合的波动大小相近；每个组合至少 2 个不同样本。'],
+    mcnemar:['McNemar 检验','比较同一样本在不同条件下“是”的比例；小样本同样适用。','只有前后结果不一致的样本提供信息；每个样本在各条件下都需有结果。']
   };
+  function statisticsOmnibusText(set){const o=set.primary_test?.omnibus;return o&&Number.isFinite(o.statistic)&&Number.isFinite(o.p)?T('总体检验：{0}，{1} = {2}，',T(statisticalMethodName(o.name)),o.statistic_label,Number(o.statistic.toPrecision(3)).toString()):'';}
+  // One row per effect of a two-way ANOVA: [label, F, degrees of freedom, P, partial eta squared].
+  function statisticsTwoWayRows(analysis){const table=analysis?.two_way;if(!table||!Array.isArray(table.effects))return [];const error=table.residual?.degrees_of_freedom;return table.effects.filter(e=>Number.isFinite(e.f)&&Number.isFinite(e.p)).map(e=>[e.term==='interaction'?T('交互作用：{0}',e.label):e.label,Number(e.f.toPrecision(3)).toString(),e.degrees_of_freedom+', '+error,e.p,Number(e.partial_eta_squared.toPrecision(2)).toString()]);}
+  function statisticsIntervalNote(results,brief=false){
+    const withCi=results.filter(c=>Array.isArray(c.ci95));if(!withCi.length)return '';
+    const scope=withCi.every(c=>String(c.ci_scope||'').startsWith('simultaneous'))?'均值差的 95% CI 为同一组比较内的联合区间，已考虑多重比较。':withCi.every(c=>String(c.estimand||'').startsWith('proportion'))?'比例差的 95% CI 为单项区间，未作多重比较校正。':'';
+    if(!scope)return T(brief?'均值差的 95% CI 为单项区间。':'均值差的 95% CI 为单项区间，未作多重比较校正。P 值不能代替差异大小与实际意义。');
+    return T(scope)+(brief?'':T('P 值不能代替差异大小与实际意义。'));
+  }
   function statisticsRows(){return $('statisticsSource').value==='current'?panel(statisticsSession.id).table?.rows:parseDelimited($('statisticsTable').value.trim(),$('statisticsTable').value.includes('\t')?'\t':',');}
   function statisticsProfile(){let rows=[];try{rows=statisticsRows()||[];}catch{}return statisticsDataProfile(rows,{group:$('statisticsGroup').value,value:$('statisticsValue').value,unit:$('statisticsUnit').value==='__row__'?'':$('statisticsUnit').value});}
   function statisticsColumns(restore={}){
     const mode=$('statisticsSource').value,external=mode!=='current';$('statisticsExternal').hidden=!external;$('statisticsRawFields').hidden=mode==='results';$('statisticsResultsFields').hidden=mode!=='results';
     let rows;try{rows=statisticsRows()||[];}catch{rows=[];}
     const header=rows[0]||[],profile=statisticsDataProfile(rows),suggestions={statisticsGroup:[profile.group],statisticsValue:[profile.value],statisticsUnit:[profile.unit],statisticsFacet:['factor','facet'],statisticsGroupA:['group_a','a'],statisticsGroupB:['group_b','b'],statisticsPValue:['p_value','p_adjusted','p'],statisticsResultFacet:['facet','stratum']};
-    for(const field of statisticFieldIds){const el=$(field),previous=el.value;el.replaceChildren(new Option(T('请选择列'),''));if(field==='statisticsUnit')el.add(new Option(T('每行一个独立样本（无编号列）'),'__row__'));for(const name of header)el.add(new Option(name,name));const suggest=(suggestions[field]||[]).find(n=>header.includes(n)),restored=restore[field];el.value=Object.hasOwn(restore,field)?(restored===''||header.includes(restored)||restored==='__row__'?restored:suggest||''):header.includes(previous)||field==='statisticsUnit'&&previous==='__row__'?previous:suggest||'';}
+    // A recognised sample-ID column replaces the row-per-sample placeholder left by an empty table, so pasted paired data works without opening the column settings.
+    for(const field of statisticFieldIds){const el=$(field),previous=el.value;el.replaceChildren(new Option(T('请选择列'),''));if(field==='statisticsUnit')el.add(new Option(T('每行一个独立样本（无编号列）'),'__row__'));for(const name of header)el.add(new Option(name,name));const suggest=(suggestions[field]||[]).find(n=>header.includes(n)),restored=restore[field];el.value=Object.hasOwn(restore,field)?(restored===''||header.includes(restored)||restored==='__row__'?restored:suggest||''):header.includes(previous)||field==='statisticsUnit'&&previous==='__row__'&&!suggest?previous:suggest||'';}
     if(!$('statisticsUnit').value&&!profile.unit)$('statisticsUnit').value='__row__';
     $('statisticsDataSummary').textContent=header.length?T('{0} 条记录 · {1} 列',Math.max(0,rows.length-1),header.length):T('请连接包含组别、数值及实验单位编号的数据表，或导入已有比较结果。');
     if(!$('statisticsOutcome').value)$('statisticsOutcome').value=statisticsProfile().kind;
@@ -5334,7 +5361,7 @@ if (typeof document !== 'undefined') (async () => {
     if(!profile.group||!profile.value)return T('请展开数据列设置，选择组别列和测量值列。');
     if(!profile.validNumeric&&!['categorical','survival'].includes(kind))return T('测量值列含空白或非数值，请检查数据；不会自动删除记录。');
     if(!kind)return T('请确认这些数值是测量值、等级评分，还是其他类型。');
-    if(!['continuous','ordinal'].includes(kind))return T('此数据类型需要专门方法，请连接相应分析的比较结果。');
+    if(!['continuous','ordinal','binary'].includes(kind))return T('此数据类型需要专门方法，请连接相应分析的比较结果。');
     if(profile.groups.length<2)return T('需要至少两个组别才能比较。');
     if(!design)return T('请选择比较的是同一批样本，还是不同样本。');
     if(kind==='ordinal'&&design==='paired')return T('配对等级评分需要专门方法，请连接相应分析的比较结果。');
@@ -5344,23 +5371,29 @@ if (typeof document !== 'undefined') (async () => {
     return '';
   }
   function statisticsControls(){
-    const design=$('statisticsDesign').value,kind=$('statisticsOutcome').value,goal=$('statisticsGoal').value,prior=$('statisticsMethod').value,method=$('statisticsMethod'),profile=statisticsProfile(),choices=statisticsMethodChoices(design,goal,kind);method.replaceChildren(new Option('',''));choices.forEach(key=>method.add(new Option(T(statisticsMethods[key][0]),key)));if(choices.includes(prior))method.value=prior;
-    const mapping=[profile.group&&T('组别：{0}',profile.group),profile.value&&T('数值：{0}',profile.value),profile.groups.length&&T('{0} 组',profile.groups.length)].filter(Boolean);$('statisticsMappingSummary').textContent=mapping.join(' · ')||T('请展开数据列设置，选择组别列和测量值列。');
-    $('statisticsGoalLabel').hidden=kind==='ordinal';
+    const design=$('statisticsDesign').value,kind=$('statisticsOutcome').value,goal=$('statisticsGoal').value,prior=$('statisticsMethod').value,method=$('statisticsMethod'),profile=statisticsProfile(),family=$('statisticsFamily').value,choices=statisticsMethodChoices(design,goal,kind,profile.groups.length,family,!!$('statisticsFacet').value);method.replaceChildren(new Option('',''));choices.forEach(key=>method.add(new Option(T(statisticsMethods[key][0]),key)));
+    // Changing the comparison range keeps the user's multi-group choice by moving to its counterpart.
+    const kept=statisticsMethodFamily[prior]&&statisticsMethodFamily[prior]!==family?{tukey:'dunnett',dunnett:'tukey'}[prior]:prior;if(choices.includes(kept))method.value=kept;
+    // The control list is refreshed before the summary so a control-group analysis always names its control.
+    const control=$('statisticsControl'),chosen=control.value;control.replaceChildren();for(const value of profile.groups)control.add(new Option(value,value));if([...control.options].some(o=>o.value===chosen))control.value=chosen;
+    const mapping=[profile.group&&T('组别：{0}',profile.group),profile.value&&T('数值：{0}',profile.value),profile.groups.length&&T('{0} 组',profile.groups.length),$('statisticsFacet').value&&T('分层：{0}',$('statisticsFacet').value),family==='control'&&control.value&&T('对照组：{0}',control.value)].filter(Boolean);$('statisticsMappingSummary').textContent=mapping.join(' · ')||T('请展开数据列设置，选择组别列和测量值列。');
+    $('statisticsGoalLabel').hidden=kind==='ordinal'||kind==='binary';
     $('statisticsUnitConfirmation').textContent=T($('statisticsUnit').value==='__row__'?'每一行是一个不同的独立样本（患者、动物等），不是同一样本的重复读数。':'每个编号代表一个独立样本（患者、动物等）；同一样本的重复读数已汇总。');
     const reason=statisticsReadyReason();$('statisticsInspectData').hidden=$('statisticsSource').value!=='current'||(!dataDrafts[statisticsSession?.id]&&profile.validNumeric&&!statisticsSession?.failure);$('statisticsReadyHint').textContent=reason||T('选择一种方法即可计算；应用前可自由切换标注样式。');$('runStatistics').disabled=!!reason||!!statisticsSession?.busy||($('statisticsSource').value!=='results'&&!method.value);
-    $('statisticsMethodCards').replaceChildren();choices.forEach((key,index)=>{const card=button('',()=>{$('statisticsMethod').value=key;statisticsInvalidate(false);statisticsControls();runStatisticsPreview();});card.className='statistics-method-card';card.disabled=!!reason;card.setAttribute('aria-pressed',String(method.value===key));card.setAttribute('aria-label',T(statisticsMethods[key][0]));const rank=document.createElement('span');rank.className='statistics-rank';rank.textContent=T(index===0?'首选 · 按数据类型与比较目标':'备选 · 回答不同的比较问题');const name=document.createElement('strong');name.textContent=T(statisticsMethods[key][0]);const detail=document.createElement('small');detail.textContent=T(statisticsMethods[key][1]);const condition=document.createElement('small');condition.textContent=T(statisticsMethods[key][2]);card.append(rank,name,detail,condition);$('statisticsMethodCards').append(card);});
-    const specialist={binary:'二分类结局：独立组可考虑 Fisher 精确检验／卡方检验；两条件配对数据可考虑 McNemar 检验。请连接已完成的相应比较结果。',count:'事件计数：可考虑 Poisson／负二项模型，并确认观察时长与数据变异。请连接已完成的相应比较结果。',survival:'生存结局：需生存时间和事件／删失状态，可考虑 log-rank 检验或 Cox 模型。请连接已完成的相应比较结果。',categorical:'分类结局：需按类别频数选择列联表检验或分类模型。请连接已完成的相应比较结果。'};
-    $('statisticsMethodNote').textContent=choices.length?T('推荐不按 P 值排序。多组时执行两两比较，并统一进行 Holm 校正。'):T(specialist[kind]||reason);
-    $('statisticsImportResults').hidden=!(['binary','count','survival','categorical'].includes(kind)||kind==='ordinal'&&design==='paired');
-    $('statisticsControlLabel').hidden=$('statisticsFamily').value!=='control';const control=$('statisticsControl'),chosen=control.value;control.replaceChildren();for(const value of profile.groups)control.add(new Option(value,value));if([...control.options].some(o=>o.value===chosen))control.value=chosen;
+    $('statisticsMethodCards').replaceChildren();$('statisticsMethodCards').classList?.toggle('is-many',choices.length>3);choices.forEach((key,index)=>{const card=button('',()=>{const range=statisticsMethodFamily[key];if(range&&$('statisticsFamily').value!==range){$('statisticsFamily').value=range;statisticsControls();}$('statisticsMethod').value=key;statisticsInvalidate(false);statisticsControls();runStatisticsPreview();});card.className='statistics-method-card';card.disabled=!!reason;card.setAttribute('aria-pressed',String(method.value===key));card.setAttribute('aria-label',T(statisticsMethods[key][0]));const rank=document.createElement('span');rank.className='statistics-rank';rank.textContent=T(index===0?'首选 · 按数据类型与比较目标':'备选 · 回答不同的比较问题');const name=document.createElement('strong');name.textContent=T(statisticsMethods[key][0]);const detail=document.createElement('small');detail.textContent=T(statisticsMethods[key][1]);const condition=document.createElement('small');condition.textContent=T(statisticsMethods[key][2]);card.append(rank,name,detail,condition);$('statisticsMethodCards').append(card);});
+    const specialist={binary:'是／否结局：请先选择样本关系。不同样本使用 Fisher 精确检验，同一样本使用 McNemar 检验。',count:'事件计数：可考虑 Poisson／负二项模型，并确认观察时长与数据变异。请连接已完成的相应比较结果。',survival:'生存结局：需生存时间和事件／删失状态，可考虑 log-rank 检验或 Cox 模型。请连接已完成的相应比较结果。',categorical:'分类结局：需按类别频数选择列联表检验或分类模型。请连接已完成的相应比较结果。'};
+    $('statisticsMethodNote').textContent=choices.length?T('推荐不按 P 值排序。多组比较均已校正：Tukey 与 Dunnett 使用各自的方法，其余统一进行 Holm 校正。'):T(specialist[kind]||reason);
+    $('statisticsImportResults').hidden=!!choices.length||!(['binary','count','survival','categorical'].includes(kind)||kind==='ordinal'&&design==='paired');
+    $('statisticsControlLabel').hidden=$('statisticsFamily').value!=='control';
     $('statisticsResultControlLabel').hidden=$('statisticsResultFamily').value!=='control';$('statisticsCorrectionLabel').hidden=$('statisticsAdjustment').value!=='already_adjusted';
   }
   function statisticsResultSummary(analysis){
     const region=$('statisticsRunStatus');region.replaceChildren();if(!analysis)return;for(const diagnostic of analysis.diagnostics||[]){const note=document.createElement('p');note.textContent=diagnostic[StudioI18n.language==='en'?'en':'zh'];region.append(note);}
     const precision=n=>Number(n.toPrecision(3)).toString();
-    for(const set of analysis.facets||[analysis]){const info=statisticalComparisons(set);if(info.reason)continue;const heading=document.createElement('strong');heading.textContent=[set.label,T(statisticalMethodName(info.method))].filter(Boolean).join(' · ');region.append(heading);const table=document.createElement('table');table.className='statistics-result-table';const head=document.createElement('tr');for(const text of ['组间比较','样本量',analysis.correction==='none'?'P 值':'校正后的 P 值']){const th=document.createElement('th');th.textContent=T(text);head.append(th);}table.append(head);for(const c of info.comparisons){const row=document.createElement('tr'),label=document.createElement('td'),count=document.createElement('td'),number=document.createElement('td');label.textContent=`${info.order[c.a]} — ${info.order[c.b]}`;count.textContent=Number.isFinite(c.n_a)?`${c.n_a} / ${c.n_b}`:'—';const p=document.createElement('i');p.textContent='P';number.append(p,document.createTextNode(statisticalPText(c.p)));row.append(label,count,number);table.append(row);if(Number.isFinite(c.estimate)&&Array.isArray(c.ci95)){const effect=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=3;cell.textContent=T('均值差（后组 − 前组）：{0}；95% CI：{1} 至 {2}',precision(c.estimate),precision(c.ci95[0]),precision(c.ci95[1]));effect.append(cell);table.append(effect);}}region.append(table);}
-    const footnote=document.createElement('p');footnote.className='muted';footnote.hidden=!(analysis.facets||[analysis]).some(set=>(set.primary_test?.pairwise||[]).some(c=>Array.isArray(c.ci95)));footnote.textContent=T('均值差的 95% CI 为单项区间，未作多重比较校正。P 值不能代替差异大小与实际意义。');region.append(footnote);
+    const effects=statisticsTwoWayRows(analysis);
+    if(effects.length){const heading=document.createElement('strong');heading.textContent=T('双因素方差分析');const table=document.createElement('table');table.className='statistics-result-table';const head=document.createElement('tr');for(const text of ['效应','F','自由度']){const th=document.createElement('th');th.textContent=T(text);head.append(th);}const ph=document.createElement('th'),pi=document.createElement('i');pi.textContent='P';ph.append(pi,T(' 值'));head.append(ph);table.append(head);for(const [label,f,df,p] of effects){const row=document.createElement('tr');for(const text of [label,f,df]){const cell=document.createElement('td');cell.textContent=text;row.append(cell);}const cell=document.createElement('td'),italic=document.createElement('i');italic.textContent='P';cell.append(italic,statisticalPText(p));row.append(cell);table.append(row);}const note=document.createElement('p');note.className='muted';note.textContent=T('交互作用明显时，请按各分层内的比较解读组间差异，不宜只看主效应。');region.append(heading,table,note);}
+    for(const set of analysis.facets||[analysis]){const info=statisticalComparisons(set);if(info.reason)continue;const heading=document.createElement('strong');heading.textContent=[set.label,T(statisticalMethodName(info.method))].filter(Boolean).join(' · ');region.append(heading);const overall=statisticsOmnibusText(set);if(overall){const line=document.createElement('p');line.className='muted';const p=document.createElement('i');p.textContent='P';line.append(overall,p,statisticalPText(set.primary_test.omnibus.p));region.append(line);}const table=document.createElement('table');table.className='statistics-result-table';const head=document.createElement('tr');for(const text of ['组间比较','样本量',analysis.correction==='none'?'P 值':'校正后的 P 值']){const th=document.createElement('th');th.textContent=T(text);head.append(th);}table.append(head);for(const c of info.comparisons){const row=document.createElement('tr'),label=document.createElement('td'),count=document.createElement('td'),number=document.createElement('td');label.textContent=`${info.order[c.a]} — ${info.order[c.b]}`;count.textContent=Number.isFinite(c.n_a)?`${c.n_a} / ${c.n_b}`:'—';const p=document.createElement('i');p.textContent='P';number.append(p,document.createTextNode(statisticalPText(c.p)));row.append(label,count,number);table.append(row);if(Number.isFinite(c.estimate)&&Array.isArray(c.ci95)){const effect=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=3;cell.textContent=T(String(c.estimand||'').startsWith('proportion')?'比例差（后组 − 前组）：{0}；95% CI：{1} 至 {2}':'均值差（后组 − 前组）：{0}；95% CI：{1} 至 {2}',precision(c.estimate),precision(c.ci95[0]),precision(c.ci95[1]));effect.append(cell);table.append(effect);}}region.append(table);}
+    const footnote=document.createElement('p');footnote.className='muted';footnote.textContent=statisticsIntervalNote((analysis.facets||[analysis]).flatMap(set=>set.primary_test?.pairwise||[]));footnote.hidden=!footnote.textContent;region.append(footnote);
   }
   function statisticsReport(record,panelName){
     const en=StudioI18n.language==='en';
@@ -5382,9 +5415,27 @@ if (typeof document !== 'undefined') (async () => {
     add(doc.body,'p',T('本机计算或导入的分析预览。表内数值显示至六位有效数字，来源记录保留原始精度。'));
     const adjusted=analysis.correction!=='none';
     const facets=analysis.facets||[analysis],results=facets.flatMap(facet=>facet.primary_test.pairwise);
+    const effects=statisticsTwoWayRows(analysis);
+    if(effects.length){
+      add(doc.body,'h2',T('双因素方差分析'));
+      const table=doc.createElement('table');doc.body.append(table);
+      const header=table.createTHead().insertRow(),body=table.createTBody();
+      for(const text of ['效应','F','自由度'])add(header,'th',T(text));
+      const pCell=add(header,'th','');add(pCell,'i','P');pCell.append(T(' 值'));
+      add(header,'th',T('偏 η²'));
+      for(const [label,f,df,p,eta] of effects){
+        const row=body.insertRow();
+        for(const text of [label,f,df])add(row,'td',text);
+        const cell=add(row,'td','');add(cell,'i','P');cell.append(statisticalPText(p,'precise'));
+        add(row,'td',eta);
+      }
+      add(doc.body,'p',T('III 型平方和；各分层内的比较使用该模型的合并误差。'));
+    }
     for(const facet of facets){
       add(doc.body,'h2',facet.label||T('比较结果'));
       add(doc.body,'p',facet.primary_test.name);
+      const overall=statisticsOmnibusText(facet);
+      if(overall){const line=add(doc.body,'p',overall);add(line,'i','P');line.append(statisticalPText(facet.primary_test.omnibus.p,'precise'));}
       const table=doc.createElement('table');doc.body.append(table);
       const header=table.createTHead().insertRow(),body=table.createTBody();
       const pHeader=zh=>{
@@ -5393,10 +5444,13 @@ if (typeof document !== 'undefined') (async () => {
       };
       const columns=[
         ['样本量（前组 / 后组）','n_a',r=>r.n_a+' / '+r.n_b],
+        ['事件数（前组 / 后组）','events_a',r=>r.events_a+' / '+r.events_b],
+        ['不一致配对（仅前组为是 / 仅后组为是）','discordant_a',r=>r.discordant_a+' / '+r.discordant_b],
         ['统计量','statistic'],['自由度','degrees_of_freedom'],
         ['效应定义','estimand'],['估计值','estimate'],
         ['描述性中位差','descriptive_median_difference'],
         ['95% CI','ci95',r=>r.ci95?.map(precision).join(T(' 至 '))],
+        ['比值比','odds_ratio'],
         ['数值计算方法','p_method']
       ].filter(([,key])=>facet.primary_test.pairwise.some(r=>r[key]!=null));
       add(header,'th',T('比较（后组 − 前组）'));
@@ -5412,7 +5466,7 @@ if (typeof document !== 'undefined') (async () => {
       }
     }
     if(results.some(result=>Array.isArray(result.ci95))){
-      add(doc.body,'p',T('均值差的 95% CI 为单项区间。'));
+      add(doc.body,'p',statisticsIntervalNote(results,true));
     }
     if(results.some(result=>result.p===0||result.p_raw===0)){
       const note=add(doc.body,'p',T('遇到 '));

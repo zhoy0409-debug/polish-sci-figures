@@ -13,7 +13,28 @@ assert.deepEqual(choices('independent','mean','continuous'),['welch','mannwhitne
 assert.deepEqual(choices('independent','distribution','continuous'),['mannwhitney','welch']);
 assert.deepEqual(choices('paired','mean','continuous'),['paired_t','wilcoxon']);
 assert.deepEqual(choices('independent','mean','ordinal'),['mannwhitney']);
-for(const kind of ['binary','count','survival','categorical'])assert.deepEqual(choices('independent','mean',kind),[]);
+for(const kind of ['count','survival','categorical'])assert.deepEqual(choices('independent','mean',kind),[]);
+assert.deepEqual(choices('independent','mean','binary'),['fisher'],'independent yes/no outcomes have an exact test');
+assert.deepEqual(choices('paired','mean','binary'),['mcnemar'],'paired yes/no outcomes are never analysed as independent proportions');
+assert.deepEqual(choices('independent','mean','continuous',2,'control'),['welch','mannwhitney'],'two groups keep the two-sample choices');
+assert.deepEqual(choices('independent','mean','continuous',3),['welch','tukey','dunnett','mannwhitney','dunn']);
+assert.deepEqual(choices('independent','mean','continuous',5,'control'),['welch','dunnett','tukey','mannwhitney','dunn'],'the declared comparison range orders its matching procedure first');
+assert.deepEqual(choices('independent','distribution','continuous',3),['mannwhitney','dunn','welch','tukey','dunnett']);
+assert.deepEqual(choices('independent','mean','ordinal',4),['mannwhitney','dunn'],'ordinal scores never receive mean-based procedures');
+assert.deepEqual(choices('paired','mean','continuous',4),['paired_t','wilcoxon']);
+assert.deepEqual(choices('independent','mean','continuous',2,'all_pairs',true),['welch','twoway','mannwhitney'],'a declared second factor offers the two-way analysis');
+assert.deepEqual(choices('independent','distribution','continuous',3,'all_pairs',true),['mannwhitney','dunn','welch','twoway','tukey','dunnett']);
+assert.deepEqual(choices('independent','mean','ordinal',3,'all_pairs',true),['mannwhitney','dunn'],'ordinal scores never receive the two-way mean model');
+assert.deepEqual(choices('paired','mean','continuous',3,'all_pairs',true),['paired_t','wilcoxon'],'the independent two-way model is not offered for paired data');
+{
+  // Method cards, names and English wording exist for every offered method.
+  const {en}=require(path.join(path.dirname(file),'i18n.js')),table=source.slice(source.indexOf('  const statisticsMethods={'),source.indexOf('  function statisticsOmnibusText('));
+  const cards=vm.runInNewContext(table.replace('const statisticsMethods=','statisticsMethods=')+';statisticsMethods');
+  for(const key of new Set([2,3].flatMap(n=>['mean','distribution'].flatMap(goal=>['continuous','ordinal','binary'].flatMap(kind=>['independent','paired'].flatMap(design=>choices(design,goal,kind,n,'all_pairs',true))))))){
+    assert.equal(cards[key]?.length,3,`method card: ${key}`);
+    for(const text of cards[key])assert.ok(en[text],`English wording: ${text}`);
+  }
+}
 assert.deepEqual(choices('paired','mean','ordinal'),[],'paired ranks are not automatically interval-scale differences');
 assert.deepEqual(choices('','mean','continuous'),[],'never infer a study design from values');
 const copy=x=>JSON.parse(JSON.stringify(x)),base={order:['panel-0'],panels:{'panel-0':{variant:0,edits:{}}}},history=new History(base),asset={table:{rows,sha256:'figure-data'},recipe:{family:'independent'}},nodes={},requests=[];
