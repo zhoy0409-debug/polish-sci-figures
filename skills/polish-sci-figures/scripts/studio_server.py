@@ -153,12 +153,12 @@ def regenerate(recipe,rows,statistics=None,axes=None):
                 params=r.get('parameters',{})
                 if any(isinstance(v,(dict,list)) for v in params.values()):raise ValueError('Invalid plotting parameters')
                 import inspect
-                allowed=set(inspect.signature(aw.FAMILY_FUNCTIONS[family]).parameters)-{'input_path','outdir','palette','colors_text','font'}
+                allowed=set(inspect.signature(aw.FAMILY_FUNCTIONS[family]).parameters)-{'input_path','outdir','palette','colors_text','font','sheet'}
                 if set(params)-allowed:raise ValueError('Unknown plotting parameters')
                 aw._ALLOW_FONT_FALLBACK=True
                 aw.FAMILY_FUNCTIONS[family](input_path=source,outdir=out,palette=palette,colors_text=colors,font=r.get('font','Arial'),**params)
             elif family in ('relationship','timecourse','composition','matrix'):
-                rp=root/'recipe.json';rp.write_text(json.dumps(r),encoding='utf-8');dfw.recolor(rp,out,palette,colors)
+                dfw.render_recipe(r,source,out,palette,colors)
             else:raise ValueError('This figure has no supported data recipe; import a generated bundle first')
             panel=panel_from_path(out,0,with_layouts=False)
             if r.get('design') in ('independent','paired'):

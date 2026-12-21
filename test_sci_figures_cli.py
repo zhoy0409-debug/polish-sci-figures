@@ -13,8 +13,9 @@ def run(*args, check=True):
     if check and p.returncode: raise AssertionError(p.stdout+"\nSTDERR:\n"+p.stderr)
     return p
 def run_argv(argv):
-    command=[PYTHON,*argv[1:]] if argv and argv[0]=="python" else argv
-    command=[*command,"--font","DejaVu Sans"]
+    command=[PYTHON,"-X","utf8",*argv[1:]] if argv and argv[0]=="python" else argv
+    if "--font" not in command:
+        command=[*command,"--font","DejaVu Sans"]
     return subprocess.run(command,cwd=ROOT,text=True,encoding="utf-8",errors="replace",stdout=subprocess.PIPE,stderr=subprocess.PIPE)
 
 def main():
@@ -57,8 +58,47 @@ def main():
         assert inspected["candidate_roles"]["unit"][0]["column"]=="subject_id"
         no_design=json.loads(run("route",good_path,"--structure","group-comparison","--json").stdout)
         assert no_design["command"] is None and "design" in no_design["missing_declarations"]
-        confirmed=json.loads(run("route",good_path,"--structure","group-comparison","--design","independent","--json").stdout)
-        assert confirmed["command"] and confirmed["argv"][3]==str(good_path)
+        comparison_path=root/"对照 data (中文).csv"
+        pd.DataFrame({"subject_id":list("ABCDEF"),"condition":["A"]*3+["B"]*3,
+                      "response":[1.,2.,4.,6.,7.,9.]}).to_csv(comparison_path,index=False)
+        command=("route",comparison_path,"--structure","group-comparison","--design","independent","--json")
+        pending=json.loads(run(*command).stdout)
+        assert pending["command"] is None and "order" in pending["missing_declarations"]
+        bad_order=json.loads(run(*command,"--order","A,B,B",check=False).stdout)
+        assert bad_order["argv"] is None and bad_order["results"][0]["code"]=="ROUTE_INVALID_ORDER"
+        confirmed=json.loads(run(*command,"--order","B,A","--font","DejaVu Sans","--outdir",root/"two").stdout)
+        assert confirmed["command"] and confirmed["argv"][3]==str(comparison_path)
+        assert confirmed["argv"][confirmed["argv"].index("--font")+1]=="DejaVu Sans"
+        rendered=run_argv(confirmed["argv"])
+        assert rendered.returncode==0, rendered.stderr
+        result=json.loads((root/"two"/"analysis_plan.json").read_text(encoding="utf-8"))
+        assert result["group_order"]==["B","A"] and result["primary_estimand"]["estimate"]<0
+
+        # Leading zeros identify distinct units. Cover declared and inferred group labels.
+        mismatched = root / "不同编号.csv"
+        pd.DataFrame({
+            "subject_id": ["001", "002", "003", "1", "2", "3"],
+            "condition": ["A"] * 3 + ["B"] * 3,
+            "response": [1., 2., 4., 6., 7., 9.],
+        }).to_csv(mismatched, index=False, encoding="utf-8")
+        for roles in ((), ("--group", "condition", "--value", "response")):
+            pair = run("route", mismatched, "--structure", "group-comparison", "--design", "paired",
+                       "--unit", "subject_id", "--order", "A,B", *roles, "--json", check=False)
+            mismatch = json.loads(pair.stdout)
+            assert pair.returncode == 2 and mismatch["argv"] is None, mismatch
+            assert mismatch["results"][0]["code"] == "ROUTE_NO_VALID_PAIRS", mismatch
+        separate = json.loads(run("route", mismatched, "--structure", "group-comparison",
+                                  "--unit", "subject_id", "--design", "independent", "--order", "A,B", "--json").stdout)
+        assert separate["argv"] and separate["results"][0]["code"] == "ROUTE_CONFIRMED", separate
+        matched = root / "匹配编号.csv"
+        pd.DataFrame({
+            "subject_id": ["001", "1", "2"] * 2,
+            "condition": ["A"] * 3 + ["B"] * 3,
+            "response": [1., 2., 4., 6., 7., 8.],
+        }).to_csv(matched, index=False, encoding="utf-8")
+        paired = json.loads(run("route", matched, "--structure", "group-comparison",
+                                "--unit", "subject_id", "--design", "paired", "--order", "A,B", "--json").stdout)
+        assert paired["argv"] and paired["results"][0]["code"] == "ROUTE_CONFIRMED", paired
         repeated=json.loads(run("route",good_path,"--structure","group-comparison","--design","repeated","--json").stdout)
         assert repeated["command"] is None and repeated["results"][0]["code"]=="SPECIALIST_DESIGN_REQUIRED"
         assert "'" in sf.format_command(confirmed["argv"],"posix") and "'" in sf.format_command(confirmed["argv"],"windows")
@@ -162,6 +202,45 @@ def main():
         named=json.loads(run("inspect",xlsx,"--sheet","数据 二","--json").stdout); assert "lipid_level" in named["columns"]
         missing=run("inspect",xlsx,"--sheet","99","--json",check=False); assert missing.returncode==2
         assert json.loads(missing.stdout)["results"][0]["code"]=="INPUT_ERROR"
+
+        # Same columns, opposite slopes. Routing must pass the selected worksheet through to export.
+        workbook=root/"source.xlsx"
+        xy=pd.DataFrame({"unit":list("ABCDEFGH"),"x":range(8),"y":[1,2,4,3,6,5,8,7]})
+        with pd.ExcelWriter(workbook) as writer:
+            xy.to_excel(writer,index=False,sheet_name="draft")
+            xy.assign(y=-xy.y).to_excel(writer,index=False,sheet_name="数据 二")
+        routed=json.loads(run("route",workbook,"--sheet","数据 二","--structure","relationship",
+                              "--x","x","--y","y","--unit","unit","--outdir",root/"xy","--json").stdout)
+        process=run_argv(routed["argv"])
+        assert process.returncode==0,process.stderr
+        analysis=json.loads((root/"xy"/"analysis_plan.json").read_text(encoding="utf-8"))
+        assert analysis["source_sheet"]=="数据 二" and analysis["estimands"]["overall"]["pearson_r"]<-.9
+        recipe=root/"xy"/"figure_recipe.json"
+        recolor=[PYTHON,"-X","utf8",routed["argv"][1],"recolor",str(recipe),"--outdir",str(root/"palette")]
+        subprocess.run(recolor,cwd=ROOT,check=True,capture_output=True)
+        assert analysis==json.loads((root/"palette"/"analysis_plan.json").read_text(encoding="utf-8"))
+        altered = json.loads(recipe.read_text(encoding="utf-8"))
+        altered["source_sheet"] = "draft"
+        recipe.write_text(json.dumps(altered), encoding="utf-8")
+        wrong_sheet = subprocess.run(recolor[:-1]+[str(root/"wrong-sheet")],cwd=ROOT,capture_output=True)
+        assert wrong_sheet.returncode and b"Worksheet changed" in wrong_sheet.stderr
+        altered["source_sheet"] = "数据 二"
+        recipe.write_text(json.dumps(altered), encoding="utf-8")
+        xy.to_excel(workbook,index=False,sheet_name="数据 二")
+        stale=subprocess.run(recolor[:-1]+[str(root/"stale")],cwd=ROOT,capture_output=True)
+        assert stale.returncode and b"Source data changed" in stale.stderr and not (root/"stale").exists()
+
+        # Exercise the advanced renderer with a zero-based sheet index.
+        with pd.ExcelWriter(workbook) as writer:
+            xy.to_excel(writer, index=False, sheet_name="unused")
+            survival_good.to_excel(writer, index=False, sheet_name="selected")
+        advanced = json.loads(run("route", workbook, "--sheet", "1", *survival_args,
+                                  "--outdir", root/"selected", "--json").stdout)
+        rendered = run_argv(advanced["argv"])
+        assert rendered.returncode == 0, rendered.stderr
+        for name in ("analysis_plan.json", "figure_recipe.json", "data_profile.json"):
+            record = json.loads((root/"selected"/name).read_text(encoding="utf-8"))
+            assert record["source_sheet"] == 1 and record["source_sha256"], record
 
         svg=root/"科研图片_α.svg"; svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="50mm" height="30mm" viewBox="0 0 500 300"><text style="font-family:Arial">Live</text></svg>',encoding="utf-8")
         qa=json.loads(run("qa",svg,"--font","Arial","--json").stdout); assert qa["summary"]["manual_review"]>=1

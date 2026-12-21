@@ -44,11 +44,14 @@ def parse_sheet(value: str | int) -> str | int:
     value = value.strip()
     return int(value) if re.fullmatch(r"[+-]?\d+", value) else value
 
-def read_table(path: Path, sheet: str | int = 0, *, preserve_text: bool = False):
+def read_table(path: Path, sheet: str | int = 0, *, preserve_text: bool = False,
+               text_columns: tuple[str, ...] = ()):
     import pandas as pd
     if not path.is_file(): raise ValueError(f"Input file does not exist: {path}")
     suffix = path.suffix.lower()
     options = {'header':None,'dtype':str,'keep_default_na':False} if preserve_text else {}
+    if text_columns and not preserve_text:
+        options["dtype"] = {column: str for column in text_columns}
     def prepared(frame):
         if preserve_text:
             if len(frame)<2:raise ValueError('Expected column headers and observations')
@@ -235,18 +238,68 @@ def normalize_class_label(value):
         if number.is_integer(): return str(int(number))
     return str(value).strip()
 
-def route_argv(structure,path,f,outdir):
-    if structure=="group-comparison": return ["python","skills/make-sci-data-figures/scripts/figure_workbench.py","generate",path,"--group",f["group"],"--value",f["value"],"--unit",f["unit"],"--design",f["design"],"--outcome-type","continuous","--outdir",outdir]
-    if structure in {"relationship","timecourse","composition","matrix"}:
-        fields={"relationship":["x","y","unit"],"timecourse":["time","value","group","unit"],"composition":["sample","category","value"],"matrix":["row","column","value"]}[structure]
-        argv=["python","skills/make-sci-data-figures/scripts/data_family_workbench.py",structure,path]
+def route_argv(structure, path, fields, outdir):
+    if structure == "group-comparison":
+        script, command = "figure_workbench.py", "generate"
+    elif structure in {"relationship", "timecourse", "composition", "matrix"}:
+        script, command = "data_family_workbench.py", structure
     else:
-        cmd="roc" if structure=="roc-pr" else "forest" if structure=="supplied-results" else structure
-        fields={"survival":["time","event","group","unit"],"dose-response":["dose","response","group"],"roc-pr":["outcome","score","unit"],"supplied-results":["term","estimate","low","high"]}[structure]
-        argv=["python","skills/make-sci-data-figures/scripts/advanced_template_workbench.py",cmd,path]
-    for name in fields: argv += ["--"+name,f[name]]
-    if structure=="roc-pr": argv += ["--positive",f["positive"]]
-    return argv+["--outdir",outdir]
+        script = "advanced_template_workbench.py"
+        command = {"roc-pr": "roc", "supplied-results": "forest"}.get(structure, structure)
+    argv = ["python", f"skills/make-sci-data-figures/scripts/{script}", command, path]
+    for name in REQUIRED[structure]:
+        argv.extend(["--" + name, fields[name]])
+    if structure == "group-comparison":
+        argv.extend(["--order", fields["order"], "--outcome-type", "continuous"])
+    if structure == "roc-pr":
+        argv.extend(["--positive", fields["positive"]])
+    return argv + ["--outdir", outdir]
+
+
+def preflight_groups(frame, fields):
+    """Validate subject identity and order before handing a comparison to the renderer."""
+    unit, group, value = (fields[k] for k in ("unit", "group", "value"))
+    paired = fields["design"] == "paired"
+
+    def issue(code, detail, *, confirm=False):
+        status = "NEEDS_CONFIRMATION" if confirm else "FAIL"
+        return [finding(status, code, "Group comparison", detail)]
+
+    # Check assignments before excluding missing outcomes. A missing measurement
+    # cannot turn repeated observations into an independent design.
+    assigned = frame[[unit, group]].dropna()
+    memberships = assigned.groupby(unit)[group].nunique()
+    if paired:
+        if memberships.empty or memberships.max() < 2:
+            return issue("ROUTE_NO_VALID_PAIRS", "Paired design requires units observed in multiple groups.")
+        if (memberships < assigned[group].nunique()).any():
+            return issue("ROUTE_INCOMPLETE_PAIRS", "Confirm how to handle incomplete pairs.", confirm=True)
+    elif (memberships > 1).any():
+        return issue("ROUTE_INDEPENDENT_UNIT_CROSSES_GROUPS", "Independent units must not appear in multiple groups.")
+
+    used = frame[[unit, group, value]].dropna(subset=[group, value])
+    labels = frame[group].dropna().astype(str).drop_duplicates().tolist()
+    units = used[unit]
+    if units.isna().any() or units.astype(str).str.strip().eq("").any():
+        return issue("ROUTE_EMPTY_UNIT", "Every included observation needs an experimental-unit ID.")
+    if paired:
+        if len(labels) != 2 or used.duplicated([unit, group]).any():
+            return issue("ROUTE_PAIR_STRUCTURE", "Paired rendering requires two groups and one observation per unit and group.")
+        if used.groupby(unit)[group].nunique().ne(2).any():
+            return issue("ROUTE_INCOMPLETE_PAIRS", "Resolve incomplete pairs after removing missing outcomes.", confirm=True)
+    elif units.duplicated().any():
+        return issue("ROUTE_DUPLICATE_UNIT", "Resolve duplicate experimental units before independent analysis.")
+
+    sizes = used[group].astype(str).value_counts()
+    if len(labels) < 2 or any(sizes.get(label, 0) < 3 for label in labels):
+        return issue("ROUTE_GROUP_SIZE", "This workbench requires two or more groups with at least three units each.")
+    if not fields.get("order"):
+        return issue("ROUTE_ORDER_REQUIRED", f"Confirm --order with the reference group first. Observed labels: {labels}", confirm=True)
+    order = [label.strip() for label in fields["order"].split(",")]
+    if len(order) != len(labels) or set(order) != set(labels):
+        return issue("ROUTE_INVALID_ORDER", f"Supply every group exactly once with --order. Observed labels: {labels}")
+    return []
+
 
 def preflight_route(frame, structure, fields):
     import pandas as pd
@@ -281,6 +334,8 @@ def preflight_route(frame, structure, fields):
             findings.append(finding("FAIL","ROUTE_NON_NUMERIC",f"Route {role}",f"Column {fields[role]!r} must be numeric or numeric-convertible"))
         elif not values.notna().any():
             findings.append(finding("FAIL","ROUTE_EMPTY_COLUMN",f"Route {role}",f"Column {fields[role]!r} has no usable values"))
+        elif values.isin([float("inf"), -float("inf")]).any():
+            findings.append(finding("FAIL", "ROUTE_NON_FINITE", f"Route {role}", f"Column {fields[role]!r} contains infinite values"))
         converted[role]=values
     for role in ({"group","category","row","column","unit","sample"}&set(REQUIRED[structure])):
         if not frame[fields[role]].notna().any():
@@ -342,29 +397,34 @@ def preflight_route(frame, structure, fields):
         valid=converted["low"].notna()&converted["estimate"].notna()&converted["high"].notna()
         if ((converted["low"][valid]>converted["estimate"][valid])|(converted["estimate"][valid]>converted["high"][valid])).any():
             findings.append(finding("FAIL","ROUTE_INTERVAL_ORDER","Supplied-results preflight","Require low <= estimate <= high for every complete row"))
-    if structure=="group-comparison":
-        design=fields["design"]; subset=frame[[fields["unit"],fields["group"]]].dropna().drop_duplicates()
-        groups=subset.groupby(fields["unit"])[fields["group"]].nunique()
-        if design=="independent" and (groups>1).any():
-            findings.append(finding("FAIL","ROUTE_INDEPENDENT_UNIT_CROSSES_GROUPS","Group-comparison design","Independent units must not appear in multiple groups"))
-        if design=="paired":
-            group_count=subset[fields["group"]].nunique()
-            if group_count<2 or groups.empty or groups.max()<2:
-                findings.append(finding("FAIL","ROUTE_NO_VALID_PAIRS","Group-comparison design","Paired design requires units observed in multiple groups"))
-            elif (groups<group_count).any():
-                findings.append(finding("NEEDS_CONFIRMATION","ROUTE_INCOMPLETE_PAIRS","Group-comparison design","Some paired units are incomplete; confirm the intended handling",blocking=False))
+    if structure == "group-comparison":
+        return preflight_groups(frame, fields)
     return findings
 
+
+def route_text_columns(structure, fields):
+    """Preserve identity strings such as 001 and 1 in the same roles as the renderer."""
+    roles = ("unit", "group", "sample", "category", "row", "column")
+    return tuple(fields[k] for k in roles if k in REQUIRED.get(structure, ()) and k in fields)
+
+
 def route(args):
-    frame=read_table(Path(args.input),args.sheet); payload=inspect_payload(args.input,args.sheet,frame); c=payload["candidate_roles"]
-    selected=args.structure; fields={k:v for k,v in vars(args).items() if isinstance(v,str) and v}; aliases={}
-    if not selected:
-        routes=payload["candidate_routes"]
-        selected=routes[0]["structure"] if len(routes)==1 and not routes[0]["ambiguous"] else None
+    path = Path(args.input)
+    selected = args.structure
+    fields = {k: v for k, v in vars(args).items() if isinstance(v, str) and v}
+    declared = route_text_columns(selected, fields)
+    frame = read_table(path, args.sheet, text_columns=declared)
+    payload = inspect_payload(args.input, args.sheet, frame)
+    routes = payload["candidate_routes"]
+    if not selected and len(routes) == 1 and not routes[0]["ambiguous"]:
+        selected = routes[0]["structure"]
     if selected:
         for name in REQUIRED[selected]:
-            if name not in fields and (value:=route_top(c,aliases.get(name,name),selected)): fields[name]=value
-    missing=["structure"] if not selected else [x for x in REQUIRED[selected] if x not in fields]
+            if name not in fields:
+                inferred = route_top(payload["candidate_roles"], name, selected)
+                if inferred:
+                    fields[name] = inferred
+    missing = ["structure"] if not selected else [x for x in REQUIRED[selected] if x not in fields]
     unsupported_design = selected == "group-comparison" and fields.get("design") in {"repeated", "nested", "technical-replicate"}
     if unsupported_design:
         items=[finding("NEEDS_CONFIRMATION","SPECIALIST_DESIGN_REQUIRED","Route selection",
@@ -372,11 +432,23 @@ def route(args):
         argv=command=None
     elif missing: items=[finding("NEEDS_CONFIRMATION","ROUTE_FIELDS_MISSING","Route selection","Required declarations: "+", ".join(missing),blocking=False)]; argv=command=None
     else:
-        items=preflight_route(frame,selected,fields)
+        # Only inferred identifier columns may need another read. Converting a
+        # number to text after parsing cannot restore its original leading zeros.
+        labels = route_text_columns(selected, fields)
+        if labels != declared:
+            frame = read_table(path, args.sheet, text_columns=labels)
+        items = preflight_route(frame, selected, fields)
+        if any(item["code"] == "ROUTE_ORDER_REQUIRED" for item in items):
+            missing.append("order")
         if items:
-            argv=command=None
+            argv = command = None
         else:
-            argv=route_argv(selected,args.input,fields,args.outdir); command=format_command(argv,args.command_platform)
+            argv = route_argv(selected, args.input, fields, args.outdir)
+            if path.suffix.lower() == ".xlsx":
+                argv.extend(["--sheet", str(parse_sheet(args.sheet))])
+            if args.font:
+                argv.extend(["--font", args.font])
+            command = format_command(argv, args.command_platform)
             items=[finding("CONFIRMED","ROUTE_CONFIRMED",f"Route {selected}","Required declarations, columns, role separation, data preflight, and design checks passed.")]
     extra={"candidate_routes":payload["candidate_routes"],"selected_structure":selected,"missing_declarations":missing,"questions":questions_for(selected,len(payload["candidate_routes"])),"effective_positive_class":fields.get("positive") if selected=="roc-pr" else None,"command":command,"argv":argv}
     code=emit(items,args.json,extra)
@@ -461,6 +533,8 @@ def parser():
     p=sub.add_parser("doctor"); p.add_argument("--font",default="Arial"); p.add_argument("--json",action="store_true"); p.set_defaults(func=doctor)
     p=sub.add_parser("inspect"); p.add_argument("input"); p.add_argument("--sheet",default=0); p.add_argument("--json",action="store_true"); p.set_defaults(func=inspect_data)
     p=sub.add_parser("route"); p.add_argument("input"); p.add_argument("--sheet",default=0); p.add_argument("--json",action="store_true"); p.add_argument("--structure",choices=list(REQUIRED)); p.add_argument("--design",choices=["independent","paired","repeated","nested","technical-replicate"])
+    p.add_argument("--order",help="Comma-separated group labels, reference first. Required for group comparisons.")
+    p.add_argument("--font",help="Pass the verified font family to the renderer.")
     for name in sorted(set().union(*(set(v) for v in REQUIRED.values()))-{"design"}): p.add_argument("--"+name)
     p.add_argument("--positive",help="positive outcome class value for ROC/PR; this is not a column name")
     p.add_argument("--outdir",default="results"); p.add_argument("--command-platform",choices=["windows","posix"]); p.set_defaults(func=route)

@@ -65,14 +65,28 @@ RNG_SEED = 20260719
 logging.getLogger("fontTools.subset").setLevel(logging.ERROR)
 
 
-def read_table(path: Path, sheet: str | int = 0) -> pd.DataFrame:
+def sheet_selector(value: str | int) -> str | int:
+    """Accept the same zero-based index or worksheet name as the route CLI."""
+    text = str(value).strip()
+    digits = text[1:] if text.startswith(("+", "-")) else text
+    return int(text) if digits.isdecimal() else text
+
+
+def read_table(path: Path, sheet: str | int = 0, *,
+               text_columns: tuple[str | None, ...] = ()) -> pd.DataFrame:
+    # Identity is lexical: 001 and 1 can represent different experimental units.
+    types = {name: str for name in text_columns if name} or None
     suffix = path.suffix.lower()
+    if suffix != ".xlsx" and sheet != 0:
+        raise ValueError("--sheet applies only to XLSX workbooks.")
     if suffix == ".csv":
-        return pd.read_csv(path)
+        return pd.read_csv(path, dtype=types)
     if suffix in {".tsv", ".txt"}:
-        return pd.read_csv(path, sep="\t")
+        return pd.read_csv(path, sep="\t", dtype=types)
     if suffix == ".xlsx":
-        return pd.read_excel(path, sheet_name=sheet)
+        frame = pd.read_excel(path, sheet_name=sheet, dtype=types)
+        frame.attrs["source_sheet"] = sheet
+        return frame
     if suffix == ".xls":
         raise ValueError(
             "Legacy .xls workbooks are not officially supported in v1.3.3 because the required "
@@ -104,6 +118,25 @@ def file_sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def checked_recipe_source(recipe_path: Path, recipe: dict) -> Path:
+    """Only recolor the input underlying this bundle, including older recipes."""
+    source = (recipe_path.parent / recipe["input"]).resolve()
+    records = [recipe]
+    for name in ("analysis_plan.json", "data_profile.json"):
+        path = recipe_path.with_name(name)
+        if path.is_file():
+            records.append(json.loads(path.read_text(encoding="utf-8-sig")))
+    hashes = {r["source_sha256"] for r in records if r.get("source_sha256")}
+    if not hashes:
+        raise ValueError("Missing source fingerprint. Regenerate the original bundle before recoloring.")
+    if hashes != {file_sha256(source)}:
+        raise ValueError("Source data changed. Restore the original file or regenerate a new analysis before recoloring.")
+    if any(r.get("source_sheet", 0) != recipe.get("source_sheet", 0)
+           for r in records if "source_sheet" in r or "source_sha256" in r):
+        raise ValueError("Worksheet changed. Regenerate the analysis before recoloring.")
+    return source
 
 
 def load_palettes() -> dict[str, list[str]]:
@@ -300,8 +333,12 @@ def format_p_value(p: float) -> str:
 
 def analyse(df: pd.DataFrame, group: str, value: str, order: list[str], design: str,
             subject: str | None) -> tuple[dict, pd.DataFrame]:
+    if len(order) != len(set(order)):
+        raise ValueError("Each group must appear exactly once.")
     if not subject:
         raise ValueError("Inference requires --unit with the biological experimental-unit column.")
+    if len({group, value, subject}) != 3:
+        raise ValueError("Group, value and experimental-unit ID must be distinct columns.")
     work = df[[c for c in [group, value, subject] if c]].copy()
     numeric = pd.to_numeric(work[value], errors="coerce")
     invalid_numeric = work[value].notna() & numeric.isna()
@@ -311,7 +348,7 @@ def analyse(df: pd.DataFrame, group: str, value: str, order: list[str], design: 
     work[value] = numeric
     before = len(work)
     work = work.dropna(subset=[group, value])
-    if work[subject].isna().any():
+    if work[subject].isna().any() or work[subject].astype(str).str.strip().eq("").any():
         raise ValueError("The biological experimental-unit column contains missing IDs.")
     if not np.isfinite(work[value].to_numpy(float)).all():
         raise ValueError("The outcome column contains infinite values; resolve them before analysis.")
@@ -799,8 +836,9 @@ def generate(input_path: Path, group: str, value: str, design: str, outdir: Path
              palette_name: str = "zhoy_muted", colors_text: str | None = None,
              unit_label: str | None = None, font_requested: str = DEFAULT_FONT,
              outcome_type: str = "continuous", scope: str = "exploratory",
-             show_p_value: bool = False, allow_font_fallback: bool = False) -> list[Path]:
-    df = read_table(input_path)
+             show_p_value: bool = False, allow_font_fallback: bool = False,
+             sheet: str | int = 0) -> list[Path]:
+    df = read_table(input_path, sheet, text_columns=(group, subject))
     if group not in df or value not in df:
         raise ValueError(f"Expected columns '{group}' and '{value}'. Found: {list(df.columns)}")
     observed = [str(x) for x in df[group].dropna().drop_duplicates()]
@@ -808,7 +846,7 @@ def generate(input_path: Path, group: str, value: str, design: str, outdir: Path
     missing_groups = [x for x in order if x not in observed]
     if missing_groups:
         raise ValueError(f"Requested group order contains absent groups: {missing_groups}")
-    if set(order) != set(observed):
+    if len(order) != len(observed) or set(order) != set(observed):
         raise ValueError("--order must contain every observed group exactly once.")
     if not subject:
         raise ValueError("--unit is required so rows cannot be mistaken for independent biological replicates.")
@@ -843,6 +881,8 @@ def generate(input_path: Path, group: str, value: str, design: str, outdir: Path
     analysis["font"] = font_info
     analysis["source_file"] = input_path.name
     analysis["source_sha256"] = file_sha256(input_path)
+    if "source_sheet" in df.attrs:
+        profile["source_sheet"] = analysis["source_sheet"] = df.attrs["source_sheet"]
     analysis["synthetic_example"] = "synthetic" in input_path.name.lower()
     colors = resolve_palette(palette_name, colors_text, len(order))
     ylabel = value if not unit_label else f"{value} ({unit_label})"
@@ -910,13 +950,16 @@ def generate(input_path: Path, group: str, value: str, design: str, outdir: Path
         "figsize_inches": FIGSIZE,
         "note": "Recoloring must not change data, statistics, geometry, labels, or group order.",
     }
+    recipe["source_sha256"] = analysis["source_sha256"]
+    if "source_sheet" in analysis:
+        recipe["source_sheet"] = analysis["source_sheet"]
     write_json(outdir / "figure_recipe.json", recipe)
     make_gallery(figures, outdir / "candidate_gallery.png")
     return figures
 
 
 def run_profile(args) -> None:
-    df = read_table(Path(args.input))
+    df = read_table(Path(args.input), args.sheet, text_columns=(args.group, args.subject))
     payload = profile_data(df, args.group, args.value, args.subject)
     if args.output:
         write_json(Path(args.output), payload)
@@ -927,22 +970,21 @@ def run_profile(args) -> None:
 def run_generate(args) -> None:
     files = generate(Path(args.input), args.group, args.value, args.design, Path(args.outdir),
                      args.subject, args.order, args.palette, args.colors, args.unit_label, args.font,
-                     args.outcome_type, args.scope, args.show_p_value, args.allow_font_fallback)
+                     args.outcome_type, args.scope, args.show_p_value, args.allow_font_fallback, sheet=args.sheet)
     print(f"Generated {len(files)} candidates in {Path(args.outdir).resolve()}")
 
 
 def run_recolor(args) -> None:
     recipe_path = Path(args.recipe).resolve()
     recipe = json.loads(recipe_path.read_text(encoding="utf-8"))
-    source = Path(recipe["input"])
-    if not source.is_absolute():
-        source = (recipe_path.parent / source).resolve()
+    source = checked_recipe_source(recipe_path, recipe)
     generate(source, recipe["group"], recipe["value"], recipe["design"],
              Path(args.outdir), recipe.get("subject"), ",".join(recipe["order"]),
              args.palette, args.colors, recipe.get("unit_label"), recipe.get("font", DEFAULT_FONT),
              recipe.get("outcome_type", "continuous"), recipe.get("scope", "exploratory"),
              recipe.get("show_p_value", False),
-             args.allow_font_fallback or recipe.get("allow_font_fallback", False))
+             args.allow_font_fallback or recipe.get("allow_font_fallback", False),
+             sheet=recipe.get("source_sheet", 0))
     print(f"Recolored figures written to {Path(args.outdir).resolve()}")
 
 
@@ -951,6 +993,7 @@ def parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     profile = sub.add_parser("profile", help="Inspect structure and missingness before inference")
     profile.add_argument("input")
+    profile.add_argument("--sheet", type=sheet_selector, default=0, help="XLSX sheet name or zero-based index")
     profile.add_argument("--group")
     profile.add_argument("--value")
     profile.add_argument("--unit", dest="subject")
@@ -958,6 +1001,7 @@ def parser() -> argparse.ArgumentParser:
     profile.set_defaults(func=run_profile)
     gen = sub.add_parser("generate", help="Generate fixed-canvas figure candidates")
     gen.add_argument("input")
+    gen.add_argument("--sheet", type=sheet_selector, default=0, help="XLSX sheet name or zero-based index")
     gen.add_argument("--group", required=True)
     gen.add_argument("--value", required=True)
     gen.add_argument("--design", required=True, choices=["independent", "paired"])

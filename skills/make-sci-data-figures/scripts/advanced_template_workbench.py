@@ -49,7 +49,10 @@ from data_family_workbench import (
     _save_bundle,
     _numeric,
 )
-from figure_workbench import DEFAULT_FONT, FIGSIZE, read_table, resolve_palette, sequential_cmap
+from figure_workbench import (
+    DEFAULT_FONT, FIGSIZE, checked_recipe_source, read_table, resolve_palette,
+    sequential_cmap, sheet_selector,
+)
 
 RNG_SEED = 20260719
 _ALLOW_FONT_FALLBACK = False
@@ -60,9 +63,10 @@ def _font_profile(requested: str) -> tuple[str, dict]:
 
 
 def _prepare(
-    input_path: Path, columns: list[str], numeric: list[str]
+    input_path: Path, columns: list[str], numeric: list[str], *,
+    sheet: str | int, text_columns: tuple[str | None, ...] = (),
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    frame = read_table(input_path)
+    frame = read_table(input_path, sheet, text_columns=text_columns)
     _require_columns(frame, columns)
     data = frame[columns].dropna().copy()
     if data.empty:
@@ -119,9 +123,10 @@ def forest(
     palette: str = "zhoy_muted",
     colors_text: str | None = None,
     font: str = DEFAULT_FONT,
+    sheet: str | int = 0,
 ) -> list[Path]:
     columns = [term, estimate, low, high] + ([group] if group else [])
-    frame, data = _prepare(input_path, columns, [estimate, low, high])
+    frame, data = _prepare(input_path, columns, [estimate, low, high], sheet=sheet, text_columns=(group,))
     data[term] = data[term].astype(str)
     if ((data[low] > data[estimate]) | (data[estimate] > data[high])).any():
         raise ValueError("Every interval must satisfy lower <= estimate <= upper.")
@@ -238,9 +243,10 @@ def volcano(
     palette: str = "zhoy_muted",
     colors_text: str | None = None,
     font: str = DEFAULT_FONT,
+    sheet: str | int = 0,
 ) -> list[Path]:
     columns = [feature, effect, adjusted_p]
-    frame, data = _prepare(input_path, columns, [effect, adjusted_p])
+    frame, data = _prepare(input_path, columns, [effect, adjusted_p], sheet=sheet)
     data[feature] = data[feature].astype(str)
     if ((data[adjusted_p] <= 0) | (data[adjusted_p] > 1)).any():
         raise ValueError("Adjusted P values must be in (0, 1].")
@@ -390,9 +396,10 @@ def confusion(
     palette: str = "zhoy_muted",
     colors_text: str | None = None,
     font: str = DEFAULT_FONT,
+    sheet: str | int = 0,
 ) -> list[Path]:
     columns = [unit, observed, predicted]
-    frame, data = _prepare(input_path, columns, [])
+    frame, data = _prepare(input_path, columns, [], sheet=sheet, text_columns=(unit,))
     data[unit] = data[unit].astype(str)
     if data[unit].duplicated().any():
         raise ValueError(
@@ -473,9 +480,10 @@ def enrichment(
     palette: str = "zhoy_muted",
     colors_text: str | None = None,
     font: str = DEFAULT_FONT,
+    sheet: str | int = 0,
 ) -> list[Path]:
     columns = [term, effect, adjusted_p, count] + ([category] if category else [])
-    frame, data = _prepare(input_path, columns, [effect, adjusted_p, count])
+    frame, data = _prepare(input_path, columns, [effect, adjusted_p, count], sheet=sheet)
     data[term] = data[term].astype(str)
     if ((data[adjusted_p] <= 0) | (data[adjusted_p] > 1)).any():
         raise ValueError("Adjusted P values must be in (0, 1].")
@@ -632,9 +640,10 @@ def survival(
     palette: str = "zhoy_muted",
     colors_text: str | None = None,
     font: str = DEFAULT_FONT,
+    sheet: str | int = 0,
 ) -> list[Path]:
     columns = [time, event, group, unit]
-    frame, data = _prepare(input_path, columns, [time, event])
+    frame, data = _prepare(input_path, columns, [time, event], sheet=sheet, text_columns=(unit, group))
     if data[unit].duplicated().any():
         raise ValueError("Survival input must contain one row per experimental unit.")
     if (data[time] < 0).any() or not set(data[event].unique()).issubset({0, 1}):
@@ -770,9 +779,10 @@ def dose_response(
     palette: str = "zhoy_muted",
     colors_text: str | None = None,
     font: str = DEFAULT_FONT,
+    sheet: str | int = 0,
 ) -> list[Path]:
     columns = [dose, response, group] + ([unit] if unit else [])
-    frame, data = _prepare(input_path, columns, [dose, response])
+    frame, data = _prepare(input_path, columns, [dose, response], sheet=sheet, text_columns=(unit, group))
     if (data[dose] <= 0).any():
         raise ValueError("Dose values must be positive for log-dose fitting.")
     levels = data[group].astype(str).drop_duplicates().tolist()
@@ -910,9 +920,10 @@ def roc(
     palette: str = "zhoy_muted",
     colors_text: str | None = None,
     font: str = DEFAULT_FONT,
+    sheet: str | int = 0,
 ) -> list[Path]:
     columns = [outcome, score, unit] + ([cohort] if cohort else [])
-    frame, data = _prepare(input_path, columns, [score])
+    frame, data = _prepare(input_path, columns, [score], sheet=sheet, text_columns=(unit,))
     if data[unit].duplicated().any():
         raise ValueError("ROC input must contain one prediction per experimental unit.")
     def class_label(value: object) -> str:
@@ -1030,12 +1041,13 @@ def feature_rank(
     palette: str = "zhoy_muted",
     colors_text: str | None = None,
     font: str = DEFAULT_FONT,
+    sheet: str | int = 0,
 ) -> list[Path]:
     if (low is None) != (high is None):
         raise ValueError("Supply both --low and --high, or neither.")
     columns = [item, value] + ([low, high] if low else []) + ([group] if group else [])
     numeric = [value] + ([low, high] if low else [])
-    frame, data = _prepare(input_path, columns, numeric)
+    frame, data = _prepare(input_path, columns, numeric, sheet=sheet, text_columns=(group,))
     if not 3 <= top <= 30:
         raise ValueError("--top must be between 3 and 30 for final-size legibility.")
     if low and ((data[low] > data[value]) | (data[value] > data[high])).any():
@@ -1160,9 +1172,10 @@ def embedding(
     palette: str = "zhoy_muted",
     colors_text: str | None = None,
     font: str = DEFAULT_FONT,
+    sheet: str | int = 0,
 ) -> list[Path]:
     columns = [x, y, group] + ([unit] if unit else [])
-    frame, data = _prepare(input_path, columns, [x, y])
+    frame, data = _prepare(input_path, columns, [x, y], sheet=sheet, text_columns=(unit, group))
     levels = data[group].astype(str).drop_duplicates().tolist()
     if not 1 <= len(levels) <= 12:
         raise ValueError(
@@ -1252,9 +1265,10 @@ def aligned_series(
     palette: str = "zhoy_muted",
     colors_text: str | None = None,
     font: str = DEFAULT_FONT,
+    sheet: str | int = 0,
 ) -> list[Path]:
     columns = [x, first, second] + ([group] if group else [])
-    frame, data = _prepare(input_path, columns, [x, first, second])
+    frame, data = _prepare(input_path, columns, [x, first, second], sheet=sheet, text_columns=(group,))
     if data[x].duplicated().any() and group is None:
         raise ValueError(
             "Repeated x values require --group so series are not connected across units."
@@ -1354,9 +1368,10 @@ def diverging(
     palette: str = "zhoy_muted",
     colors_text: str | None = None,
     font: str = DEFAULT_FONT,
+    sheet: str | int = 0,
 ) -> list[Path]:
     columns = [item, value] + ([group] if group else [])
-    frame, data = _prepare(input_path, columns, [value])
+    frame, data = _prepare(input_path, columns, [value], sheet=sheet, text_columns=(group,))
     if not 3 <= top <= 30:
         raise ValueError("--top must be between 3 and 30 for final-size legibility.")
     selected = data.reindex(data[value].abs().sort_values().index).tail(
@@ -1432,9 +1447,10 @@ def cumulative(
     palette: str = "zhoy_muted",
     colors_text: str | None = None,
     font: str = DEFAULT_FONT,
+    sheet: str | int = 0,
 ) -> list[Path]:
     columns = [value, group, unit]
-    frame, data = _prepare(input_path, columns, [value])
+    frame, data = _prepare(input_path, columns, [value], sheet=sheet, text_columns=(unit, group))
     if data[unit].duplicated().any():
         raise ValueError("Cumulative displays require one value per experimental unit.")
     levels = data[group].astype(str).drop_duplicates().tolist()
@@ -1514,6 +1530,7 @@ def swimmer(
     palette: str = "zhoy_muted",
     colors_text: str | None = None,
     font: str = DEFAULT_FONT,
+    sheet: str | int = 0,
 ) -> list[Path]:
     columns = (
         [unit, start, end, status]
@@ -1521,7 +1538,7 @@ def swimmer(
         + ([group] if group else [])
     )
     numeric = [start, end] + ([event_time] if event_time else [])
-    frame, data = _prepare(input_path, columns, numeric)
+    frame, data = _prepare(input_path, columns, numeric, sheet=sheet, text_columns=(unit, group))
     if data[unit].duplicated().any():
         raise ValueError(
             "Swimmer input must contain one interval per experimental unit."
@@ -1662,9 +1679,7 @@ def recolor(
     recipe_path: Path, outdir: Path, palette: str, colors: str | None
 ) -> list[Path]:
     recipe = json.loads(recipe_path.read_text(encoding="utf-8"))
-    source = Path(recipe["input"])
-    if not source.is_absolute():
-        source = (recipe_path.parent / source).resolve()
+    source = checked_recipe_source(recipe_path, recipe)
     family = recipe["family"]
     if family not in FAMILY_FUNCTIONS:
         raise ValueError(f"Unsupported advanced recipe family: {family}")
@@ -1672,6 +1687,7 @@ def recolor(
     parameters.update(
         {
             "input_path": source,
+            "sheet": recipe.get("source_sheet", 0),
             "outdir": outdir,
             "palette": palette,
             "colors_text": colors,
@@ -1683,6 +1699,7 @@ def recolor(
 
 def _shared(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("input")
+    parser.add_argument("--sheet", type=sheet_selector, default=0, help="XLSX sheet name or zero-based index")
     parser.add_argument("--palette", default="zhoy_muted")
     parser.add_argument(
         "--colors", help="Comma-separated hex colors; overrides --palette"

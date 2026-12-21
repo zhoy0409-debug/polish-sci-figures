@@ -143,6 +143,8 @@ python scripts/figure_workbench.py recolor results/figure_recipe.json \
   --palette okabe_ito --outdir results_okabe_ito
 ```
 
+Keep the recipe beside the original analysis and profile. The three workbenches check the source fingerprint and Excel worksheet before recoloring. If the original has changed or cannot be verified, restore the exact source or regenerate a separate analysis with the new data. Keep a record of which data produced each figure.
+
 For relationship, time-course, composition, or matrix recipes, use `scripts/data_family_workbench.py recolor`; for the advanced families, use `scripts/advanced_template_workbench.py recolor` with the same arguments.
 
 Use `assets/palettes.json` as the single palette registry. A palette change must not alter filtering, order, estimand, uncertainty, axes, annotations, or canvas. User/project colors override bundled defaults.

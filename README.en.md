@@ -230,10 +230,12 @@ Keep the suite together so its skills can call one another. On macOS / Linux, co
 ```bash
 python sci_figures.py doctor --font Arial
 python sci_figures.py inspect data.xlsx --sheet 0 --json
-python sci_figures.py route data.csv --structure group-comparison --design paired
+python sci_figures.py route docs/media/demo-observations.csv --structure group-comparison --group group --value value --unit unit --design independent --order Control,Treatment --font "DejaVu Sans"
 python skills/make-sci-data-figures/scripts/gallery_cli.py --list
 python skills/make-sci-data-figures/scripts/gallery_cli.py --view compare_raincloud --input observations.csv --out results/raincloud
 ```
+
+For group comparisons, list each group once in `--order`, reference first. For Excel, use `--sheet` with the sheet name or zero-based index. Store IDs with leading zeros as text. Recoloring checks the source file. If you revise the data, generate a new analysis. These changes are available in the current `main` source.
 
 `inspect` / `route` report structural evidence and facts still requiring confirmation; they do not silently decide an inferential design. Input to the chart-library CLI must meet the selected template's column contract—for example, `group,unit,value` for a raincloud. CLI data inspection accepts CSV/TSV/XLSX; the template CLI uses CSV.
 

@@ -332,6 +332,17 @@ class LocalEndpoints(unittest.TestCase):
 
 
 class RenderingRevision(unittest.TestCase):
+    def test_deliberate_data_replacement_uses_new_csv(self):
+        recipe = {"family": "relationship", "x": "x", "y": "y", "unit": "unit",
+                  "font": "DejaVu Sans", "source_sheet": "Final", "source_sha256": "0" * 64}
+        rows = [["unit", "x", "y"]] + [[str(i), str(i), str(y)]
+                for i, y in enumerate([1, 2, 4, 3, 6, 5, 8, 7])]
+        result = regenerate(recipe, rows)
+        self.assertGreater(result["analysis"]["estimands"]["overall"]["pearson_r"], .9)
+        self.assertNotIn("source_sheet", result["recipe"])
+        self.assertEqual(result["recipe"]["source_sha256"], result["table"]["sha256"])
+
+
     def test_replacement_recomputes_and_preserves_separate_analysis(self):
         recipe = json.loads((ROOT / 'demo/workbench/figure_recipe.json').read_text(encoding='utf-8'))
         rows = list(csv.reader(io.StringIO((ROOT / 'skills/make-sci-data-figures/examples/synthetic_group_comparison.csv').read_text(encoding='utf-8-sig'))))

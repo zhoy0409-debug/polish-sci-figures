@@ -230,10 +230,12 @@ Copy-Item -Recurse -Force ./skills/polish-sci-figures "$HOME/.agents/skills/"
 ```bash
 python sci_figures.py doctor --font Arial
 python sci_figures.py inspect data.xlsx --sheet 0 --json
-python sci_figures.py route data.csv --structure group-comparison --design paired
+python sci_figures.py route docs/media/demo-observations.csv --structure group-comparison --group group --value value --unit unit --design independent --order Control,Treatment --font "DejaVu Sans"
 python skills/make-sci-data-figures/scripts/gallery_cli.py --list
 python skills/make-sci-data-figures/scripts/gallery_cli.py --view compare_raincloud --input observations.csv --out results/raincloud
 ```
+
+分组比较时用 `--order` 列出所有组，每组只写一次，参照组放在最前。Excel 文件可用 `--sheet` 传入工作表名或从 0 开始的序号。把有前导零的编号存为文本。只换色时会核对原表，数据变更后请重新生成分析。以上变更适用于当前 `main` 源码。
 
 `inspect` / `route` 提供结构证据和待确认项，不擅自执行推断设计。图形仓库 CLI 的表格须符合所选模板列合同；例如雨云图使用 `group,unit,value`。CLI 数据巡检接受 CSV/TSV/XLSX；模板 CLI 使用 CSV。
 

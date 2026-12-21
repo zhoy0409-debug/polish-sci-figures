@@ -2,6 +2,7 @@
 """Small dependency-level test; runs without pytest."""
 
 import json
+from argparse import Namespace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -9,7 +10,7 @@ import numpy as np
 import pandas as pd
 from PIL import Image, ImageChops
 
-from figure_workbench import generate, welch_anova
+from figure_workbench import generate, run_recolor, welch_anova
 
 TEST_FONT = "DejaVu Sans"
 
@@ -94,6 +95,47 @@ def main() -> None:
             assert "multiple rows for the same subject and group" in str(exc)
         else:
             raise AssertionError("Ambiguous technical/repeated rows were silently pooled")
+
+        # A paired analysis cannot infer identity by normalizing leading zeros.
+        unpaired = Path(tmp) / "different-ids.csv"
+        unpaired.write_text(
+            "subject,condition,response\n"
+            "001,Before,8\n002,Before,7\n003,Before,6\n004,Before,10\n"
+            "1,After,9\n2,After,10\n3,After,8\n4,After,11\n", encoding="utf-8",
+        )
+        try:
+            generate(unpaired, "condition", "response", "paired", Path(tmp) / "false-pairs",
+                     subject="subject", order_text="Before,After", font_requested=TEST_FONT)
+        except ValueError as exc:
+            assert "complete pairs" in str(exc)
+        else:
+            raise AssertionError("Distinct identifiers were combined into pairs")
+        try:
+            generate(source, "condition", "Response", "independent", Path(tmp) / "bad-order",
+                     subject="sample_id", order_text="Control,Treatment,Treatment", font_requested=TEST_FONT)
+        except ValueError as exc:
+            assert "exactly once" in str(exc)
+        else:
+            raise AssertionError("One group was counted twice")
+
+        # Keep older bundles usable when their original analysis still includes the digest.
+        rp = paired_out / "figure_recipe.json"
+        old_recipe = json.loads(rp.read_text(encoding="utf-8"))
+        old_recipe.pop("source_sha256")
+        rp.write_text(json.dumps(old_recipe), encoding="utf-8")
+        args = Namespace(recipe=rp, outdir=Path(tmp) / "verified", palette="okabe_ito",
+                         colors=None, allow_font_fallback=False)
+        run_recolor(args)
+        assert (args.outdir / "analysis_plan.json").read_bytes() == (paired_out / "analysis_plan.json").read_bytes()
+        paired_source.write_text(paired_source.read_text(encoding="utf-8").replace("6.4", "2.4"), encoding="utf-8")
+        args.outdir = Path(tmp) / "stale"
+        try:
+            run_recolor(args)
+        except ValueError as exc:
+            assert "Source data changed" in str(exc)
+        else:
+            raise AssertionError("Palette-only rendering recomputed changed data")
+        assert not args.outdir.exists()
 
         multigroup_source = root / "examples" / "synthetic_multigroup_response.csv"
         multigroup_out = Path(tmp) / "multigroup"

@@ -1,39 +1,41 @@
 # Figure Studio
 
-**[下载 Figure Studio 编辑器｜Windows 10/11 x64](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.7/polish-sci-figures-Studio-0.2.8-Setup-x64.exe)**。双击 Setup 安装，从桌面或开始菜单打开。绘图和编辑可离线使用。
+**[Windows 10/11 x64 安装包](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.7/polish-sci-figures-Studio-0.2.8-Setup-x64.exe)**　·　**[Claude / Codex Skill](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.7/polish-sci-figures-v1.6.7-skill.zip)**　·　**[试用示例工程 / Try the example](demo/first-figure/README.md)**
 
-**[在 Claude / Codex 中使用 AI Skill](docs/platform-installation.md)**。按宿主安装单入口 Skill，然后在会话中选择并调用。
+把 Excel 或 CSV 画成可编辑的科研图，批量处理图片，排成论文组图。Windows 版可离线使用，无需安装 Python 或填写 API 密钥。
 
-其他下载 · [Windows 便携版](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.7/polish-sci-figures-Studio-0.2.8-Portable-x64.zip) · [三技能源码包](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.7/sci-figure-suite-v1.6.7.zip) · [SHA-256](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.7/SHA256SUMS.txt) · [macOS 预览版](docs/local-device-trial.md#中文)
+Plot data, prepare scientific images and assemble editable multi-panel figures. Run the Windows editor offline or use the skills in Claude or Codex.
 
-<details>
-<summary>Figure Studio 0.2.8 · Suite 1.6.7 更新与验收记录</summary>
-
-本版优化了复杂 SVG 图元拖动后的位置保存，并在 macOS 上测试了原生窗口和 Chromium、WebKit 交互。[发行说明](docs/release-notes-v1.6.7.md#中文) · [使用向导](docs/figure-studio-usage-guide.md) · [快速入门](desktop/QUICKSTART.zh-CN.md)
-
-照片矫正支持标尺拉正、四角微调和校色，可预览后再应用，保留原图。[照片操作指南](docs/figure-studio-photo-correction.md) · [照片功能验收](docs/figure-studio-photo-correction-validation.md) · [历史版本更新验收（0.1.22）](docs/qa/live-preview/postrelease-20261018/README.md)
-
-</details>
-
-<div align="center">
-
-# polish-sci-figures
-
-**Scientific figures, thoughtfully made.**
-
-Plot data, prepare scientific images and assemble editable figures with Figure Studio or AI skills.
-
-[Figure Discovery / 智能选图](docs/figure-discovery.md) · [Appearance / 外观](docs/figure-studio-appearance.md) · [Image tools / 图片工具](docs/figure-studio-image-tools.md) · [Release notes / 本版说明](docs/release-notes-v1.6.7.md)
-
-[English](#polish-sci-figures) · [中文](#中文)
+[中文指南](README.zh-CN.md) · [English guide](README.en.md) · [Skill 安装](docs/platform-installation.md) · [Install the skill](docs/platform-installation.en.md) · [macOS 预览版](docs/local-device-trial.md#中文)
 
 [![Release](https://img.shields.io/github/v/release/zhoy0409-debug/polish-sci-figures?color=3f6da3)](https://github.com/zhoy0409-debug/polish-sci-figures/releases/latest)
 [![Skill checks](https://github.com/zhoy0409-debug/polish-sci-figures/actions/workflows/python-app.yml/badge.svg)](https://github.com/zhoy0409-debug/polish-sci-figures/actions/workflows/python-app.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-c95770.svg)](LICENSE)
 
-[English guide](README.en.md) · [中文产品指南](README.zh-CN.md)
+### 同一份数据，三种画法 · One table, three views
 
-</div>
+| 原始点与均值 · Observations | 雨云图 · Distribution | 均值差 · Effect estimate |
+|:---:|:---:|:---:|
+| [![Individual points and group means with 95% intervals](demo/first-figure/points.svg)](demo/first-figure/points.svg) | [![Raincloud plot of the same two groups](demo/first-figure/distribution.svg)](demo/first-figure/distribution.svg) | [![Treatment minus Control with a 95% interval](demo/first-figure/difference.svg)](demo/first-figure/difference.svg) |
+
+[下载示例工程](https://github.com/zhoy0409-debug/polish-sci-figures/raw/refs/heads/main/demo/first-figure/first-figure.json)，在 **项目 → 打开工程** 中载入。内含 24 条合成数据、三张可编辑的图和分析记录。
+
+[Open the example](demo/first-figure/README.md#try-it-in-english) · [Source CSV](docs/media/demo-observations.csv) · [AI 提示词](demo/first-figure/README.md#在编辑器中试用) · [中文介绍](#中文)
+
+<details>
+<summary>更多下载与版本说明 · Figure Studio 0.2.8 · Suite 1.6.7</summary>
+
+[Windows 便携版](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.7/polish-sci-figures-Studio-0.2.8-Portable-x64.zip) · [三技能源码包](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.7/sci-figure-suite-v1.6.7.zip) · [SHA-256](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.7/SHA256SUMS.txt) · [发行说明](docs/release-notes-v1.6.7.md#中文) · [使用向导](docs/figure-studio-usage-guide.md) · [快速入门](desktop/QUICKSTART.zh-CN.md)
+
+本页下载链接指向正式版。分组顺序、Excel 工作表和换色前数据核对的修复已合入 `main` 源码，未包含在 v1.6.7 安装包和 Skill 中。
+
+The download links point to the stable release. The `main` source includes newer checks for group order, worksheet selection and data changes before recoloring.
+
+</details>
+
+## polish-sci-figures
+
+[Figure Discovery / 智能选图](docs/figure-discovery.md) · [Appearance / 外观](docs/figure-studio-appearance.md) · [Image tools / 图片工具](docs/figure-studio-image-tools.md) · [Release notes / 本版说明](docs/release-notes-v1.6.7.md)
 
 [![A finished nine-panel scientific figure in the signature blue–red palette, bringing together genomic associations, differential expression, enrichment, correlations, ROC curves, effect estimates, and PCA.](demo/composite_showcase/Figure_1_Bioinformatics.png)](demo/composite_showcase/Figure_1_Bioinformatics.png)
 
@@ -93,10 +95,6 @@ Play, pause, or scrub through the video to follow each step. [Download the MP4](
 - **Continue with an existing figure.** Import SVG or a PDF page and edit supported native text and vector elements. PDF effects may require a local image layer or a whole-page appearance image; see the [conversion limits](docs/release-v1.4.3.en.md#what-changed).
 - **Make the details yours.** Draw straight lines and comparison brackets, edit individual characters, and choose distinct palettes. Switch point fills, outlines and error-bar colours, or hide either element with one click. Adjust group spacing and arrange panels with alignment guides; undo and redo keep refinements reversible.
 - **Take the result into your paper.** Export individual panels or the complete layout as editable SVG or high-resolution PNG / TIFF. Save the project to continue editing later.
-
-**Figure Studio 0.1.22** adds reversible canvas drafts and docked border/image tools, with real axis previews separated from application. It retains Carbon Atelier, Pearl Pro and the update companions. Confirmation keeps the real draft rendering and canonical final validation; all eight complete palette previews remain available. Input-method composition keeps candidate selection separate from committing or cancelling an edit. [Live editing](docs/live-preview-editing.en.md) · [Validation scope](docs/live-preview-validation.md) · [Windows IME observations](docs/windows-native-ime-acceptance.md).
-
-The image workflows and professional axes introduced in **0.1.20** remain available: independent object borders, local duplicate review, reference display checks and overview/detail refinement. Supported native numerical axes re-render from data. [Usage and limits](docs/figure-studio-image-tools.md) · [0.1.20 acceptance](docs/figure-studio-experience-round2-validation.md).
 
 The [current library](README.en.md#editable-chart-library) offers **218 editable starting templates**. Statistical methods follow the declared study design; result-based templates use the corresponding supplied analyses. Scientific images retain their calibration and processing records.
 
@@ -212,10 +210,6 @@ https://github.com/user-attachments/assets/f9359952-cdaf-43b5-a66f-50b5b1160718
 - **接着修改已有图形。** 导入 SVG 或 PDF 页面，继续修改受支持的原生文字和矢量元素。PDF 特效可能需要局部图片图层或整页外观图像；详见[转换边界](docs/release-v1.4.3.md#本版更新)。
 - **把细节调整到位。** 插入水平线和比较括号、修改单个字符，选择差异鲜明的配色。快捷切换样本点填充、描边和误差棒颜色，也可一键隐藏或恢复。调整组间距，借助对齐辅助线编排小图；撤销与重做让精修可以随时回退。
 - **把结果带进论文。** 单个小图和整幅组图均可导出可编辑 SVG 或高清 PNG / TIFF，保存工程后还能继续编辑。
-
-**Figure Studio 0.1.22** 增加可取消的真实画布草稿，边框与图片工具停靠侧栏，坐标轴真实预览与应用分开；保留 Carbon Atelier、Pearl Pro 和更新角色。确认时保留真实草稿渲染，最终仍执行规范校验，保留完整八卡色板；输入法选词与编辑的确认、取消分别处理。[实时编辑说明](docs/live-preview-editing.zh-CN.md) · [实际验收范围](docs/live-preview-validation.md) · [Windows 输入法观察](docs/windows-native-ime-acceptance.md)。
-
-**0.1.20** 已加入的图片工具与专业坐标轴继续保留：独立对象边框、本地查重、参考颜色检查及原图坐标定位精修，支持的原生数值轴按数据重新生成。[操作说明与限制](docs/figure-studio-image-tools.md) · [0.1.20 验收记录](docs/figure-studio-experience-round2-validation.md)。
 
 [当前图形仓库](README.zh-CN.md#可编辑的图形仓库)提供 **218 个可编辑模板起点**。统计方法匹配明确的研究设计，结果类模板使用对应的已有分析；科学图像保留校准信息和处理记录。页面中的演示均使用合成数据，红蓝配色贯穿不同类型的图形。
 

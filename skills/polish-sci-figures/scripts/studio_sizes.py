@@ -13,6 +13,8 @@ def render_sizes(path, recipe, analysis, variants, allowed_sizes=None):
     import hashlib
     if hashlib.sha256(source.read_bytes()).hexdigest() != analysis['source_sha256']:
         raise ValueError('Layout rendering requires unchanged source data')
+    if recipe.get('source_sheet', 0) != analysis.get('source_sheet', 0):
+        raise ValueError('Layout rendering requires the original worksheet')
     supported = {'raw_points_estimate_ci':'plot_points_ci', 'box_raw_points':'plot_box_points',
                  'violin_raw_points':'plot_violin_points', 'raincloud':'plot_raincloud',
                  'estimation_graphic':'plot_estimation_graphic', 'group_estimate_forest':'plot_group_estimates',
@@ -28,7 +30,8 @@ def render_sizes(path, recipe, analysis, variants, allowed_sizes=None):
     actual, _, _, _ = wb.resolve_font(recipe.get('font', 'Arial'), recipe.get('allow_font_fallback', False))
     wb.style(actual)
     order = recipe['order']
-    _, data = wb.analyse(wb.read_table(source), recipe['group'], recipe['value'], order, recipe['design'], recipe['subject'])
+    frame = wb.read_table(source, recipe.get('source_sheet', 0), text_columns=(recipe['group'], recipe['subject']))
+    _, data = wb.analyse(frame, recipe['group'], recipe['value'], order, recipe['design'], recipe['subject'])
     colors = wb.resolve_palette(recipe.get('palette', 'zhoy_muted'), recipe.get('colors'), len(order))
     ylabel = recipe['value'] + (f" ({recipe['unit_label']})" if recipe.get('unit_label') else '')
     outputs = []

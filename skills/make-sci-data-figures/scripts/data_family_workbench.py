@@ -49,6 +49,7 @@ from scipy.spatial.distance import pdist
 from figure_workbench import (
     DEFAULT_FONT,
     FIGSIZE,
+    checked_recipe_source,
     clean_axis,
     file_sha256,
     font_audit,
@@ -58,6 +59,7 @@ from figure_workbench import (
     resolve_font,
     resolve_palette,
     save_figure,
+    sheet_selector,
     style,
     write_json,
 )
@@ -98,6 +100,7 @@ def _profile(
 ) -> dict:
     return {
         "source_file": input_path.name,
+        **({"source_sheet": df.attrs["source_sheet"]} if "source_sheet" in df.attrs else {}),
         "source_sha256": file_sha256(input_path),
         "rows_input": int(len(df)),
         "rows_used": int(len(used)),
@@ -135,6 +138,9 @@ def _save_bundle(
         stem = outdir / name
         save_figure(fig, stem)
         pngs.append(stem.with_suffix(".png"))
+    for key in ("source_sha256", "source_sheet"):
+        if key in profile:
+            recipe[key] = analysis[key] = profile[key]
     write_json(outdir / "data_profile.json", profile)
     write_json(outdir / "analysis_plan.json", analysis)
     write_json(outdir / "figure_recipe.json", recipe)
@@ -272,8 +278,9 @@ def relationship(
     colors_text: str | None = None,
     font: str = DEFAULT_FONT,
     allow_font_fallback: bool = False,
+    sheet: str | int = 0,
 ) -> list[Path]:
-    df = read_table(input_path)
+    df = read_table(input_path, sheet, text_columns=(unit, group))
     columns = [unit, x, y] + ([group] if group else [])
     _require_columns(df, columns)
     data = df[columns].dropna().copy()
@@ -447,8 +454,9 @@ def timecourse(
     colors_text: str | None = None,
     font: str = DEFAULT_FONT,
     allow_font_fallback: bool = False,
+    sheet: str | int = 0,
 ) -> list[Path]:
-    df = read_table(input_path)
+    df = read_table(input_path, sheet, text_columns=(unit, group))
     columns = [unit, group, time, value]
     _require_columns(df, columns)
     data = df[columns].dropna().copy()
@@ -612,8 +620,9 @@ def composition(
     colors_text: str | None = None,
     font: str = DEFAULT_FONT,
     allow_font_fallback: bool = False,
+    sheet: str | int = 0,
 ) -> list[Path]:
-    df = read_table(input_path)
+    df = read_table(input_path, sheet, text_columns=(sample, category, group))
     columns = [sample, category, value] + ([group] if group else [])
     _require_columns(df, columns)
     data = df[columns].dropna().copy()
@@ -773,8 +782,9 @@ def matrix(
     colors_text: str | None = None,
     font: str = DEFAULT_FONT,
     allow_font_fallback: bool = False,
+    sheet: str | int = 0,
 ) -> list[Path]:
-    df = read_table(input_path)
+    df = read_table(input_path, sheet, text_columns=(row, column))
     columns = [row, column, value]
     _require_columns(df, columns)
     data = df[columns].dropna().copy()
@@ -855,10 +865,15 @@ def matrix(
 
 def recolor(recipe_path: Path, outdir: Path, palette: str, colors: str | None) -> list[Path]:
     recipe = json.loads(recipe_path.read_text(encoding="utf-8"))
-    source = Path(recipe["input"])
-    if not source.is_absolute():
-        source = (recipe_path.parent / source).resolve()
+    source = checked_recipe_source(recipe_path, recipe)
+    return render_recipe(recipe, source, outdir, palette, colors, sheet=recipe.get("source_sheet", 0))
+
+
+def render_recipe(recipe: dict, source: Path, outdir: Path, palette: str,
+                  colors: str | None, *, sheet: str | int = 0) -> list[Path]:
+    """Render an explicit input, including intentional Studio data replacement."""
     shared = {
+        "sheet": sheet,
         "outdir": outdir,
         "palette": palette,
         "colors_text": colors,
@@ -897,6 +912,7 @@ def recolor(recipe_path: Path, outdir: Path, palette: str, colors: str | None) -
 
 def _shared(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("input")
+    parser.add_argument("--sheet", type=sheet_selector, default=0, help="XLSX sheet name or zero-based index")
     parser.add_argument("--palette", default="zhoy_muted")
     parser.add_argument("--colors", help="Comma-separated hex colors; overrides --palette")
     parser.add_argument("--font", default=DEFAULT_FONT)
@@ -926,6 +942,7 @@ def parser() -> argparse.ArgumentParser:
             a.colors,
             a.font,
             a.allow_font_fallback,
+            sheet=a.sheet,
         )
     )
     time = sub.add_parser("timecourse", help="Individual trajectories and change from baseline")
@@ -946,6 +963,7 @@ def parser() -> argparse.ArgumentParser:
             a.colors,
             a.font,
             a.allow_font_fallback,
+            sheet=a.sheet,
         )
     )
     comp = sub.add_parser("composition", help="Normalized stacked composition and heatmap")
@@ -966,6 +984,7 @@ def parser() -> argparse.ArgumentParser:
             a.colors,
             a.font,
             a.allow_font_fallback,
+            sheet=a.sheet,
         )
     )
     mat = sub.add_parser("matrix", help="Cluster-aware heatmap and dot matrix")
@@ -988,6 +1007,7 @@ def parser() -> argparse.ArgumentParser:
             a.colors,
             a.font,
             a.allow_font_fallback,
+            sheet=a.sheet,
         )
     )
     color = sub.add_parser("recolor", help="Rerender any saved family recipe with a new palette")
