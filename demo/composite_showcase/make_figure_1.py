@@ -168,9 +168,10 @@ DOWN_LABELS = ("TFRC", "ACSL4", "SLC7A11", "GPX4")
 UP_LABELS = ("NCOA4", "HMOX1", "NFE2L2", "FTH1")
 
 
-def draw_volcano(fig, rng):
-    x0, y0 = cell(fig, 2, 0, "C")
-    ax = fig.add_axes([x0, y0, CELL_W, CELL_H])
+def draw_volcano(fig, rng, *, origin=None, size=(CELL_W, CELL_H)):
+    width, height = size
+    x0, y0 = origin or cell(fig, 2, 0, "C")
+    ax = fig.add_axes([x0, y0, width, height])
     null_fc = rng.normal(0, 0.42, 5600)
     null_y = np.abs(null_fc) * rng.uniform(0.2, 1.4, null_fc.size) + rng.exponential(0.22, null_fc.size)
     # Use the same number of random draws so later panels remain reproducible.
@@ -223,9 +224,10 @@ TERMS = [("Ferroptosis", 0.337, 33, 10.1), ("GSH", 0.232, 24, 5.6), ("ROS", 0.18
          ("Cell cycle", 0.065, 10, 2.3), ("DNA repair", 0.050, 8, 2.0)]
 
 
-def draw_enrichment(fig):
-    x0, y0 = cell(fig, 0, 1, "D")
-    ax = fig.add_axes([x0, y0, CELL_W, CELL_H])
+def draw_enrichment(fig, *, origin=None, size=(CELL_W, CELL_H)):
+    width, height = size
+    x0, y0 = origin or cell(fig, 0, 1, "D")
+    ax = fig.add_axes([x0, y0, width, height])
     names = [t[0] for t in TERMS][::-1]
     ratio = np.array([t[1] for t in TERMS])[::-1]
     hits = np.array([t[2] for t in TERMS])[::-1]
@@ -243,13 +245,13 @@ def draw_enrichment(fig):
     ax.set_ylim(-0.6, len(names) - 0.4)
     ax.tick_params(axis="y", length=0)
     ax.set_xlabel("Gene ratio")
-    cax = fig.add_axes([x0 + CELL_W * 0.52, y0 + CELL_H + 0.018, CELL_W * 0.46, 0.008])
+    cax = fig.add_axes([x0 + width * 0.52, y0 + height + 0.018, width * 0.46, 0.008])
     bar = fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), cax=cax, orientation="horizontal")
     bar.set_ticks([0, 5, 10])
     bar.ax.tick_params(labelsize=9.5, length=2, pad=1.5)
     bar.ax.xaxis.set_ticks_position("top")
     bar.outline.set_linewidth(0.5)
-    fig.text(x0 + CELL_W * 0.50, y0 + CELL_H + 0.022, "$-$log$_{10}$ $\\mathit{q}$", ha="right", va="center", fontsize=10.5)
+    fig.text(x0 + width * 0.50, y0 + height + 0.022, "$-$log$_{10}$ $\\mathit{q}$", ha="right", va="center", fontsize=10.5)
     for size, yy in ((15, 1.15), (30, 0.25)):
         ax.scatter([0.30], [yy], s=size * 7.5, color="#8193aa", edgecolor="white", lw=0.6)
         ax.text(0.322, yy, str(size), va="center", fontsize=10)
@@ -492,15 +494,15 @@ def place_loading_labels(fig, ax, tips, names, points):
         placed.append(box)
 
 
-def draw_pca(fig, rng):
-    x0, y0 = cell(fig, 2, 2, "I")
-    # Columns follow GENES; rows are Ctrl, Stress and Rescue group means.
+def draw_pca(fig, rng, *, origin=None, genes=GENES):
+    x0, y0 = origin or cell(fig, 2, 2, "I")
+    # Columns follow genes; rows are Ctrl, Stress and Rescue group means.
     means = np.array([[0.5, 1.0, 0.9, -1.0, -0.4, -0.9],
                       [-1.3, -1.2, 0.3, 1.0, 1.1, 0.5],
                       [0.9, 0.4, -1.2, 0.2, -0.8, 0.6]])
     data, group = [], []
     for index, centre in enumerate(means):
-        data.append(centre + rng.normal(0, 0.38, (30, len(GENES))))
+        data.append(centre + rng.normal(0, 0.38, (30, len(genes))))
         group += [index] * 30
     data, group = np.vstack(data), np.array(group)
     z = (data - data.mean(0)) / data.std(0, ddof=1)
@@ -538,7 +540,7 @@ def draw_pca(fig, rng):
     for tip in tips:
         ax.annotate("", tip, (0, 0), arrowprops=dict(arrowstyle="-|>", color=INK, lw=0.9, mutation_scale=9), zorder=4)
     fig.canvas.draw()
-    place_loading_labels(fig, ax, tips, GENES, scores)
+    place_loading_labels(fig, ax, tips, genes, scores)
     ax.set_xlabel(f"PC1 ({explained[0]:.1f}%)")
     ax.set_ylabel(f"PC2 ({explained[1]:.1f}%)")
     for side in ("top", "right"):

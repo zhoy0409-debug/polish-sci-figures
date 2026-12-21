@@ -111,7 +111,7 @@ The [current library](README.en.md#editable-chart-library) offers **218 editable
 
 ![Sequencing and omics figure with quality profiles, PCA, heatmaps, differential expression and genomic tracks. Synthetic demonstration data.](demo/composite_showcase/Figure_3_Sequencing.png)
 
-All examples use synthetic data.
+Panels illustrate separate synthetic examples. [Layout and simulation script for Figures 2 and 3](https://github.com/zhoy0409-debug/polish-sci-figures/blob/main/demo/composite_showcase/typeset_showcase.py)
 
 </details>
 

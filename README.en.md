@@ -123,6 +123,8 @@ The following composites use synthetic data to demonstrate assembly capabilities
 
 ![Synthetic sequencing composite](demo/composite_showcase/Figure_3_Sequencing.png)
 
+Panels illustrate separate synthetic examples. [Layout and simulation script for Figures 2 and 3](https://github.com/zhoy0409-debug/polish-sci-figures/blob/main/demo/composite_showcase/typeset_showcase.py)
+
 </details>
 
 ## From data updates to final layout

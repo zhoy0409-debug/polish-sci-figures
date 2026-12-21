@@ -123,6 +123,8 @@ polish-sci-figures 把科研绘图、图像规范化和组图质控放在同一�
 
 ![Synthetic sequencing composite](demo/composite_showcase/Figure_3_Sequencing.png)
 
+各面板使用独立的合成示例，不能跨图推断样本对应关系。[第二、三张组图的排版与模拟脚本](https://github.com/zhoy0409-debug/polish-sci-figures/blob/main/demo/composite_showcase/typeset_showcase.py)
+
 </details>
 
 ## 从数据更新到最终排版
