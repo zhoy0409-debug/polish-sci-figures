@@ -1,6 +1,6 @@
 # Figure Studio
 
-**[Windows 10/11 x64 安装包](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.7/polish-sci-figures-Studio-0.2.8-Setup-x64.exe)**　·　**[Claude / Codex Skill](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.7/polish-sci-figures-v1.6.7-skill.zip)**　·　**[试用示例工程 / Try the example](demo/first-figure/README.md)**
+**[Windows 10/11 x64 安装包](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.8/polish-sci-figures-Studio-0.2.9-Setup-x64.exe)**　·　**[Claude / Codex Skill](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.8/polish-sci-figures-v1.6.8-skill.zip)**　·　**[试用示例工程 / Try the example](demo/first-figure/README.md)**
 
 把 Excel 或 CSV 画成可编辑的科研图，批量处理图片，排成论文组图。Windows 版可离线使用，无需安装 Python 或填写 API 密钥。
 
@@ -23,19 +23,19 @@ Plot data, prepare scientific images and assemble editable multi-panel figures. 
 [Open the example](demo/first-figure/README.md#try-it-in-english) · [Source CSV](docs/media/demo-observations.csv) · [AI 提示词](demo/first-figure/README.md#在编辑器中试用) · [中文介绍](#中文)
 
 <details>
-<summary>更多下载与版本说明 · Figure Studio 0.2.8 · Suite 1.6.7</summary>
+<summary>更多下载与版本说明 · Figure Studio 0.2.9 · Suite 1.6.8</summary>
 
-[Windows 便携版](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.7/polish-sci-figures-Studio-0.2.8-Portable-x64.zip) · [三技能源码包](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.7/sci-figure-suite-v1.6.7.zip) · [SHA-256](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.7/SHA256SUMS.txt) · [发行说明](docs/release-notes-v1.6.7.md#中文) · [使用向导](docs/figure-studio-usage-guide.md) · [快速入门](desktop/QUICKSTART.zh-CN.md)
+[Windows 便携版](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.8/polish-sci-figures-Studio-0.2.9-Portable-x64.zip) · [三技能源码包](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.8/sci-figure-suite-v1.6.8.zip) · [SHA-256](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.8/SHA256SUMS.txt) · [发行说明](docs/release-notes-v1.6.8.md#中文) · [使用向导](docs/figure-studio-usage-guide.md) · [快速入门](desktop/QUICKSTART.zh-CN.md)
 
-本页下载链接指向正式版。分组顺序、Excel 工作表和换色前数据核对的修复已合入 `main` 源码，未包含在 v1.6.7 安装包和 Skill 中。
+本版改进了 Excel 工作表选择、分组顺序和样本编号检查。仅换色时，绘图工具会先核对原始数据文件。
 
-The download links point to the stable release. The `main` source includes newer checks for group order, worksheet selection and data changes before recoloring.
+This release preserves Excel worksheet selection and text IDs, checks group order and verifies the source data before recoloring.
 
 </details>
 
 ## polish-sci-figures
 
-[Figure Discovery / 智能选图](docs/figure-discovery.md) · [Appearance / 外观](docs/figure-studio-appearance.md) · [Image tools / 图片工具](docs/figure-studio-image-tools.md) · [Release notes / 本版说明](docs/release-notes-v1.6.7.md)
+[Figure Discovery / 智能选图](docs/figure-discovery.md) · [Appearance / 外观](docs/figure-studio-appearance.md) · [Image tools / 图片工具](docs/figure-studio-image-tools.md) · [Release notes / 本版说明](docs/release-notes-v1.6.8.md)
 
 [![A finished nine-panel scientific figure in the signature blue–red palette, bringing together genomic associations, differential expression, enrichment, correlations, ROC curves, effect estimates, and PCA.](demo/composite_showcase/Figure_1_Bioinformatics.png)](demo/composite_showcase/Figure_1_Bioinformatics.png)
 
@@ -119,7 +119,7 @@ Choose the way you prefer to work. Both paths belong to the same polish-sci-figu
 
 ### Open Figure Studio
 
-[Download the Windows installer](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.7/polish-sci-figures-Studio-0.2.8-Setup-x64.exe), install it, and open the shortcut. Choose a template, replace its example data, then edit and export in your browser. Windows 10/11 x64; the runtime is included, with no separate Python setup, Codex, account, or API key required.
+[Download the Windows installer](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.8/polish-sci-figures-Studio-0.2.9-Setup-x64.exe), install it, and open the shortcut. Choose a template, replace its example data, then edit and export in your browser. Windows 10/11 x64; the runtime is included, with no separate Python setup, Codex, account, or API key required.
 
 [Quick start](desktop/QUICKSTART.en.md) · [Portable edition](https://github.com/zhoy0409-debug/polish-sci-figures/releases)
 
@@ -143,7 +143,7 @@ The suite covers plotting and analysis, calibrated image preparation, and final 
 
 ## Guides and project
 
-[Product guide](README.en.md) · [Latest improvements](docs/release-notes-v1.6.7.md) · [Validation record](docs/figure-studio-validation.md) · [Contributing](CONTRIBUTING.md)
+[Product guide](README.en.md) · [Latest improvements](docs/release-notes-v1.6.8.md) · [Validation record](docs/figure-studio-validation.md) · [Contributing](CONTRIBUTING.md)
 
 Official downloads and updates come from [this repository's Releases](https://github.com/zhoy0409-debug/polish-sci-figures/releases). The project is available under the [MIT License](LICENSE); citation details are in [CITATION.cff](CITATION.cff).
 
@@ -239,7 +239,7 @@ https://github.com/user-attachments/assets/f9359952-cdaf-43b5-a66f-50b5b1160718
 
 ### 指南与项目
 
-[完整功能指南](README.zh-CN.md) · [本版更新](docs/release-notes-v1.6.7.md#中文) · [验证记录](docs/figure-studio-validation.md) · [参与贡献](CONTRIBUTING.md)
+[完整功能指南](README.zh-CN.md) · [本版更新](docs/release-notes-v1.6.8.md#中文) · [验证记录](docs/figure-studio-validation.md) · [参与贡献](CONTRIBUTING.md)
 
 官方下载与更新统一通过[本仓库的 Releases](https://github.com/zhoy0409-debug/polish-sci-figures/releases)提供。项目采用 [MIT 许可](LICENSE)，引用信息见 [CITATION.cff](CITATION.cff)。
 
