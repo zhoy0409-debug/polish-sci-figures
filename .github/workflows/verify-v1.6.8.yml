@@ -1,0 +1,103 @@
+name: Check the final Windows and Skill downloads for v1.6.8
+on:
+  push:
+    branches: [publish-v1.6.8]
+    paths: ['.github/check-first-figure.cjs', '.github/workflows/verify-v1.6.8.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  windows:
+    if: github.repository == 'zhoy0409-debug/polish-sci-figures'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12.10'
+      - name: Match the accepted candidate to its source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/50877896508" | ConvertFrom-Json
+          if ($run.head_sha -ne 'f5e3310036299f0a45c388840b63d5c5183f62d1' -or $run.conclusion -ne 'success') { throw 'Incorrect build or failed checks' }
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50877896508
+          name: windows-maintenance-candidate
+          path: accepted
+      - name: Check the actual Setup against the contents of the portable ZIP
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = (Get-ChildItem accepted -Recurse -Filter '*-Setup-x64.exe').Directory.FullName
+          $zip = (Get-ChildItem accepted -Recurse -Filter '*-Portable-x64.zip').FullName
+          foreach ($file in (Get-ChildItem $folder -File | Where-Object { $_.Extension -in '.zip','.exe' })) {
+            $sha = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ((Get-Content "$folder/SHA256SUMS.txt") -notcontains "$sha  $($file.Name)") { throw 'Invalid desktop digest' }
+          }
+          python -m zipfile -e $zip $folder
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./desktop/verify_windows.ps1 -PackageRoot $folder -Version 0.2.9
+          "APP_FOLDER=$folder/Figure Studio" >> $env:GITHUB_ENV
+      - name: Open the bundled synthetic project, change all three views, save, reopen and export SVG
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm install --prefix .cache/accept --ignore-scripts --no-audit --no-fund --save-exact playwright@1.62.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node .cache/accept/node_modules/playwright/cli.js install chromium
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:NODE_PATH = (Resolve-Path .cache/accept/node_modules).Path
+          $data = Join-Path $env:RUNNER_TEMP 'studio-example'
+          $app = Start-Process "$env:APP_FOLDER/Figure Studio.exe" -ArgumentList ('--no-open --data-dir "' + $data + '"') -PassThru
+          try {
+            $file = Join-Path $data 'instance.json'
+            $deadline = (Get-Date).AddSeconds(60)
+            while (-not (Test-Path $file)) {
+              if ($app.HasExited -or (Get-Date) -gt $deadline) { throw 'Application did not start' }
+              Start-Sleep -Milliseconds 250
+            }
+            $record = Get-Content $file -Raw | ConvertFrom-Json
+            if ($record.pid -ne $app.Id) { throw 'Instance mismatch' }
+            node .github/check-first-figure.cjs "http://127.0.0.1:$($record.port)/" "$env:APP_FOLDER/_internal/suite/demo/first-figure/first-figure.json"
+            if ($LASTEXITCODE) { throw 'Bundled example did not round-trip' }
+          } finally {
+            if (-not $app.HasExited) { Stop-Process -Id $app.Id; $app.WaitForExit() }
+          }
+      - name: Run the exact suite and single-entry Skill archives with the public demo
+        run: |
+          python -m pip install -r desktop/requirements-build.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PYTHONUTF8 = '1'
+          $env:MPLBACKEND = 'Agg'
+          $env:OPENBLAS_NUM_THREADS = '1'
+          @'
+          import json, pathlib, subprocess, sys, zipfile
+          for name, prefix in [('sci-figure-suite-v1.6.8.zip',''),('polish-sci-figures-v1.6.8-skill.zip','polish-sci-figures/suite')]:
+              target = pathlib.Path('checked') / name.removesuffix('.zip')
+              with zipfile.ZipFile(next(pathlib.Path('accepted').rglob(name))) as z:
+                  assert z.testzip() is None
+                  assert sum(n.endswith('/SKILL.md') for n in z.namelist()) == (1 if prefix else 3)
+                  z.extractall(target)
+              work = target / prefix
+              args = ['sci_figures.py','route','docs/media/demo-observations.csv','--structure','group-comparison',
+                      '--unit','unit','--group','group','--value','value','--design','independent','--order','Control,Treatment',
+                      '--font','DejaVu Sans','--outdir','check','--json']
+              result = json.loads(subprocess.check_output([sys.executable,*args],cwd=work))
+              subprocess.run([sys.executable,*result['argv'][1:]],cwd=work,check=True)
+              analysis = json.loads((work/'check/analysis_plan.json').read_text(encoding='utf8'))
+              assert analysis['group_n']=={'Control':12,'Treatment':12}
+              assert abs(analysis['primary_estimand']['estimate']-2.475) < 1e-9
+              assert len(list((work/'check').glob('*.svg'))) == 10
+              print(name, 'passed, 24 units, 10 candidates, mean difference 2.475')
+          '@ | python -
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
