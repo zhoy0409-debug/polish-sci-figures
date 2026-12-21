@@ -1,0 +1,53 @@
+name: Verify and publish the accepted Figure Studio 0.2.9 downloads
+on:
+  push:
+    branches: [publish-v1.6.8]
+    paths: ['.github/verify-assets.py', '.github/issue-release.py', '.github/workflows/publish-v1.6.8.yml']
+permissions:
+  contents: read
+concurrency:
+  group: publish-figure-studio-v1.6.8
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'zhoy0409-debug/polish-sci-figures'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify source identities, acceptance records and actual archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/verify-assets.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ready-v1.6.8
+          path: verified/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+  publish:
+    needs: verify
+    if: github.repository == 'zhoy0409-debug/polish-sci-figures' && github.ref == 'refs/heads/publish-v1.6.8'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ready-v1.6.8
+          path: verified
+      - name: Require the merged tree, upload to a draft and check each digest before making it public
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/issue-release.py
