@@ -164,9 +164,8 @@ def draw_manhattan(fig, col, row, letter, rng, peaks, shades, cohort):
 
 
 # ----------------------------------------------------------------------------- C
-DOWN_LABELS = [("TFRC", -2.05, 7.75), ("ACSL4", -2.25, 7.25), ("SLC7A11", -2.45, 6.80), ("GPX4", -2.65, 6.35)]
-UP_LABELS = [("NCOA4", 2.05, 7.95), ("HMOX1", 2.25, 7.45), ("NFE2L2", 2.45, 6.95), ("FTH1", 2.65, 6.45)]
-LABEL_COLUMN = 2.82
+DOWN_LABELS = ("TFRC", "ACSL4", "SLC7A11", "GPX4")
+UP_LABELS = ("NCOA4", "HMOX1", "NFE2L2", "FTH1")
 
 
 def draw_volcano(fig, rng):
@@ -174,13 +173,12 @@ def draw_volcano(fig, rng):
     ax = fig.add_axes([x0, y0, CELL_W, CELL_H])
     null_fc = rng.normal(0, 0.42, 5600)
     null_y = np.abs(null_fc) * rng.uniform(0.2, 1.4, null_fc.size) + rng.exponential(0.22, null_fc.size)
-    de_fc = np.concatenate([rng.uniform(-3.2, -0.6, 210), rng.uniform(0.6, 3.2, 210)])
-    de_y = np.clip(0.9 * np.abs(de_fc) + rng.normal(0.9, 0.95, de_fc.size), 0.05, 5.9)
+    # Use the same number of random draws so later panels remain reproducible.
+    magnitude = stats.norm.ppf(rng.uniform(0.003, 0.997, 420), loc=1.65, scale=0.84)
+    de_fc = magnitude * np.repeat([-1, 1], 210)
+    de_y = np.abs(1.65 * magnitude + rng.normal(0, 1.32, de_fc.size))
     fc = np.concatenate([null_fc, de_fc])
-    y = np.clip(np.concatenate([null_y, de_y]), 0, 5.9)
-    labelled_fc = np.array([item[1] for item in DOWN_LABELS + UP_LABELS])
-    labelled_y = np.array([item[2] for item in DOWN_LABELS + UP_LABELS])
-    fc, y = np.concatenate([fc, labelled_fc]), np.concatenate([y, labelled_y])
+    y = np.concatenate([null_y, de_y])
     significant = y > -np.log10(0.05)
     down = significant & (fc < -1)
     up = significant & (fc > 1)
@@ -189,19 +187,25 @@ def draw_volcano(fig, rng):
     ax.scatter(fc[down], y[down], s=13, color=BLUE_LIGHT, alpha=0.9, linewidths=0)
     ax.scatter(fc[up], y[up], s=13, color=RED_LIGHT, alpha=0.9, linewidths=0)
     for value in (-1, 1):
-        ax.axvline(value, color=GUIDE, lw=0.85, ls=(0, (4, 3)))
+        ax.axvline(value, ymax=0.80, color=GUIDE, lw=0.85, ls=(0, (4, 3)))
     ax.axhline(-np.log10(0.05), color=GUIDE, lw=0.85, ls=(0, (4, 3)))
-    ax.text(0, 10.2, "FDR < 0.05\n|log$_2$FC| > 1", ha="center", va="top", fontsize=10, linespacing=1.3)
-    # Labels sit in a column above the point cloud; each leader starts at its
-    # own label edge and runs to its point, ordered so leaders never cross.
-    for labels, sign, ha, colour in ((DOWN_LABELS, -1, "right", BLUE), (UP_LABELS, 1, "left", RED)):
-        for rank, (gene, gx, gy) in enumerate(labels):
-            label_y = 9.55 - 0.92 * rank
-            ax.scatter([gx], [gy], s=22, color=colour, linewidths=0, zorder=4)
-            ax.plot([sign * (LABEL_COLUMN - 0.08), gx - sign * 0.05], [label_y, gy + 0.06], color=colour, lw=0.8, zorder=3)
-            ax.text(sign * LABEL_COLUMN, label_y, gene, ha=ha, va="center", fontsize=10.5,
-                    style="italic", color=colour, zorder=5)
-    ax.set_xlim(-4.7, 4.7)
+    ax.text(0, 9.65, "Adjusted $\\mathit{P}$ < 0.05", ha="center", fontsize=10)
+    ax.text(0, 9.00, "|log$_2$ FC| > 1", ha="center", fontsize=10)
+    # Assign illustrative names to existing outer points in disjoint height bands.
+    for labels, mask, sign, ha, colour in ((DOWN_LABELS, down, -1, "right", BLUE),
+                                           (UP_LABELS, up, 1, "left", RED)):
+        for gene, low, high in zip(labels, (7.4, 6.5, 5.5, 4.5), (np.inf, 7.4, 6.5, 5.5)):
+            candidates = np.flatnonzero(mask & (y >= low) & (y < high))
+            if not candidates.size:
+                continue
+            idx = candidates[np.argmax(np.abs(fc[candidates]))]
+            gx, gy = fc[idx], y[idx]
+            ax.scatter([gx], [gy], s=24, color=colour, linewidths=0, zorder=4)
+            ax.annotate(gene, (gx, gy), xytext=(sign * 4.75, low + 0.55),
+                        ha=ha, va="center", fontsize=10.5, style="italic", color=colour,
+                        arrowprops=dict(arrowstyle="-", color=colour, lw=0.8, shrinkA=1, shrinkB=2))
+    ax.set_xlim(-7.65, 7.65)
+    ax.set_xticks(range(-6, 7, 2))
     ax.set_ylim(0, 10.5)
     ax.set_xlabel("log$_2$ fold change")
     ax.set_ylabel("$-$log$_{10}$ adjusted $\\mathit{P}$")

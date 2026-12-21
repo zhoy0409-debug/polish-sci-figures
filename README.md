@@ -6,26 +6,24 @@
 
 其他下载 · [Windows 便携版](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.7/polish-sci-figures-Studio-0.2.8-Portable-x64.zip) · [三技能源码包](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.7/sci-figure-suite-v1.6.7.zip) · [SHA-256](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.7/SHA256SUMS.txt) · [macOS 预览版](docs/local-device-trial.md#中文)
 
+<details>
+<summary>Figure Studio 0.2.8 · Suite 1.6.7 更新与验收记录</summary>
+
+本版优化了复杂 SVG 图元拖动后的位置保存，并在 macOS 上测试了原生窗口和 Chromium、WebKit 交互。[发行说明](docs/release-notes-v1.6.7.md#中文) · [使用向导](docs/figure-studio-usage-guide.md) · [快速入门](desktop/QUICKSTART.zh-CN.md)
+
+照片矫正支持标尺拉正、四角微调和校色，可预览后再应用，保留原图。[照片操作指南](docs/figure-studio-photo-correction.md) · [照片功能验收](docs/figure-studio-photo-correction-validation.md) · [历史版本更新验收（0.1.22）](docs/qa/live-preview/postrelease-20261018/README.md)
+
+</details>
+
 <div align="center">
-
-**Figure Studio 0.2.8 · Suite 1.6.7**。优化复杂 SVG 图元松手后的提交响应，保留准确落点、一次撤销与工程往返；Mac 增加可见原生窗口和 Chromium／WebKit 交互验收。[发行说明](docs/release-notes-v1.6.7.md#中文) · [使用向导](docs/figure-studio-usage-guide.md)。
-
-Figure Studio 0.2.8 保留拍摄照片的一键矫正、标尺拉正和一键校色；先在画布预览，不满意可微调或取消，保留原图并支持一次撤销。首次运行 Setup 安装，以后从受支持的编辑器内更新。[Windows 安装包](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.6.7/polish-sci-figures-Studio-0.2.8-Setup-x64.exe) · [本版说明](docs/release-notes-v1.6.7.md#中文) · [使用入门](desktop/QUICKSTART.zh-CN.md) · [照片操作指南](docs/figure-studio-photo-correction.md)。
-
-照片功能、容量与科学适用范围见[照片指南](docs/figure-studio-photo-correction.md)；本轮实际检查与全部性能批次见[验收报告](docs/figure-studio-photo-correction-validation.md)。
-
-[2026-10-18 发布后更新验收](https://github.com/zhoy0409-debug/polish-sci-figures/blob/main/docs/qa/live-preview/postrelease-20261018/README.md)：原官方 0.1.20／0.1.21 → 0.1.22 更新、工程自动恢复和正常清理均已实测通过。
-
 
 # polish-sci-figures
 
 **Scientific figures, thoughtfully made.**
 
-Turn research data and scientific images into clear, editable figures.<br>
-Explore the right chart, refine every detail, and bring your results together.<br>
+Plot data, prepare scientific images and assemble editable figures with Figure Studio or AI skills.
 
 [Figure Discovery / 智能选图](docs/figure-discovery.md) · [Appearance / 外观](docs/figure-studio-appearance.md) · [Image tools / 图片工具](docs/figure-studio-image-tools.md) · [Release notes / 本版说明](docs/release-notes-v1.6.7.md)
-AI skills for plotting, scientific image preparation, and figure refinement, with Figure Studio for hands-on editing.
 
 [English](#polish-sci-figures) · [中文](#中文)
 
@@ -39,7 +37,7 @@ AI skills for plotting, scientific image preparation, and figure refinement, wit
 
 [![A finished nine-panel scientific figure in the signature blue–red palette, bringing together genomic associations, differential expression, enrichment, correlations, ROC curves, effect estimates, and PCA.](demo/composite_showcase/Figure_1_Bioinformatics.png)](demo/composite_showcase/Figure_1_Bioinformatics.png)
 
-<p align="center"><sub>From individual results to a coherent figure · Synthetic demonstration data · Click the figure to view it in full resolution</sub></p>
+<p align="center"><sub>From individual results to a coherent figure · Synthetic demonstration data · Click to enlarge · <a href="https://github.com/zhoy0409-debug/polish-sci-figures/blob/main/demo/composite_showcase/make_figure_1.py">Plotting script</a></sub></p>
 
 [Core capabilities](#from-source-material-to-publication) · [Watch the workflow](#see-figure-studio-in-action) · [What you can make](#what-you-can-make) · [Get started](#get-started) · [Guides and project](#guides-and-project)
 
@@ -163,7 +161,7 @@ Official downloads and updates come from [this repository's Releases](https://gi
 
 [![红蓝配色的九联科研组图，包含基因组关联、差异表达、富集、相关性、ROC 曲线、效应估计和 PCA。](demo/composite_showcase/Figure_1_Bioinformatics.png)](demo/composite_showcase/Figure_1_Bioinformatics.png)
 
-<p align="center"><sub>从单项结果到完整组图 · 合成数据演示 · 点击图片查看高清原图</sub></p>
+<p align="center"><sub>从单项结果到完整组图 · 合成数据演示 · 点击查看原图 · <a href="https://github.com/zhoy0409-debug/polish-sci-figures/blob/main/demo/composite_showcase/make_figure_1.py">绘图脚本</a></sub></p>
 
 [核心能力](#从原始素材到投稿成图) · [观看操作演示](#看看编辑器怎么用) · [能做什么](#能做什么) · [开始使用](#开始使用) · [指南与项目](#指南与项目)
 
