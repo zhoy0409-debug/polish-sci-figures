@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.6.8 — Figure Studio 0.2.9
+
+- Preserve the selected XLSX worksheet when routing, generating candidates, redrawing layouts and recoloring. Store the worksheet and source digest with the analysis.
+- Require an explicit, complete group order in the comparison CLI. Preserve leading zeros in text IDs and flag duplicate units or incomplete pairs before rendering.
+- Stop palette-only rerenders if the source file has changed. Deliberate data replacement in Studio still recomputes the analysis.
+- Ship a three-view editable project with 24 synthetic observations, the original table and bilingual instructions.
+
 ## v1.6.7 — Figure Studio 0.2.8
 
 - Add multi-group statistics to Figure Studio: one-way ANOVA with Tukey HSD or Dunnett comparisons and Kruskal–Wallis with Dunn comparisons for three or more independent groups, each reporting its omnibus test.
