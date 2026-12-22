@@ -31,6 +31,8 @@
 
 ## English
 
+**Scale bars** · Select the image or linked inset → Annotations & measurement → Physical scale bar & calibration. Trace the original bar and enter its length in μm, or enter the full source width. On the inset, check Show scale bar and choose Automatic.
+
 Open **Usage guide** on the welcome screen, **Guide → Usage guide** in the header, or **How to use** beside a tool title. Search **All functions & steps**, select a task, then choose **Open with on-canvas steps**. Instructions remain above the canvas; collapse their title or dismiss the tips without changing the project. **Ctrl K** opens commands directly.
 
 Select the appropriate canvas object first. Keep or cancel an active preview before starting another tool from the guide. Closing the guide itself preserves the draft. Save an editable project, then reopen it to verify layers, labels and styles. Raster image internals require the source SVG or data for element-level editing. Offline HTML includes the guide; data recomputation and engine-dependent tools require the desktop editor or local service.

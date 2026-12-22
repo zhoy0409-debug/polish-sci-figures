@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.6.9 — Figure Studio 0.2.10
+
+- Calibrate from a known source bar or full field width in the same panel used to display a scale bar. Linked insets retain their calibration when the source bar is removed.
+- Show the source name, calibrated widths and automatic inset bar length. Leave unknown measurements blank and flag oversized bars.
+- Place volcano labels and legends using the final figure size and font. Preserve zero-padded feature IDs across plotting and redraws.
+- Label each zero effect once without assigning a direction. Distinguish exploratory rankings when no directional hits pass the thresholds.
+
 ## v1.6.8 — Figure Studio 0.2.9
 
 - Preserve the selected XLSX worksheet when routing, generating candidates, redrawing layouts and recoloring. Store the worksheet and source digest with the analysis.
