@@ -132,7 +132,8 @@ def verify_volcano_labels(root: Path) -> None:
     for i, key in enumerate(keys):
         data.loc[i] = [key, 2 + i * 0.1, 10 ** (-6 - i * 0.15), 1, 1]
     size = (85 / 25.4, 63.75 / 25.4)
-    fig = gallery_registry.render(data, view, figsize=size)
+    with plt.rc_context({"font.family": "DejaVu Sans"}):
+        fig = gallery_registry.render(data, view, figsize=size)
     try:
         fig.canvas.draw()
         renderer = fig.canvas.get_renderer()
@@ -143,7 +144,9 @@ def verify_volcano_labels(root: Path) -> None:
         for box in boxes:
             assert fig.bbox.contains(*box.p0) and fig.bbox.contains(*box.p1)
             assert not any(t.arrow_patch.get_path().intersects_bbox(box) for t in ax.texts)
-        assert not ax.xaxis.label.get_window_extent(renderer).overlaps(fig.legends[0].get_window_extent(renderer))
+        axis_bottom = ax.xaxis.label.get_window_extent(renderer).y0
+        legend_top = fig.legends[0].get_window_extent(renderer).y1
+        assert axis_bottom - legend_top >= renderer.points_to_pixels(4)
     finally:
         plt.close(fig)
     svg = ET.fromstring(gallery_registry.svg_at_size(data, view, None, "DejaVu Sans", size))

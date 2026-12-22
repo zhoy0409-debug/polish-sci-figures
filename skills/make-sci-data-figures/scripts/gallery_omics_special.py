@@ -363,9 +363,15 @@ def render(data,view,colors=None,figsize=(4.8,3.6)):
                        edgecolors='white',lw=np.where(marked,.4,0),label=f'{labels[i]} ({sum(mask)})')
         _finish(ax,'log₂ fold change',r'$-\log_{10}$ adjusted $P$')
         ax.set_ylim(0,max(y)*1.10 or 1.)
-        # Keep the legend below the x title even at single-column width.
-        fig.subplots_adjust(bottom=max(.21,50/(figsize[1]*72)))
+        # Measure the active font before placing annotations. Fallback fonts
+        # can change both tick height and the legend's physical footprint.
         _legend(fig,*ax.get_legend_handles_labels())
+        renderer=fig.canvas.get_renderer()
+        legend_top=fig.legends[0].get_window_extent(renderer).y1
+        axis_bottom=ax.xaxis.get_tightbbox(renderer).y0
+        needed=legend_top+renderer.points_to_pixels(5)-axis_bottom
+        if needed>0:
+            fig.subplots_adjust(bottom=fig.subplotpars.bottom+needed/fig.bbox.height)
         if view=='volcano_labels':
             _volcano_labels(fig,ax,d,y,side,cs)
     elif view=='clustered_matrix':
