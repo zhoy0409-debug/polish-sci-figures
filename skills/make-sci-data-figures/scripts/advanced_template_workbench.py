@@ -246,7 +246,7 @@ def volcano(
     sheet: str | int = 0,
 ) -> list[Path]:
     columns = [feature, effect, adjusted_p]
-    frame, data = _prepare(input_path, columns, [effect, adjusted_p], sheet=sheet)
+    frame, data = _prepare(input_path, columns, [effect, adjusted_p], sheet=sheet, text_columns=(feature,))
     data[feature] = data[feature].astype(str)
     if ((data[adjusted_p] <= 0) | (data[adjusted_p] > 1)).any():
         raise ValueError("Adjusted P values must be in (0, 1].")
@@ -258,13 +258,9 @@ def volcano(
     colors = resolve_palette(palette, colors_text, 3)
     logp = -np.log10(data[adjusted_p].to_numpy(float))
     significant = data[adjusted_p].to_numpy(float) <= p_threshold
-    direction = np.where(
-        significant & (data[effect].to_numpy(float) >= effect_threshold),
-        1,
-        np.where(
-            significant & (data[effect].to_numpy(float) <= -effect_threshold), -1, 0
-        ),
-    )
+    effects = data[effect].to_numpy(float)
+    direction = np.where(significant & (np.abs(effects) >= effect_threshold), np.sign(effects), 0)
+    effect_label = "log₂FC" if effect.lower() == "log2fc" else _display_label(effect)
     point_colors = np.where(
         direction > 0, colors[1], np.where(direction < 0, colors[0], "#C9CFD5")
     )
@@ -285,7 +281,7 @@ def volcano(
     ax.axhline(
         -math.log10(p_threshold), color="#8A949E", linewidth=0.75, linestyle=(0, (3, 2))
     )
-    ax.set_xlabel(_display_label(effect))
+    ax.set_xlabel(effect_label, fontfamily=[*plt.rcParams["font.family"], "DejaVu Sans"])
     ax.set_ylabel(r"$-\log_{10}$(adjusted $P$)")
     _axis(ax)
     fig.subplots_adjust(left=0.18, right=0.96, bottom=0.17, top=0.96)
@@ -294,7 +290,8 @@ def volcano(
     ranked = (
         ranked[ranked.__direction != 0].nlargest(12, "__score").sort_values("__score")
     )
-    if ranked.empty:
+    exploratory = ranked.empty
+    if exploratory:
         ranked = (
             data.assign(__score=np.abs(data[effect]) * logp, __direction=0)
             .nlargest(min(12, len(data)), "__score")
@@ -302,7 +299,11 @@ def volcano(
         )
     fig_hits, ax_hits = plt.subplots(figsize=FIGSIZE)
     y = np.arange(len(ranked))
-    hit_colors = np.where(ranked[effect] >= 0, colors[1], colors[0])
+    if exploratory:
+        hit_colors = ["#687685"] * len(ranked)
+        ax_hits.set_title("Exploratory ranking · No up or down hits at these thresholds", fontsize=9, pad=8)
+    else:
+        hit_colors = np.where(ranked[effect] > 0, colors[1], colors[0])
     ax_hits.hlines(y, 0, ranked[effect], color="#CDD2D7", linewidth=1.0)
     ax_hits.scatter(
         ranked[effect], y, s=32, c=hit_colors, edgecolor="white", linewidth=0.4
@@ -310,16 +311,17 @@ def volcano(
     ax_hits.axvline(0, color="#66717C", linewidth=0.8)
     labels = ranked[feature].tolist()
     ax_hits.set_yticks(y, labels)
-    ax_hits.set_xlabel(_display_label(effect))
+    ax_hits.set_xlabel(effect_label, fontfamily=[*plt.rcParams["font.family"], "DejaVu Sans"])
     _axis(ax_hits)
     fig_hits.subplots_adjust(
-        left=_label_margin(labels), right=0.96, bottom=0.17, top=0.96
+        left=_label_margin(labels), right=0.96, bottom=0.17, top=0.88 if exploratory else 0.96
     )
 
     analysis = {
         "family": "volcano",
         "effect_threshold": effect_threshold,
         "adjusted_p_threshold": p_threshold,
+        "ranking_scope": "exploratory_all" if exploratory else "threshold_passed",
         "up": int((direction > 0).sum()),
         "down": int((direction < 0).sum()),
         "inference_scope": "display of supplied effects and adjusted P values",

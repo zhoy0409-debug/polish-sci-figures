@@ -89,8 +89,14 @@ def svg_at_size(data,view,colors,font,dimensions,axes=None):
     while sum(map(len,_SVG_CACHE.values()))>_CACHE_LIMIT:_SVG_CACHE.popitem(last=False)
     return raw
 
+def read_gallery_table(input_path,view):
+    # Use the same lexical IDs for the initial plot, size variants and redraws.
+    types={'feature':str} if view in {'volcano_plain','volcano_labels'} else None
+    return pd.read_csv(input_path,keep_default_na=False,dtype=types)
+
+
 def generate(input_path,outdir,view,palette='zhoy_muted',colors_text=None,font='Arial',axes=None):
-    style(font);data=pd.read_csv(input_path,keep_default_na=False);colors=colors_for(palette,colors_text)
+    style(font);data=read_gallery_table(input_path,view);colors=colors_for(palette,colors_text)
     axes=validate_settings(view,axes)
     keys=[key for key in compatible(data,view) if compatible_settings(view,key,axes)]
     destination=Path(outdir);destination.mkdir(parents=True,exist_ok=True)

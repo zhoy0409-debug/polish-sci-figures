@@ -84,6 +84,73 @@ def verify_risk_table_spacing(svg_path: Path) -> None:
     assert float(x_tick.get("y")) - float(bottom_risk.get("y")) >= 16
 
 
+def verify_volcano_labels(root: Path) -> None:
+    """Exercise original IDs, zero effects and dense labels at final size."""
+    from itertools import combinations
+    import matplotlib.pyplot as plt
+    from matplotlib.text import Text
+    import gallery_omics_special
+    import gallery_registry
+
+    ids = ["001", "1", "002", "003"]
+    frame = pd.DataFrame({"feature": ids, "log2FC": [1.7, -1.6, 1.1, -2.1],
+                          "padj": [0.01, 0.02, 0.03, 0.001]})
+    path = write(root, "lexical_ids", frame)
+    folder = root / "lexical_ids"
+    volcano(path, "feature", "log2FC", "padj", folder)
+    svg = ET.parse(folder / "volcano_ranked_hits.svg")
+    texts = ["".join(t.itertext()) for t in svg.iter() if t.tag.endswith("}text")]
+    assert set(texts).issuperset(ids), texts
+
+    frame["log2FC"] = 0
+    path = write(root, "zero_direction", frame)
+    folder = root / "no_hits"
+    volcano(path, "feature", "log2FC", "padj", folder, effect_threshold=0)
+    plan = json.loads((folder / "analysis_plan.json").read_text(encoding="utf-8"))
+    assert plan["up"] == plan["down"] == 0
+    assert plan["ranking_scope"] == "exploratory_all"
+    assert "Exploratory ranking" in (folder / "volcano_ranked_hits.svg").read_text(encoding="utf-8")
+
+    view = "volcano_labels"
+    frame.columns = ["feature", "log2fc", "adjusted_p"]
+    frame["label"] = [1, 0, 0, 0]
+    frame["significant"] = 1
+    path = write(root, "zero_marker", frame)
+    data = gallery_registry.read_gallery_table(path, view)
+    assert data.feature.tolist() == ids
+    fig = gallery_registry.render(data, view)
+    try:
+        assert [t.get_text() for t in fig.axes[0].texts] == ["001"]
+        assert fig.axes[0].texts[0].get_color() == "#526173"
+        assert [t.get_text() for t in fig.legends[0].texts] == ["Other (4)", "Down (0)", "Up (0)"]
+    finally:
+        plt.close(fig)
+
+    data = gallery_omics_special.fixtures()[view].copy()
+    data["label"] = 0
+    keys = [f"ENSG{i + 1:011d}" for i in range(8)]
+    for i, key in enumerate(keys):
+        data.loc[i] = [key, 2 + i * 0.1, 10 ** (-6 - i * 0.15), 1, 1]
+    size = (85 / 25.4, 63.75 / 25.4)
+    fig = gallery_registry.render(data, view, figsize=size)
+    try:
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+        ax = fig.axes[0]
+        assert [t.get_text() for t in ax.texts] == keys
+        boxes = [Text.get_window_extent(t, renderer) for t in ax.texts]
+        assert not any(a.overlaps(b) for a, b in combinations(boxes, 2))
+        for box in boxes:
+            assert fig.bbox.contains(*box.p0) and fig.bbox.contains(*box.p1)
+            assert not any(t.arrow_patch.get_path().intersects_bbox(box) for t in ax.texts)
+        assert not ax.xaxis.label.get_window_extent(renderer).overlaps(fig.legends[0].get_window_extent(renderer))
+    finally:
+        plt.close(fig)
+    svg = ET.fromstring(gallery_registry.svg_at_size(data, view, None, "DejaVu Sans", size))
+    texts = [t.text for t in svg.iter() if t.tag.endswith("}text")]
+    assert all(texts.count(key) == 1 for key in keys)
+
+
 def main() -> None:
     font_messages: list[str] = []
     handler = logging.Handler()
@@ -93,6 +160,7 @@ def main() -> None:
     rng = np.random.default_rng(20260719)
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
+        verify_volcano_labels(root)
 
         terms = [f"Feature {index}" for index in range(1, 9)]
         estimates = np.linspace(0.55, 1.8, 8)

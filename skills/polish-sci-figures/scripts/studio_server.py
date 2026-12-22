@@ -167,7 +167,7 @@ def regenerate(recipe,rows,statistics=None,axes=None):
                     panel['variants'].append({**inspect_svg_bytes(raw,name),'size':size})
             if family=='gallery':
                 import gallery_registry as registry
-                data=__import__('pandas').read_csv(source,keep_default_na=False)
+                data=registry.read_gallery_table(source,params['view'])
                 colors=registry.colors_for(palette,r.get('colors'))
                 for key in [params['view']]:
                     for name,size,raw in registry.render_sizes(data,key,colors,r.get('font','Arial'),axes=axes):

@@ -14,6 +14,7 @@ from matplotlib.colors import LinearSegmentedColormap, Normalize
 from matplotlib.patches import Circle, Rectangle, FancyArrowPatch, Wedge, PathPatch
 from matplotlib.path import Path
 from matplotlib.lines import Line2D
+from matplotlib.font_manager import FontProperties
 from scipy.cluster.hierarchy import linkage, dendrogram, leaves_list
 from scipy.spatial.distance import pdist
 from scipy.stats import gaussian_kde
@@ -283,6 +284,67 @@ def _matrix(ax,values,rows,cols,cmap,vmin=None,vmax=None,numbers=False,labels=Tr
     return mesh
 
 
+def _volcano_labels(fig, ax, data, y, side, colors):
+    # Use physical text dimensions at the requested output size. Feature IDs
+    # are indivisible, and their source coordinates must remain unchanged.
+    marked=np.flatnonzero(data.label.eq(1))
+    if not len(marked):
+        return
+    groups=[[i for i in marked if data.log2fc.iloc[i]*sign>0] for sign in (-1,1)]
+    for i in marked:
+        if data.log2fc.iloc[i]==0:
+            min(groups,key=len).append(i)
+    renderer=fig.canvas.get_renderer()
+    font=FontProperties(size=8)
+    def measure(text):
+        return renderer.get_text_width_height_descent(text,font,ismath=False)[:2]
+    sizes={i:measure(data.feature.iloc[i]) for i in marked}
+    pt=renderer.points_to_pixels(1)
+    width,height=ax.get_window_extent().size
+    gap=max(11*pt,max(h for _,h in sizes.values())+3*pt)
+
+    def gutters():
+        return [max((sizes[i][0]+13*pt for i in group),default=5*pt) for group in groups]
+    left,right=gutters()
+    if width-left-right<width*.35:
+        # A single column can retain long identifiers on narrow panels.
+        groups=[[],list(marked)]
+        left,right=gutters()
+    if width-left-right<width*.30 or max(map(len,groups))*gap>height:
+        raise ValueError('The selected feature labels do not fit at this size. Enlarge the panel or select fewer labels.')
+    extent=max(abs(data.log2fc)) or 1.
+    # Put a right-hand ID column outside the data frame instead of
+    # extending the numeric axis into an empty range beneath the labels.
+    if right>left+12*pt:
+        extra=right-left
+        position=ax.get_position()
+        ax.set_position([position.x0,position.y0,position.width*(1-extra/width),position.height])
+        width-=extra
+        right-=extra
+    units=2*extent/(width-left-right)
+    ax.set_xlim(-extent-left*units,extent+right*units)
+    top=ax.get_ylim()[1]
+    for direction,indices in zip((-1,1),groups):
+        indices.sort(key=lambda i:y.iloc[i])
+        if not indices:
+            continue
+        centers=[max(gap/2,height*y.iloc[i]/top) for i in indices]
+        for j in range(1,len(centers)):
+            centers[j]=max(centers[j],centers[j-1]+gap)
+        centers[-1]=min(centers[-1],height-gap/2)
+        for j in range(len(centers)-2,-1,-1):
+            centers[j]=min(centers[j],centers[j+1]-gap)
+        x=(left-9*pt)/width if direction<0 else 1-(right-9*pt)/width
+        for i,cy in zip(indices,centers):
+            row=data.iloc[i]
+            color=colors[side[i]] if side[i] else '#526173'
+            ax.annotate(row.feature,(row.log2fc,y.iloc[i]),xytext=(x,cy/height),
+                        textcoords='axes fraction',ha='right' if direction<0 else 'left',
+                        va='center',fontproperties=font,parse_math=False,color=color,zorder=.9,
+                        arrowprops=dict(arrowstyle='-',lw=.6,shrinkA=2,shrinkB=2.5,
+                                        relpos=(1 if direction<0 else 0,.5),color='#8896a8'))
+
+
 def render(data,view,colors=None,figsize=(4.8,3.6)):
     d=validate(data,view);c=list(colors or PALETTE);c=(c*6)[:36]
     plt.rcParams.update({'font.family':font_families(),'font.size':8,'axes.labelsize':9,'xtick.labelsize':8,'ytick.labelsize':8,'svg.fonttype':'none','mathtext.fontset':'dejavusans'})
@@ -291,21 +353,21 @@ def render(data,view,colors=None,figsize=(4.8,3.6)):
     div=LinearSegmentedColormap.from_list('studio_div',[c[0],'#f4f5f7',c[1]])
     rng=np.random.default_rng(6483)
     if view in {'volcano_plain','volcano_labels'}:
-        y=-np.log10(d.adjusted_p); side=np.where(d.significant.eq(0),0,np.where(d.log2fc<0,1,2)); labels=['Other','Down','Up'];cs=['#c6cfd9',c[0],c[1]]
-        for i in range(3):ax.scatter(d.log2fc[side==i],y[side==i],s=12,c=cs[i],alpha=.78,lw=0,label=f'{labels[i]} ({sum(side==i)})')
-        _finish(ax,'log₂ fold change',r'$-\log_{10}$ adjusted $P$');ax.set_ylim(bottom=0);ax.margins(y=.18)
-        if view=='volcano_labels':
-            marked=d[d.label.eq(1)].copy(); marked['height']=-np.log10(marked.adjusted_p)
-            for sign in [-1,1]:
-                g=marked[marked.log2fc*sign>=0].sort_values('height')
-                if len(g):
-                    ys=g.height.to_numpy().copy();gap=max(y)*.10
-                    for k in range(1,len(ys)):ys[k]=max(ys[k],ys[k-1]+gap)
-                    if ys[-1]>max(y)*1.05:ys-=ys[-1]-max(y)*1.05
-                    xlim=max(abs(d.log2fc))*1.30
-                    for (_,r),yy in zip(g.iterrows(),ys):ax.annotate(_wrap(r.feature,12),(r.log2fc,r.height),xytext=(sign*xlim,yy),ha='right' if sign>0 else 'left',va='center',fontsize=8,color=c[1 if sign>0 else 0],arrowprops=dict(arrowstyle='-',lw=.6,color='#8896a8'))
-                    ax.set_xlim(-xlim*1.08,xlim*1.08)
+        y=-np.log10(d.adjusted_p)
+        side=np.where(d.significant.eq(0)|(d.log2fc==0),0,np.where(d.log2fc<0,1,2))
+        labels=['Other','Down','Up'];cs=['#c6cfd9',c[0],c[1]]
+        for i in range(3):
+            mask=side==i
+            marked=d.label[mask].eq(1) if view=='volcano_labels' else False
+            ax.scatter(d.log2fc[mask],y[mask],s=np.where(marked,19,12),c=cs[i],alpha=.78,
+                       edgecolors='white',lw=np.where(marked,.4,0),label=f'{labels[i]} ({sum(mask)})')
+        _finish(ax,'log₂ fold change',r'$-\log_{10}$ adjusted $P$')
+        ax.set_ylim(0,max(y)*1.10 or 1.)
+        # Keep the legend below the x title even at single-column width.
+        fig.subplots_adjust(bottom=max(.21,50/(figsize[1]*72)))
         _legend(fig,*ax.get_legend_handles_labels())
+        if view=='volcano_labels':
+            _volcano_labels(fig,ax,d,y,side,cs)
     elif view=='clustered_matrix':
         m=d.pivot(index='feature',columns='sample',values='value');rl=linkage(pdist(m),'average');cl=linkage(pdist(m.T),'average');ri=leaves_list(rl);ci=leaves_list(cl)
         mesh=_matrix(ax,m.to_numpy()[ri][:,ci],m.index[ri],m.columns[ci],div)
