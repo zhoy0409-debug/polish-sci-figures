@@ -60,6 +60,12 @@ Source builds that bundle `figure-lens.js` add three tools to the Review workspa
 - **Review current figure** also reports colours that merge in those views, mixed font families and baseline scientific notation. Colour findings ask whether colour carries the grouping; they never recolour data. **Preview notation fixes** changes plain display text in one undoable batch.
 - **Find and replace text** (Ctrl/Cmd + H) searches every panel and text annotation literally and previews before Keep. Locked objects, statistical results and text with character formatting are listed but not replaced.
 
+## Scale bars on a source image or linked inset
+
+When the unified controls are available, select either object and open **Annotations and measurement → Physical scale bar & calibration**. Trace a known bar on the original image and enter its length in μm, or enter the full physical width of the original field. Never infer that width from a screenshot, magnification alone or the size of the inset. If neither measurement is available, request the acquisition calibration.
+
+Check the inset width and the automatic bar on the canvas. Respect an explicitly hidden bar. For a source image, confirm the display length and apply it. Removing the source bar preserves the calibration used by linked insets. For earlier installations use the image tools route below.
+
 ## Common editing actions (0.2.9)
 
 1. Select an image → Image processing → Image insets and scale bars → Calibrate source scale. Trace a real scale bar horizontally, vertically or diagonally, then enter its physical length.

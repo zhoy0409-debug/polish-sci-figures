@@ -142,7 +142,7 @@ const StudioExperienceTools=(()=>{
       ['clipboard','quickCopy','复制、剪切与粘贴','Copy, cut & paste','复制 剪切 粘贴 copy cut paste clipboard'],
       ['aspect','selectionAspect','缩放比例与还原比例','Resize & restore proportions','缩放 比例 拉伸 还原 aspect resize proportions'],
       ['guides','quickGuideAction','对齐参考线','Alignment guides','参考线 辅助线 guides alignment'],
-      ['scale-bar','scaleCalibration','物理比例尺与标定','Physical scale bar & calibration','比例尺 标定 微米 scale bar calibration micron'],
+      ['scale-bar','scaleSummary','物理比例尺与标定','Physical scale bar & calibration','比例尺 标定 微米 scale bar calibration micron'],
       ['panel-label','panelLabel','面板图号与编号','Panel labels & numbering','图号 编号 标签 panel label numbering'],
       ['annotations','overlayType','插入文字、线条与形状','Insert text, lines & shapes','插入 文字 线条 箭头 矩形 椭圆 annotation insert text line shape'],
       ['statistics','methodConfigureStatistics','统计分析与已有结果','Statistical analysis & existing results','统计 分析 比较 检验 statistical analysis test comparison'],

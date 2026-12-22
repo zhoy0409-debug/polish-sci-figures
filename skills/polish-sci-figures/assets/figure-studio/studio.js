@@ -1128,11 +1128,21 @@ if (typeof document !== 'undefined') (async () => {
   const previewSessions=typeof StudioPreviewSessions==='undefined'?null:StudioPreviewSessions.create({identity:visualPreviewIdentity,beforeBegin:()=>imageInsets?.cancel()});
   function commitPreviewState(next,label,renderNow=true){previewCommitDepth++;try{return commit(next,label,renderNow);}finally{previewCommitDepth--;}}
   let scaleControlsContext=null;
+  function suggestedScaleLength(width){
+    // A suggested display length never supplies a missing calibration.
+    if(!Number.isFinite(width)||width<.004)return '';
+    const limit=width/4,unit=10**Math.floor(Math.log10(limit));
+    return Number(((limit>=5*unit?5:limit>=2*unit?2:1)*unit).toPrecision(12));
+  }
   function syncScaleControls(){
-    const p=state().panels[selectedPanel];if(!p)return;const root=$('artboard').querySelector(`svg[data-panel="${selectedPanel}"]`),key=selected.length===1&&root?.querySelector(`image[data-key="${selected[0]}"]`)?selected[0]:null;
+    const p=state().panels[selectedPanel];if(!p)return;const root=$('artboard').querySelector(`svg[data-panel="${selectedPanel}"]`),key=selected.length===1&&root?.querySelector(`image[data-key="${selected[0]}"]`)?selected[0]:
+      !selected.length&&typeof scaleSelection==='function'?scaleSelection()?.key:null;
     const cfg=key&&p.scales?.[p.variant]?.[key],declared=key?p.imageCalibrations?.[p.variant]?.[key]:null,context=[project,selectedPanel,p.variant,key,cfg,declared];if(scaleControlsContext&&context.every((value,index)=>value===scaleControlsContext[index]))return;scaleControlsContext=context;
     $('scaleCalibration').value=cfg?.calibration??declared??'';
-    if(cfg){for(const [id,name]of [['scaleLength','length'],['scalePosition','position'],['scaleThickness','thickness'],['scaleFontSize','size'],['scaleAlpha','alpha']])$(id).value=cfg[name];$('scaleBold').checked=cfg.bold;$('scaleBackground').checked=cfg.background;}
+    $('scaleLength').value=cfg?.length??suggestedScaleLength(declared);
+    $('scaleLength').dataset.suggested=cfg?'no':'yes';
+    if($('removeScale'))$('removeScale').disabled=!cfg;
+    if(cfg){for(const [id,name]of [['scalePosition','position'],['scaleThickness','thickness'],['scaleFontSize','size'],['scaleAlpha','alpha']])$(id).value=cfg[name];$('scaleBold').checked=cfg.bold;$('scaleBackground').checked=cfg.background;}
   }
   function refreshLivePreviews(){previewSessions?.sync();objectBordersUI?.refresh();syncScaleControls();const status=$('scaleStatus');if(status){const warning=$('artboard').querySelector(`svg[data-panel="${selectedPanel}"][data-scale-warning]`);status.hidden=!warning;status.textContent=warning?T('比例尺已保留在工程中，但当前无法可靠绘制；请检查标定与裁剪。'):'';}}
   document.addEventListener('keydown',event=>{
@@ -1231,7 +1241,7 @@ if (typeof document !== 'undefined') (async () => {
       journeyOwner:()=>history,
       canGuideNavigate:()=>!previewSessions?.active,
       guideMagnet:()=>{const viewport=$('viewport');if(!viewport.hasAttribute('tabindex'))viewport.tabIndex=-1;viewport.focus();say(StudioI18n.language==='en'?'Keep A fixed. Drag B or C near A’s baseline; hold Alt to bypass snapping.':'固定 A，直接拖 B 或 C 靠近 A 的文字基线；Alt 临时跳过磁吸。');return true;},
-      guideCalibration:()=>{experienceTools?.workbench?.openTool('inset');showPane('detail');const choice=insetSelection();if(choice.source)imageInsets?.startCalibration(choice.source);else say(StudioI18n.language==='en'?'Select a source image first.':'请先选中原图。');},
+      guideCalibration:()=>{experienceTools?.workbench?.openTool('scale-bar');$('physicalScale').open=true;showPane('detail');const choice=insetSelection();if(choice.source)imageInsets?.startCalibration(choice.source);else say(StudioI18n.language==='en'?'Select a source image first.':'请先选中原图。');},
       guideAnnotation:type=>{experienceTools?.workbench?.openTool('annotations');armOverlayPlacement(type);},
       guideHandoff:destination=>{
         if($('qualityWorkspace')?.hidden)$('openQualityWorkspace')?.click();
@@ -3134,8 +3144,13 @@ if (typeof document !== 'undefined') (async () => {
     bindStateDraft({fields:['statisticalFontSize'],kind:'statistical-font',message:T('已调整统计标注字号'),refresh:renderStatisticalAnnotations,
       build:(values,base)=>{const n=decimal(values.statisticalFontSize,4,72),p=base.panels[selectedPanel];if(n===null||p.locked||!p.annotationStyle)throw Error(T('标注参数无效'));const next=copy(base);next.panels[selectedPanel].annotationFont={...p.annotationFont,font:p.annotationFont?.font||base.typography?.font||'Arial',size:n/currentOutput().scale};clearStatisticalFontEdits(next,selectedPanel,['font-size'],base);return next;}
     });
-    if(!$('scaleStatus')){const note=document.createElement('p');note.id='scaleStatus';note.className='muted';note.hidden=true;note.setAttribute('role','status');$('scaleCalibration').closest('details').append(note);}
+    if(!$('scaleStatus')){const note=document.createElement('p');note.id='scaleStatus';note.className='muted';note.hidden=true;note.setAttribute('role','status');$('sourceScaleFields').append(note);}
     const scales=['scaleCalibration','scaleLength','scalePosition','scaleThickness','scaleFontSize','scaleBold','scaleBackground','scaleAlpha'];for(const id of ['scaleCalibration','scaleLength','scaleThickness','scaleFontSize','scaleAlpha'])numeric(id);
+    $('scaleCalibration').addEventListener('input',()=>{
+      const length=$('scaleLength');
+      if(length.dataset.suggested==='yes')length.value=suggestedScaleLength(+$('scaleCalibration').value);
+    },true);
+    $('scaleLength').addEventListener('input',event=>{event.target.dataset.suggested=event.target.value?'no':'yes';},true);
     const scale=bindStateDraft({fields:scales,kind:'scale-bar',message:T('已更新比例尺'),refresh:renderSelectionProperties,
       build:values=>{for(const id of ['scaleCalibration','scaleLength','scaleThickness','scaleFontSize','scaleAlpha'])if(decimal(values[id],Number($(id).getAttribute('min')??0),Number($(id).getAttribute('max')??1e9))===null)throw Error(T('标注参数无效'));return updateScale(false,true);}
     });const oldScale=$('applyScale').onclick;$('applyScale').onclick=()=>scale?.active?scale.commit():oldScale();
@@ -4936,7 +4951,11 @@ if (typeof document !== 'undefined') (async () => {
   $('methodConfigureStatistics').onclick=()=>openStatistics(state().panels[selectedPanel].annotationStyle||'p');
   const updateStatisticalFont=()=>{const value=+$('statisticalFontSize').value;if(!Number.isFinite(value)||value<4||value>72||!$('statisticalFontSize').value)return;const next=copy(state()),p=next.panels[selectedPanel];if(p.locked||!p.annotationStyle)return;p.annotationFont={...p.annotationFont,font:p.annotationFont?.font||next.typography?.font||'Arial',size:value/currentOutput().scale};clearStatisticalFontEdits(next,selectedPanel,['font-size']);commit(next,T('已调整统计标注字号'));};
   $('statisticalFontSize').oninput=updateStatisticalFont;$('statisticalFontSize').onchange=updateStatisticalFont;$('statisticalFontSize').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();updateStatisticalFont();}};
-  const scaleSelection=()=>{const vi=state().panels[selectedPanel].variant;if(selected.length!==1)return null;const img=baseSvg(selectedPanel,vi).querySelector(`[data-key="${selected[0]}"]`);if(img?.localName!=='image')return null;const m=img.transform.baseVal.consolidate()?.matrix;if(m&&(Math.abs(m.b)>1e-8||Math.abs(m.c)>1e-8))return null;return {vi,key:selected[0]};};
+  const scaleSelection=()=>{
+    const choice=insetSelection();
+    if(choice.inset||!choice.source||choice.source.panelId!==selectedPanel)return null;
+    const {variant:vi,key}=choice.source;
+    const img=baseSvg(selectedPanel,vi).querySelector(`[data-key="${key}"]`);if(img?.localName!=='image')return null;const m=img.transform.baseVal.consolidate()?.matrix;if(m&&(Math.abs(m.b)>1e-8||Math.abs(m.c)>1e-8))return null;return {vi,key};};
   const updateScale=(previewOnly=false,planOnly=false)=>{
     const choice=scaleSelection();if(!choice)return say(T('请选中一张未旋转的栅格图像'));
     const next=copy(state()),p=next.panels[selectedPanel];if(p.locked||p.lockedElements?.[choice.vi]?.includes(choice.key))return say(T('元素已锁定'));
@@ -4948,7 +4967,15 @@ if (typeof document !== 'undefined') (async () => {
   };
   $('applyScale').onclick=()=>updateScale();
   for(const id of ['scaleCalibration','scaleLength','scalePosition','scaleThickness','scaleFontSize','scaleBold','scaleBackground','scaleAlpha']){$(id).oninput=()=>updateScale(true);$(id).onchange=()=>updateScale();}
-  $('removeScale').onclick=()=>{const choice=scaleSelection();if(!choice)return say(T('请选中一张未旋转的栅格图像'));const next=copy(state());if(next.panels[selectedPanel].lockedElements?.[choice.vi]?.includes(choice.key))return say(T('元素已锁定'));if(next.panels[selectedPanel].scales?.[choice.vi])delete next.panels[selectedPanel].scales[choice.vi][choice.key];commit(next,T('已更新比例尺'));};
+  $('removeScale').onclick=()=>{
+    const choice=scaleSelection();if(!choice)return say(T('请选中一张未旋转的栅格图像'));
+    const {vi,key}=choice,next=copy(state()),p=next.panels[selectedPanel],cfg=p.scales?.[vi]?.[key];
+    if(p.locked||p.lockedElements?.[vi]?.includes(key))return say(T('元素已锁定'));
+    if(!cfg)return;
+    // Linked insets still need the calibration after hiding the source bar.
+    p.imageCalibrations||={};p.imageCalibrations[vi]||={};p.imageCalibrations[vi][key]=cfg.calibration;
+    delete p.scales[vi][key];commit(next,T('已更新比例尺'));
+  };
   const labelValues=text=>{const size=+$('labelSize').value;if(!Number.isFinite(size)||size<6||size>36){say(T('图号参数无效')+' · 6–36 pt');return null;}return {text,x:+$('labelX').value,y:+$('labelY').value,size:size/currentOutput().scale,font:$('font').value,bold:$('labelBold').checked};};
   $('numberPanels').onclick=()=>{const value=labelValues('');if(value)commit(numberPanelLabels(state(),$('labelStyle').value,value),T('已按布局自动编号'));};
   $('labelStyle').onchange=()=>$('numberPanels').click();
@@ -6097,7 +6124,10 @@ if (typeof document !== 'undefined') (async () => {
         add('位置与跨格…',()=>reveal('rowSpan'),p.locked);
         add('图号与位置…',()=>reveal('panelLabel'),p.locked);
         add('统计标注…',()=>reveal('statisticalAnnotations'));
-        if(scaleSelection())add('图像比例尺…',()=>reveal('scaleCalibration'),locked);
+        if(scaleSelection()||insetChoice.inset)add('图像比例尺…',()=>{
+          experienceTools?.workbench?.openTool('scale-bar');
+          $('physicalScale').open=true;reveal('scaleSummary');
+        },insetChoice.locked);
         add('组合',()=>$('groupSelection').click(),$('groupSelection').disabled);
         const grouped=selected.length?p.elementGroups?.[p.variant]?.some(g=>g.some(k=>selected.includes(k))):state().panelGroups?.some(g=>g.includes(selectedPanel));
         add('取消组合',()=>$('ungroupSelection').click(),$('ungroupSelection').disabled);
@@ -6512,7 +6542,7 @@ if (typeof document !== 'undefined') (async () => {
     input.onchange=e=>{if(submittedValue===input.value)return;change.call(input,e);submittedValue=input.value;};
     input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();input.onchange(e);}};
   }
-  for(const id of ['applyGrid','applySpan','applyPanelLabel','applyText','applyOverlay','applyFont','applyColor','applyStroke','applyScale'])$(id).hidden=true;
+  for(const id of ['applyGrid','applySpan','applyPanelLabel','applyText','applyOverlay','applyFont','applyColor','applyStroke'])$(id).hidden=true;
   setupDirectTextEditing();
 
   $('resetOutputSize').onclick=()=>{const next=copy(state());delete next.exportSettings;commit(next,T('已恢复原始物理尺寸'));};

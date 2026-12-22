@@ -130,17 +130,33 @@ const StudioImageInsetsController = (() => {
     function setFactor(factor){const s=current();if(!s.inset||s.locked||![2,3,4].includes(+factor))return false;cancelPreview();const next=copy(host.state()),a=next.overlays.find(a=>a.id===s.inset.id);if(!a||a.locked)return false;fitted(a,+factor,true);const notice=fitNotice,result=host.commit(next,t('已调整放大倍率','Inset magnification updated'));if(result!==false&&notice)host.say?.(notice);return result;}
     function calibrate(lengthUm){
       const value=calibrationPending;if(!value||!unchanged(value)||!Number.isFinite(lengthUm)||lengthUm<=0)return false;
-      const full=lengthUm*value.source.widthPx/value.pixelLength;if(!Number.isFinite(full)||full<=0)return false;
-      const next=copy(host.state()),p=next.panels[value.source.panelId],vi=value.source.variant,key=value.source.key;
+      return setWidth(value.source,lengthUm*value.source.widthPx/value.pixelLength);
+    }
+    function setWidth(source,full){
+      const s=current();
+      if(!source||s.locked||!Number.isFinite(full)||full<=0||full>1e12)return false;
+      const selected=selectedSource();
+      if(!selected||source.panelId!==selected.panelId||source.variant!==selected.variant||source.key!==selected.key)return false;
+      const panel=host.state().panels[source.panelId];
+      if(!panel||panel.variant!==source.variant||panel.locked||panel.lockedElements?.[source.variant]?.includes(source.key))return false;
+      sourceDOM(source);
+      const next=copy(host.state()),p=next.panels[source.panelId],vi=source.variant,key=source.key;
       p.imageCalibrations||={};p.imageCalibrations[vi]||={};p.imageCalibrations[vi][key]=full;
       const cfg=p.scales?.[vi]?.[key];if(cfg){cfg.calibration=full;cfg.length=Math.min(cfg.length,full*.8);}
-      for(const a of next.overlays||[])if(a.type==='inset'&&a.source.panelId===value.source.panelId&&a.source.variant===vi&&a.source.key===key&&a.scaleLengthUm>full*core.displayPixels(a).width/a.source.widthPx*.8)delete a.scaleLengthUm;
+      for(const a of next.overlays||[])if(a.type==='inset'&&a.source.panelId===source.panelId&&a.source.variant===vi&&a.source.key===key&&a.scaleLengthUm>full*core.displayPixels(a).width/a.source.widthPx*.8)delete a.scaleLengthUm;
       calibrationPending=null;return host.commit(next,t('已标定原图比例尺','Source scale calibrated'));
     }
     function quality(){
-      const s=uiSelection(),calibration=s.source?host.calibration(s.source):undefined,result={calibrated:Number.isFinite(calibration)&&calibration>0,targetDpi:host.output()?.dpi||600,scaleOptions:[]};
+      const s=uiSelection(),calibration=s.source?host.calibration(s.source):undefined,result={widthUm:calibration,calibrated:Number.isFinite(calibration)&&calibration>0,targetDpi:host.output()?.dpi||600,scaleOptions:[]};
       if(!s.inset)return result;
-      try{Object.assign(result,core.quality(s.inset,{geometry:host.geometry(s.inset),outputScale:host.output()?.scale||1}));if(result.calibrated){const geometry=host.geometry(s.inset),width=calibration*core.displayPixels(s.inset).width/s.inset.source.widthPx,max=width*.8,start=Math.floor(Math.log10(max))-4,display=core.windowRect(s.inset,geometry).content.width,minLength=Math.min(6,display*.1),automatic=core.scaleInfo({...s.inset,scaleLengthUm:undefined},{geometry,calibration});for(let exponent=start;exponent<=start+4;exponent++)for(const factor of [1,2,5]){const valueUm=factor*10**exponent;if(valueUm>0&&valueUm<=max){const scale=core.scaleInfo({...s.inset,scaleLengthUm:valueUm},{geometry,calibration});if(scale.length>=minLength&&scale.length<=display*.8)result.scaleOptions.push({valueUm,label:scale.label});}}if(automatic&&!result.scaleOptions.some(item=>Math.abs(item.valueUm-automatic.lengthUm)<=automatic.lengthUm*1e-8))result.scaleOptions.push({valueUm:automatic.lengthUm,label:automatic.label});result.scaleOptions.sort((a,b)=>a.valueUm-b.valueUm);}}catch{result.warning='unavailable';}return result;
+      const panel=host.state().panels[s.source.panelId];
+      result.sourceLocked=!!(panel?.locked||panel?.lockedElements?.[s.source.variant]?.includes(s.source.key));
+      const displayed=host.root()?.querySelector?.('[data-annotation="'+s.inset.id+'"] [data-inset-scale-unavailable]');
+      if(displayed)result.scaleError=displayed.getAttribute('data-inset-scale-unavailable');
+      try{Object.assign(result,core.quality(s.inset,{geometry:host.geometry(s.inset),outputScale:host.output()?.scale||1}));if(result.calibrated){const geometry=host.geometry(s.inset),width=calibration*core.displayPixels(s.inset).width/s.inset.source.widthPx,max=width*.8,start=Math.floor(Math.log10(max))-4,display=core.windowRect(s.inset,geometry).content.width,minLength=Math.min(6,display*.1),automatic=core.scaleInfo({...s.inset,scaleLengthUm:undefined},{geometry,calibration});
+        result.regionUm=width;
+        result.autoLabel=automatic?.label;
+        for(let exponent=start;exponent<=start+4;exponent++)for(const factor of [1,2,5]){const valueUm=factor*10**exponent;if(valueUm>0&&valueUm<=max){const scale=core.scaleInfo({...s.inset,scaleLengthUm:valueUm},{geometry,calibration});if(scale.length>=minLength&&scale.length<=display*.8)result.scaleOptions.push({valueUm,label:scale.label});}}if(automatic&&!result.scaleOptions.some(item=>Math.abs(item.valueUm-automatic.lengthUm)<=automatic.lengthUm*1e-8))result.scaleOptions.push({valueUm:automatic.lengthUm,label:automatic.label});result.scaleOptions.sort((a,b)=>a.valueUm-b.valueUm);}}catch{result.warning='unavailable';}return result;
     }
     function remove(){const s=current();if(!s.inset||s.locked)return false;cancelPreview();const next=copy(host.state());next.overlays=next.overlays.filter(a=>a.id!==s.inset.id||a.locked);return host.commit(next,t('已删除局部放大','Image inset deleted'));}
     function refresh(){
@@ -150,7 +166,7 @@ const StudioImageInsetsController = (() => {
       if(preview&&!unchanged(preview)){cancel();return;}ui?.refresh();
     }
     function exportReady(panelId){try{for(const a of host.state().overlays||[])if(a.type==='inset'&&(!panelId||a.source.panelId===panelId)){core.validate(a,host.project(),host.state());core.sourceInfo(a,host.root());core.quality(a,{geometry:host.geometry(a),outputScale:host.output()?.scale||1});if(a.showScale)core.scaleInfo(a,{geometry:host.geometry(a),calibration:host.calibration(a.source)});const rendered=core.renderContent(a,{root:host.root(),geometry:host.geometry(a),calibration:host.calibration(a.source)});if(rendered.hasAttribute('data-inset-unavailable')||rendered.hasAttribute('data-inset-scale-unavailable'))throw Object.assign(Error(rendered.getAttribute('data-inset-error')||'Image inset is unavailable'),{code:rendered.getAttribute('data-inset-unavailable')||'scale-display'});}return true;}catch(error){report(error);return false;}}
-    ui=UI.create({document:doc,detailContainer:host.detailContainer,annotationContainer:host.annotationContainer,language:host.language,activePane:host.activePane,selection:uiSelection,quality,update,setFactor,remove,cancelPreview,calibrate,cancelCalibration,startROI:(...args)=>begin('roi',...args),startCalibration:source=>begin('calibration',source),errorText:textError,onError:report});
+    ui=UI.create({document:doc,detailContainer:host.detailContainer,annotationContainer:host.annotationContainer,project:host.project,language:host.language,activePane:host.activePane,selection:uiSelection,quality,update,setFactor,remove,cancelPreview,calibrate,setWidth,cancelCalibration,startROI:(...args)=>begin('roi',...args),startCalibration:source=>begin('calibration',source),errorText:textError,onError:report});
     listen(host.viewport,'pointerdown',down,true);listen(host.viewport,'pointermove',move,true);listen(host.viewport,'pointerup',up,true);
     listen(host.viewport,'pointercancel',event=>{if(armed||drag){suppress(event);cancel();}},true);
     listen(host.viewport,'lostpointercapture',event=>{if(drag?.pointerId===event.pointerId)cancel();},true);
