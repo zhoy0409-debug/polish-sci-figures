@@ -1168,7 +1168,18 @@ if (typeof document !== 'undefined') (async () => {
     const language=()=>StudioI18n.language;
     if(typeof StudioObjectBorders!=='undefined')objectBordersUI=StudioObjectBorders.create({container:document.body,language,targets:borderTargets,state,project:()=>project,root:()=>$('artboard').querySelector('svg'),selectedPanel:()=>selectedPanel,scale:()=>currentOutput().scale,commit:commitPreviewState,previewSessions,dockContainer:document.querySelector('aside.inspector'),reveal:()=>{if(mobileWorkspace?.enabled)mobileWorkspace.showTab('adjustments');},say});
     const selectImage=ref=>{original=false;selectedPanel=ref.panelId;panelSelection=[ref.panelId];setElementSelection([{id:ref.panelId,vi:ref.variant,keys:[ref.key]}]);showPane('detail');render();};
-    const color=()=>{if(panel(selectedPanel)?.analysis?.westernBlot){openWBWorkspace();say(T('WB 显示调整请对同一源图整体应用。'));return;}showPane('detail');if(!insetSelection().source){const images=imageColorSources();if(images.length===1)selectImage(images[0]);else return experienceTools?.openImages('color');}imageColorUI?.open();};
+    const color=()=>{
+      if(panel(selectedPanel)?.analysis?.westernBlot){openWBWorkspace();say(T('WB 显示调整请对同一源图整体应用。'));return;}
+      showPane('detail');
+      if(!insetSelection().source){
+        const images=imageColorSources(),batch=images.filter(ref=>ref.selected&&!ref.locked);
+        if(batch.length>1&&!batch.some(ref=>panel(ref.panelId)?.analysis?.westernBlot)){
+          if(imageColorUI?.open())return;
+        }
+        if(images.length===1)selectImage(images[0]);else return experienceTools?.openImages('color');
+      }
+      imageColorUI?.open();
+    };
     const colorArtwork=new WeakMap();
     function colorContext(){
       const asset=panel(selectedPanel),p=state().panels[selectedPanel];
@@ -1220,7 +1231,17 @@ if (typeof document !== 'undefined') (async () => {
     if(typeof StudioExperienceTools!=='undefined')experienceTools=StudioExperienceTools.create({document,language,say,images:imageColorSources,selectedImage:()=>insetSelection().source,selectImage,
       westernBlot:()=>openWBWorkspace(),
       supportInfo:()=>localEngine?.updateInfo||{},syncPane:name=>showPane(name,false),captureViewAnchor,restoreViewAnchor,
-      context:()=>({selected:!!selectedPanel,image:!!insetSelection().source,color:colorContext()}),contextColor,duplicateStatus:()=>duplicateCheck?.status?.(),
+      context:()=>{
+        const choice=insetSelection(),asset=panel(selectedPanel);
+        const selection=$('canvasQuickToolbar')?.dataset;
+        const kind=original?'':selection?.shortcutKind;
+        const calibrated=choice.source&&insetCalibrationWidth(choice.source,state())>0;
+        return {selected:!!selectedPanel,image:!!choice.source,color:colorContext(),
+          kind:kind==='locked'?'locked':choice.inset&&kind!=='multiple'?'inset':
+            kind==='image'&&!choice.source?'shape':kind,
+          chart:!!asset?.table&&!['blank-canvas','user-import'].includes(asset.provenance),
+          wb:!!asset?.analysis?.westernBlot,calibrated,readOnly:original};
+      },contextColor,duplicateStatus:()=>duplicateCheck?.status?.(),
       discovery:()=>{showPane('explore');$('openDiscovery')?.click();},edit:()=>showPane('detail'),
       textColor:()=>{showPane('detail');const field=$(selectedLabelIds().length?'quickColor':'color');for(let p=field.parentElement;p;p=p.parentElement)if(p.localName==='details')p.open=true;field.scrollIntoView({block:'center'});field.focus();},
       labelColor:()=>{if(!displayedPanelLabel(state(),selectedPanel))return say(T('请先选择图号'));selectPanelLabel(selectedPanel);$('quickColor').focus();},
@@ -3152,6 +3173,7 @@ if (typeof document !== 'undefined') (async () => {
     },true);
     $('scaleLength').addEventListener('input',event=>{event.target.dataset.suggested=event.target.value?'no':'yes';},true);
     const scale=bindStateDraft({fields:scales,kind:'scale-bar',message:T('已更新比例尺'),refresh:renderSelectionProperties,
+      finalize:(_values,next,keep)=>commitScalePlan(next,keep),
       build:values=>{for(const id of ['scaleCalibration','scaleLength','scaleThickness','scaleFontSize','scaleAlpha'])if(decimal(values[id],Number($(id).getAttribute('min')??0),Number($(id).getAttribute('max')??1e9))===null)throw Error(T('标注参数无效'));return updateScale(false,true);}
     });const oldScale=$('applyScale').onclick;$('applyScale').onclick=()=>scale?.active?scale.commit():oldScale();
     const overlayFields=['overlayText','overlayFont','overlaySize','overlayColor','overlayStroke','overlayOpacity','overlayFill','overlayBold'];for(const id of ['overlaySize','overlayStroke','overlayOpacity'])numeric(id);
@@ -3886,6 +3908,11 @@ if (typeof document !== 'undefined') (async () => {
     // queries, geometry reads, history entries or automatic drawer navigation.
     const toolbarKind=all.length>1?'multiple':text.length?'text':all[0]?.el.localName==='image'?'image':all.length?'shape':guide?'guide':panelTargets.length?'panel':'canvas';
     if($('canvasQuickToolbar').dataset.selectionKind!==toolbarKind)$('canvasQuickToolbar').dataset.selectionKind=toolbarKind;
+    // Reuse the rendered selection. Never query the full SVG to build shortcuts.
+    const shortcutKind=all.length&&!items.length?'locked':
+      items.length>1&&items.every(x=>x.kind==='element'&&x.el.localName==='image')&&items.length===all.length?'images':
+      all.length>1&&all.length===text.length?'texts':all.length===1&&all[0].kind==='label'?'label':toolbarKind;
+    if($('canvasQuickToolbar').dataset.shortcutKind!==shortcutKind)$('canvasQuickToolbar').dataset.shortcutKind=shortcutKind;
     const alignUnits=selectionAlignmentPlan.availability(panelTargets.length?panelTargets.map(id=>({kind:'panel',id,locked:!!StudioPanelCommands.lockedReason(state(),id)})):all,state());
     $('quickAlignAction').disabled=original||alignUnits.disabled;$('quickAlignAction').title=T(alignUnits.reason||'对齐');for(const option of $('quickAlignAction').options||[])if(option.value.startsWith('distribute-')){option.disabled=original||alignUnits.distributionDisabled;option.title=T(alignUnits.distributionReason||'');}
     const matchLabels=$('quickAlignAction').querySelector('option[value="match-labels"]');
@@ -4092,10 +4119,10 @@ if (typeof document !== 'undefined') (async () => {
     if(!figureDiscovery)figureDiscovery=FigureDiscoveryUI.mount($('figureDiscoveryDialog'),{
       language:()=>StudioI18n.language,registry:JSON.parse($('chartKnowledge').textContent),context:discoveryContext,
       parse:text=>parseDelimited(text,text.includes('\t')?'\t':',',true),preview:svg=>preview(sanitize(svg)),
-      readWorkbook:async file=>{
-        if(!localEngine)throw Error('local workbook engine unavailable');
-        const data=(await readFileDataUrl(file)).split(',')[1],response=await engineFetch('/api/import-table',{method:'POST',headers:{'Content-Type':'application/json','X-Studio-Token':localEngine.token},body:JSON.stringify({data})});
-        if(!response.ok)throw Error('workbook rejected');return (await response.json()).rows;
+      readWorkbook:async(file,selection)=>{
+        if(!localEngine)throw Object.assign(Error('local workbook engine unavailable'),{code:'offline'});
+        const data=(await readFileDataUrl(file)).split(',')[1],response=await engineFetch('/api/import-table',{method:'POST',headers:{'Content-Type':'application/json','X-Studio-Token':localEngine.token},body:JSON.stringify({data,...selection})});
+        if(!response.ok)throw Error('workbook rejected');return response.json();
       },
       render:async(candidate,signal)=>{
         if(!localEngine){const existing=panel(selectedPanel);if(existing.table&&JSON.stringify(existing.table.rows)===JSON.stringify(candidate.rendering.rows)&&existing.variants.some(v=>v.name===candidate.chart_id))return copy(existing);return DiscoveryOffline.render(candidate);}
@@ -4962,9 +4989,19 @@ if (typeof document !== 'undefined') (async () => {
     p.scales||={};p.scales[choice.vi]||={};const font=$('font').value||p.scales[choice.vi][choice.key]?.font||next.typography?.font||'Arial';
     if(p.imageCalibrations?.[choice.vi])delete p.imageCalibrations[choice.vi][choice.key];
     const cfg=p.scales[choice.vi][choice.key]={calibration:+$('scaleCalibration').value,length:+$('scaleLength').value,position:$('scalePosition').value,thickness:+$('scaleThickness').value,size:+$('scaleFontSize').value,bold:$('scaleBold').checked,background:$('scaleBackground').checked,alpha:+$('scaleAlpha').value,font,color:$('color').value};
-    try{validateState(next,project);scaleGeometryFor(selectedPanel,choice.vi,choice.key,cfg);}catch(error){if(planOnly)throw error;say(error.message);return false;}
-    if(planOnly)return next;if(previewOnly)renderCanvas(next);else return commit(next,T('已更新比例尺'));
+    try{
+      if(typeof imageInsets!=='undefined')imageInsets?.planScale(next,{panelId:selectedPanel,variant:choice.vi,key:choice.key},cfg.calibration);
+      validateState(next,project);scaleGeometryFor(selectedPanel,choice.vi,choice.key,cfg);
+    }catch(error){if(planOnly)throw error;say(error.message);return false;}
+    if(planOnly)return next;if(previewOnly)renderCanvas(next);else return commitScalePlan(next,commit);
   };
+  function commitScalePlan(next,keep){
+    const label=T('已更新比例尺');
+    if(!imageInsets)return keep(next,label);
+    return imageInsets.reviewScale(next,keep,label,()=>{
+      scaleControlsContext=null;syncScaleControls();renderCanvas();imageInsets.refresh();
+    });
+  }
   $('applyScale').onclick=()=>updateScale();
   for(const id of ['scaleCalibration','scaleLength','scalePosition','scaleThickness','scaleFontSize','scaleBold','scaleBackground','scaleAlpha']){$(id).oninput=()=>updateScale(true);$(id).onchange=()=>updateScale();}
   $('removeScale').onclick=()=>{
@@ -6668,7 +6705,17 @@ if (typeof document !== 'undefined') (async () => {
     });
     if(typeof StudioImageColorUI!=='undefined')imageColorUI=StudioImageColorUI.create({
       container:$('typePanel').parentElement,language:()=>StudioI18n.language,activePane:()=>activePane,previewSessions,
-      selection:()=>{const selected=insetSelection(),source=selected.source&&imageColorSources().find(ref=>ref.panelId===selected.source.panelId&&ref.variant===selected.source.variant&&ref.key===selected.source.key);return {source,locked:selected.locked||!source||source.locked};},
+      selection:()=>{
+        const selected=insetSelection();
+        if(!selected.source){
+          if($('canvasQuickToolbar').dataset.shortcutKind!=='images')return {locked:true};
+          const batch=imageColorSources().filter(ref=>ref.selected&&!ref.locked);
+          if(batch.length<2||batch.some(ref=>panel(ref.panelId)?.analysis?.westernBlot))return {locked:true};
+          return {source:batch[0],batch:true,locked:false};
+        }
+        const source=imageColorSources().find(ref=>ref.panelId===selected.source.panelId&&ref.variant===selected.source.variant&&ref.key===selected.source.key);
+        return {source,locked:selected.locked||!source||source.locked};
+      },
       sources:imageColorSources,resolve:imageColorResolve,current:imageColorCurrent,preview:showImageColorPreview,clearPreview:clearImageColorPreview,commit:commitImageColors,say
     });
     if(typeof StudioImageRectifyUI!=='undefined')imageRectifyUI=StudioImageRectifyUI.create({

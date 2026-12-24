@@ -18,6 +18,32 @@ const dom=new JSDOM();global.DOMParser=dom.window.DOMParser;
   owner.panels=[asset];owner.scientificSources={[source.sha256]:source};
   assert.equal(api.validateSources(owner),true);assert.equal(await api.verifySources(owner),true);
   assert.equal(api.original(owner,asset),source);
+  // Controlled metadata overlays exercise opt-in eligibility only. The base
+  // fixture is a non-OME image and must never suggest a scale based on DPI.
+  const ref={panelId:'panel-0',variant:0,key:'e1'},unchanged={variant:0,edits:{}};
+  assert.equal(api.scaleSuggestion(owner,ref,unchanged),null);
+  {
+    const testSource=clone(source),decoded=clone(fixture.result),page=testSource.metadata.pages[0];
+    page.omePosition={Z:0,C:0,T:0};
+    const physicalSize={PhysicalSizeX:'250',PhysicalSizeXUnit:'nm',PhysicalSizeY:'0.25',PhysicalSizeYUnit:'µm'};
+    const ome=testSource.metadata.ome={sizes:{X:3,Y:2},complete:true,planePositions:{0:page.omePosition},physicalSize};
+    const record={panels:[clone(asset)],scientificSources:{[testSource.sha256]:testSource}};
+    const suggestion=(state=unchanged,target=ref)=>api.scaleSuggestion(record,target,state);
+    assert.equal(suggestion(),null,'A saved declaration without a decoder result is insufficient');
+    decoded.metadata.ome=clone(ome);decoded.metadata.pages[0].omePosition=clone(page.omePosition);
+    record.panels[0]={...api.asset({name:fixture.name,source:testSource,result:decoded}),id:ref.panelId};
+    assert.deepEqual(suggestion(),{widthUm:.75,pixelUm:.25,pixels:3,height:2});
+    for(const change of [{PhysicalSizeY:'0.3'},{PhysicalSizeX:'0'},{PhysicalSizeX:'NaN'},{PhysicalSizeXUnit:undefined},{PhysicalSizeYUnit:'dpi'}]){
+      ome.physicalSize={...physicalSize,...change};assert.equal(suggestion(),null);
+    }
+    ome.physicalSize=physicalSize;
+    for(const change of [{locked:true},{imageCalibrations:{0:{e1:7}}},{scales:{0:{e1:{length:2}}}},{edits:{0:{e1:{transform:'rotate(90)'}}}}]){
+      assert.equal(suggestion({...unchanged,...change}),null);
+    }
+    assert.equal(suggestion(unchanged,{...ref,orientation:'rotate90'}),null);
+    ome.complete=false;assert.equal(suggestion(),null);ome.complete=true;
+    record.panels[0].analysis.scientificImage.display.resampled=true;assert.equal(suggestion(),null);
+  }
   const origin=api.originFor(owner,asset),derived={id:'panel-1',variants:[],analysis:{scientificOrigin:origin,imageRectification:{sourceSha256:origin.displaySha256}}};
   const lineage={...owner,panels:[asset,derived]};
   assert.equal(api.validateSources(lineage),true);assert.equal(api.nativeRecord(lineage,derived),asset.analysis.scientificImage);assert.equal(api.original(lineage,derived),source);

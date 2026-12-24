@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.7.0 — Figure Studio 0.3.0
+
+- Show relevant editing shortcuts for images, linked insets, text, data charts and multiple selections. Apply colour adjustments to selected images together.
+- Review scale bars that no longer fit after recalibrating the source image. Choose a replacement length for each affected inset or cancel without changing the figure.
+- Confirm a field width from explicit, matching X and Y pixel sizes on eligible original OME-TIFF imports.
+- Choose an Excel worksheet and header row in Figure Discovery. Preview the data before import even when the workbook starts with a cover sheet.
+
 ## v1.6.9 — Figure Studio 0.2.10
 
 - Calibrate from a known source bar or full field width in the same panel used to display a scale bar. Linked insets retain their calibration when the source bar is removed.

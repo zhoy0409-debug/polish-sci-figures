@@ -121,7 +121,7 @@ const StudioExperienceTools=(()=>{
       {id:'border',zh:'给选中对象加边框',en:'Frame selected objects',terms:'边框 透明框 病理图 形状 border frame outline',run:()=>host.borders()},
       {id:'duplicates',zh:'图片查重',en:'Screen image duplicates',terms:'查重 重复 重叠 图像完整性 duplicate overlap integrity',run:()=>host.duplicates('all')},
       {id:'rectify',zh:'一键矫正与微调',en:'Auto straighten & refine',terms:'照片 拍斜 透视 四角 拉正 矫正 裁剪 拉直 标尺 电泳 条带 泳道 WB western blot ruler deskew perspective rectify straighten crop photo corners',run:()=>host.selectedImage?.()?host.rectify?.():openImages('rectify')},
-      {id:'color',zh:'匹配参考图／图片颜色与显示',en:'Match reference / image display',terms:'校色 一键校色 调色 颜色 色调 亮度 对比度 参考色 统一图片颜色 colour color reference brightness contrast',run:()=>host.selectedImage?.()?host.color():openImages('color')},
+      {id:'color',zh:'匹配参考图／图片颜色与显示',en:'Match reference / image display',terms:'校色 一键校色 调色 颜色 色调 亮度 对比度 参考色 统一图片颜色 colour color reference brightness contrast',run:()=>(host.selectedImage?.()||host.context?.().kind==='images')?host.color():openImages('color')},
       {id:'links',zh:'关联总览与放大图',en:'Link overview and detail',terms:'定位 局部 放大图 关联 来源 ROI overview detail localization link inset',run:()=>host.links()},
       {id:'inset',zh:'绘制局部放大图',en:'Create a zoom inset',terms:'裁剪 放大 局部 ROI crop inset zoom',run:()=>openImages('inset')}
     ];
@@ -484,6 +484,7 @@ const StudioExperienceTools=(()=>{
       for(const [id,zh,eng]of [['openObjectBorder','对象边框','Object borders'],['openImageTools','图片工具','Image tools']]){const b=doc.getElementById(id);if(b)b.textContent=t(zh,eng);}
       const count=doc.querySelectorAll('#artboard svg image[data-key]').length;hint.hidden=count<2;hint.textContent=t('已导入多张图片 · 可手动查重','Multiple images · Screen duplicates');hint.title=t('点击后先确认检查范围，不会自动扫描。','Review the scope before starting; no automatic scan.');nav.append(hint);
       const context=host.context?.()||{},preferred=colorAction(context.color);
+      workbench?.selection?.(context);
       primaryColor.hidden=!preferred;
       if(preferred){
         primaryColor.textContent=t(preferred.zh,preferred.en);
@@ -494,7 +495,7 @@ const StudioExperienceTools=(()=>{
     }
     doc.addEventListener('keydown',event=>{if(!event.defaultPrevented&&!event.isComposing&&event.keyCode!==229&&(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'&&!doc.querySelector('dialog[open]')){event.preventDefault();openCommands();}});
     const drawers=host.drawerWorkspace||(typeof StudioDrawerWorkspace!=='undefined'?StudioDrawerWorkspace:null);
-    if(hierarchy&&drawers)workbench=drawers.create({document:doc,language:host.language,hierarchy,actions,categories,legacyNavigation:nav,launch,syncPane:host.syncPane,captureViewAnchor:host.captureViewAnchor,restoreViewAnchor:host.restoreViewAnchor,onGuide:openGuide});
+    if(hierarchy&&drawers)workbench=drawers.create({document:doc,language:host.language,hierarchy,actions,categories,legacyNavigation:nav,launch,drawInset:host.inset,syncPane:host.syncPane,captureViewAnchor:host.captureViewAnchor,restoreViewAnchor:host.restoreViewAnchor,onGuide:openGuide});
     refresh();return {refresh,openImages,openCommands,openGuide,journeyEvent,guidingImport,actions,nav,workbench};
   }
   return {create,workspaceHierarchy};

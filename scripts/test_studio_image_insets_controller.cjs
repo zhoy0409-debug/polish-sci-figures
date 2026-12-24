@@ -61,10 +61,30 @@ test('cancel, blur, lost capture, second pointer and selection changes never cre
 test('asynchronous decode rejects stale selection, project state and replaced DOM without late gestures',async()=>{
  for(const change of [f=>{f.selected={};},f=>f.setState(copy(f.state)),f=>f.image.replaceWith(f.image.cloneNode(true)),f=>f.controller.cancel()]){const f=fixture({delay:true}),pending=f.controller.startROI(f.source);change(f);f.resolve();assert.equal(await pending,false);f.pointer('pointerdown',100,100);f.pointer('pointerup',400,400);assert.equal(f.commits.length,0);f.close();}
 });
-test('horizontal calibration uses original pixel length, commits a physical scale and clamps saved bars',async()=>{
+test('horizontal calibration uses original pixel length and reviews a replacement before changing a saved bar',async()=>{
  const f=fixture();f.state.panels['panel-1'].scales={0:{e1:{length:200,calibration:900}}};await f.controller.startCalibration(f.source);f.pointer('pointerdown',950,736);f.pointer('pointerup',1150,736);assert.equal(f.commits.length,0);const dialog=f.doc.querySelector('dialog');assert.equal(dialog.open,true);assert.ok(dialog.textContent.includes('200.0 pixels'));
- const input=dialog.querySelector('input');input.value='20';dialog.querySelector('.primary').click();await Promise.resolve();await Promise.resolve();near(f.state.panels['panel-1'].imageCalibrations[0].e1,120);near(f.state.panels['panel-1'].scales[0].e1.length,96);assert.equal(dialog.open,false);assert.equal(f.commits.length,1);
+ const input=dialog.querySelector('input');input.value='20';dialog.querySelector('.primary').click();
+ const review=f.doc.querySelector('.inset-scale-review');assert.ok(review.open);assert.match(review.textContent,/200 μm/);assert.match(review.textContent,/900 μm → 120 μm/);
+ assert.equal(f.commits.length,0);assert.equal(f.state.panels['panel-1'].scales[0].e1.length,200);
+ review.querySelector('.primary').click();await Promise.resolve();await Promise.resolve();
+ near(f.state.panels['panel-1'].imageCalibrations[0].e1,120);near(f.state.panels['panel-1'].scales[0].e1.length,20);assert.equal(dialog.open,false);assert.equal(f.commits.length,1);
  await roi(f);const scale=core.scaleInfo(f.state.overlays[0],{geometry:f.host.geometry(),calibration:120});near(scale.length/(f.state.overlays[0].w*600),scale.lengthUm/24);assert.deepEqual([...f.doc.querySelector('[data-inset-control="scaleLengthUm"]').options].slice(1).map(option=>+option.value),[2,5,10],'manual choices must be readable at the current physical display size');f.close();
+});
+test('recalibration protects manual lengths, locked insets, unrelated sources and stale selection',async()=>{
+ const f=fixture();f.state.panels['panel-1'].imageCalibrations={0:{e1:100}};const a=await roi(f);a.scaleLengthUm=10;
+ const b={...copy(a),id:'annotation-2',scaleLengthUm:15},c={...copy(a),id:'annotation-3',scaleLengthUm:5},d={...copy(a),id:'annotation-4',source:{...a.source,key:'e2'}};
+ f.state.overlays.push(b,c,d);
+ const before=copy(f.state);
+ function prepare(){const next=copy(f.state);next.panels['panel-1'].imageCalibrations[0].e1=40;f.controller.planScale(next,f.source,40);return next;}
+ const pending=()=>f.controller.reviewScale(prepare(),f.host.commit,'test');
+ const review=()=>f.doc.querySelector('.inset-scale-review');
+ const cancel=pending();assert.equal(review().querySelectorAll('select').length,2);review().querySelector('.inset-review-cancel').click();
+ await cancel;assert.deepEqual(f.state,before);assert.equal(f.commits.length,1);
+ b.locked=true;assert.throws(prepare,/locked/);b.locked=false;
+ const stale=pending();f.setState(copy(f.state));review().querySelector('.primary').click();await stale;assert.deepEqual(f.state,before);
+ const change=pending();const selects=review().querySelectorAll('select');selects[1].value='5';assert.equal(selects[1].value,'5');
+ review().querySelector('.primary').click();await change;
+ assert.equal(f.commits.length,2);assert.deepEqual(f.state.overlays.map(v=>v.scaleLengthUm),[undefined,5,5,10]);f.close();
 });
 test('vertical and diagonal calibration measure original pixel axes and preview the same endpoints',async()=>{
  for(const [start,end,length]of [[[100,100],[100,300],200],[[100,100],[400,500],500],[[400,500],[100,100],500]]){
@@ -87,9 +107,12 @@ test('partial rectangular crop permits starting, but hidden pixels and calibrati
  const count=f.commits.length;await f.controller.startROI(f.source);f.pointer('pointerdown',100,100);f.pointer('pointerup',600,400);assert.equal(f.commits.length,count,'final sourceInfo rejects pixels hidden by the original clip');
  await f.controller.startCalibration(f.source);f.pointer('pointerdown',950,736);f.pointer('pointerup',1150,736);assert.equal(f.doc.querySelector('dialog').open,false);assert.equal(f.commits.length,count);f.close();
 });
-test('ROI redraw resets an oversized manual scale without changing true source calibration',async()=>{
+test('ROI redraw reviews an oversized manual scale without changing true source calibration',async()=>{
  const f=fixture();f.state.panels['panel-1'].imageCalibrations={0:{e1:120}};const a=await roi(f);a.scaleLengthUm=15;
- assert.equal(await f.controller.startROI(f.source,a.id,2),true);f.pointer('pointerdown',96,96);f.pointer('pointerup',156,136);assert.equal(f.state.overlays[0].scaleLengthUm,undefined);near(f.state.panels['panel-1'].imageCalibrations[0].e1,120);assert.ok(f.messages.some(m=>m.includes('reset to Automatic')));assert.equal(f.controller.exportReady(),true);f.close();
+ assert.equal(await f.controller.startROI(f.source,a.id,2),true);f.pointer('pointerdown',96,96);f.pointer('pointerup',156,136);
+ assert.equal(f.state.overlays[0].scaleLengthUm,15);
+ f.doc.querySelector('.inset-scale-review .primary').click();await Promise.resolve();
+ assert.equal(f.state.overlays[0].scaleLengthUm,undefined);near(f.state.panels['panel-1'].imageCalibrations[0].e1,120);assert.equal(f.controller.exportReady(),true);f.close();
 });
 test('an inset too small for its complete scale cannot silently export without that scale',async()=>{
  const f=fixture();f.state.panels['panel-1'].imageCalibrations={0:{e1:120}};await roi(f);f.state.overlays[0].w=.001;f.state.overlays[0].h=.001;assert.equal(f.controller.exportReady(),false);assert.ok(f.messages.at(-1).includes('too small'));f.state.overlays[0].showScale=false;assert.equal(f.controller.exportReady(),true);f.close();

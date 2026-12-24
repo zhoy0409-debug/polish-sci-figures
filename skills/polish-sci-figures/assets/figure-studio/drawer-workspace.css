@@ -1,4 +1,18 @@
 /* Desktop task drawers. Scientific canvas content never inherits these rules. */
+.studio-drawers .drawer-context-actions:not([hidden]){
+  display:grid;gap:8px;padding:10px 0 12px;border-bottom:1px solid var(--fs-stroke-subtle);
+  text-align:left;line-height:1.45;
+}
+.drawer-context-actions strong{font-size:var(--fs-font-xs);font-weight:600;color:var(--fs-accent-text)}
+.drawer-context-actions>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.studio-drawers .drawer-context-actions button{
+  min-width:0;min-height:34px;height:auto;margin:0;padding:6px 4px;white-space:normal;
+  font-size:var(--fs-font-xs);line-height:1.35;font-weight:550;overflow-wrap:anywhere;
+  color:var(--fs-text-primary);border:1px solid var(--fs-stroke-subtle);border-radius:6px;background:var(--fs-surface-1)
+}
+.studio-drawers .drawer-context-actions button:first-child{background:var(--fs-accent-selected-bg);color:var(--fs-accent-text)}
+.studio-drawers .drawer-context-actions button:hover{border-color:var(--fs-accent);background:var(--fs-hover)}
+.studio-drawers .drawer-context-actions p{margin:0;color:var(--fs-text-secondary);line-height:1.5;font-size:var(--fs-font-xs)}
 @media(min-width:751px){
 body.studio-drawers>header{min-height:56px;padding:var(--fs-space-2) var(--fs-space-4);gap:var(--fs-space-4)}
 .studio-drawers .brand .mark{font-size:23px;padding:2px 10px;border-radius:7px}

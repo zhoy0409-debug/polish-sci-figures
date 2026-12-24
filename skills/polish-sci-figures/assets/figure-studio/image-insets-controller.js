@@ -99,10 +99,14 @@ const StudioImageInsetsController = (() => {
       if(value.insetId&&(!previous||previous.locked))return false;
       let number=Date.now();while(next.overlays?.some(a=>a.id==='annotation-'+number))number++;
       const result=previous||{x:0,y:0,w:.1,h:.1,id:'annotation-'+number,type:'inset',text:'',font:'Arial',size:9,stroke:1,color:'#ffffff',opacity:1,fill:false,bold:false,locked:false,connector:true,showScale:true};
-      result.source={...value.source};result.roi=roi;fitted(result,value.factor,!!previous);let notice=fitNotice;
-      const calibration=host.calibration(result.source);if(result.scaleLengthUm!==undefined&&calibration>0&&result.scaleLengthUm>calibration*core.displayPixels(result).width/result.source.widthPx*.8){delete result.scaleLengthUm;notice=[notice,t('原比例尺超出新区域，已切换为自动比例尺。','The saved scale bar exceeds the new region and has been reset to Automatic.')].filter(Boolean).join(' ');}
+      result.source={...value.source};result.roi=roi;fitted(result,value.factor,!!previous);const notice=fitNotice;
+      if(previous&&result.scaleLengthUm!==undefined)planScale(next,result.source,host.calibration(result.source),result.id);
       core.validate(result,host.project(),next);if(!previous)next.overlays=[...(next.overlays||[]),result];
-      if(host.commit(next,t('已更新局部放大','Image inset updated'))!==false){host.selectInset(result.id);if(notice)host.say?.(notice);return true;}return false;
+      const saved=reviewScale(next,(draft,label)=>{
+        if(host.commit(draft,label)===false)return false;
+        host.selectInset(result.id);if(notice)host.say?.(notice);return true;
+      },t('已更新局部放大','Image inset updated'));
+      saved?.catch?.(report);return saved;
     }
     function up(event){
       if(!drag||event.pointerId!==drag.pointerId)return;suppress(event);const value=drag;
@@ -132,6 +136,62 @@ const StudioImageInsetsController = (() => {
       const value=calibrationPending;if(!value||!unchanged(value)||!Number.isFinite(lengthUm)||lengthUm<=0)return false;
       return setWidth(value.source,lengthUm*value.source.widthPx/value.pixelLength);
     }
+    // Both source-field previews and inset calibration use the same draft.
+    // Review metadata never enters the project or the undo history.
+    const reviews=new WeakMap();
+    const um=n=>Number(n.toPrecision(6))+' μm';
+    function planScale(next,source,full,redrawnId=null){
+      if(!Number.isFinite(full)||full<=0)return;
+      const {panelId,variant,key}=source,p=next.panels[panelId],cfg=p.scales?.[variant]?.[key];
+      const original=host.state().panels[panelId].scales?.[variant]?.[key],old=host.calibration(source)??original?.calibration;
+      const items=[],changes=[];
+      if(cfg&&!redrawnId){
+        cfg.calibration=full;
+        // Only offer a replacement for an existing bar. A newly typed invalid
+        // length still belongs to the normal inline validation path.
+        if(cfg.length===original?.length&&cfg.length>full*.8&&full!==old){
+          const unit=10**Math.floor(Math.log10(full/4)),options=[1,2,5,10,20].map(f=>Number((unit*f).toPrecision(12))).filter(v=>v>0&&v<=full*.8);
+          const suggested=options.filter(v=>v<=full/4).pop()||options[0];
+          if(!suggested)throw Error(t('请检查原图实际宽度。','Check the source width.'));
+          items.push({name:t('原图','Source'),previous:um(cfg.length),suggested:um(suggested),options:options.filter(v=>v!==suggested).map(v=>({valueUm:v,label:um(v)})),set:v=>{cfg.length=v??suggested;}});
+          cfg.length=suggested;
+        }
+      }
+      let index=0;
+      for(const a of next.overlays||[]){
+        if(a.type!=='inset'||a.source.panelId!==panelId||a.source.variant!==variant||a.source.key!==key)continue;
+        ++index;
+        if(redrawnId&&a.id!==redrawnId)continue;
+        const width=full*core.displayPixels(a).width/a.source.widthPx;
+        const name=t('放大图 ','Inset ')+index+(current().inset?.id===a.id?t('（选中）',' (selected)'):'');
+        if(a.scaleLengthUm===undefined){
+          if(a.showScale&&old>0&&old!==full){
+            const geometry=host.geometry(a),before=core.scaleInfo(a,{geometry,calibration:old}),after=core.scaleInfo(a,{geometry,calibration:full});
+            if(before.label!==after.label)changes.push(name+'  '+before.label+' → '+after.label);
+          }
+          continue;
+        }
+        if(a.scaleLengthUm<=width*.8*(1+1e-8))continue;
+        if(a.locked)throw Error(name+t('已锁定，请先解锁后再调整比例尺。',' is locked. Unlock it before changing calibration.'));
+        const {automatic,options}=scaleChoices(a,full);
+        items.push({name:name+' · '+t('区域宽 ','width ')+um(width)+(a.showScale?'':t('（隐藏）',' (hidden)')),previous:um(a.scaleLengthUm),suggested:t('自动 ','Auto ')+automatic.label,options,set:v=>{if(v==null)delete a.scaleLengthUm;else a.scaleLengthUm=v;}});
+        delete a.scaleLengthUm;
+      }
+      if(items.length||changes.length)reviews.set(next,{items,changes,old,full,owner:context()});
+    }
+    function reviewScale(next,keep,label,onCancel){
+      const review=reviews.get(next);
+      if(!review)return keep(next,label);
+      const {items,changes,old,full,owner}=review;
+      if(!items.length)return keep(next,label+' · '+t('自动尺长已更新 ','Automatic bars updated ')+changes.slice(0,2).join(' / ')+(changes.length>2?' …':''));
+      if(!ui.reviewScale)throw Error(t('请检查关联比例尺。','Review the linked bars.'));
+      return ui.reviewScale({items,changes,width:(old>0&&old!==full?um(old)+' → ':'')+um(full)}).then(choices=>{
+        if(!unchanged(owner))return false;
+        if(!choices){onCancel?.();host.say?.(t('已取消调整，原比例尺保持不变。','Change cancelled. Existing bars were kept.'));return true;}
+        items.forEach((item,i)=>item.set(choices[i]));
+        return keep(next,t('已更新标定与比例尺','Calibration and bars updated'));
+      });
+    }
     function setWidth(source,full){
       const s=current();
       if(!source||s.locked||!Number.isFinite(full)||full<=0||full>1e12)return false;
@@ -142,21 +202,45 @@ const StudioImageInsetsController = (() => {
       sourceDOM(source);
       const next=copy(host.state()),p=next.panels[source.panelId],vi=source.variant,key=source.key;
       p.imageCalibrations||={};p.imageCalibrations[vi]||={};p.imageCalibrations[vi][key]=full;
-      const cfg=p.scales?.[vi]?.[key];if(cfg){cfg.calibration=full;cfg.length=Math.min(cfg.length,full*.8);}
-      for(const a of next.overlays||[])if(a.type==='inset'&&a.source.panelId===source.panelId&&a.source.variant===vi&&a.source.key===key&&a.scaleLengthUm>full*core.displayPixels(a).width/a.source.widthPx*.8)delete a.scaleLengthUm;
-      calibrationPending=null;return host.commit(next,t('已标定原图比例尺','Source scale calibrated'));
+      planScale(next,source,full);
+      calibrationPending=null;return reviewScale(next,host.commit,t('已标定原图比例尺','Source scale calibrated'));
+    }
+    function scaleChoices(inset,calibration){
+      const geometry=host.geometry(inset),width=calibration*core.displayPixels(inset).width/inset.source.widthPx,max=width*.8;
+      if(!(max>0&&Number.isFinite(max)))throw Error(t('请检查原图实际宽度。','Check the source width.'));
+      const start=Math.floor(Math.log10(max))-4,display=core.windowRect(inset,geometry).content.width,minLength=Math.min(6,display*.1);
+      const automatic=core.scaleInfo({...inset,scaleLengthUm:undefined},{geometry,calibration}),options=[];
+      for(let exponent=start;exponent<=start+4;exponent++)for(const factor of [1,2,5]){
+        const valueUm=factor*10**exponent;
+        if(valueUm>0&&valueUm<=max){
+          const scale=core.scaleInfo({...inset,scaleLengthUm:valueUm},{geometry,calibration});
+          if(scale.length>=minLength&&scale.length<=display*.8)options.push({valueUm,label:scale.label});
+        }
+      }
+      if(automatic&&!options.some(item=>Math.abs(item.valueUm-automatic.lengthUm)<=automatic.lengthUm*1e-8))options.push({valueUm:automatic.lengthUm,label:automatic.label});
+      return {width,automatic,options:options.sort((a,b)=>a.valueUm-b.valueUm)};
     }
     function quality(){
       const s=uiSelection(),calibration=s.source?host.calibration(s.source):undefined,result={widthUm:calibration,calibrated:Number.isFinite(calibration)&&calibration>0,targetDpi:host.output()?.dpi||600,scaleOptions:[]};
-      if(!s.inset)return result;
+      if(s.source&&!s.locked&&!result.calibrated&&typeof StudioScientificTiff!=='undefined'){
+        const suggestion=StudioScientificTiff.scaleSuggestion?.(host.project(),s.source,host.state().panels[s.source.panelId]);
+        if(suggestion)try{
+          const image=sourceDOM(s.source);
+          if(core.sourceOrientation(image,host.root())==='normal'&&!image.hasAttribute('clip-path')&&!image.hasAttribute('transform'))result.omeScale=suggestion;
+        }catch{/* Do not suggest a calibration if the display transform is ambiguous. */}
+      }
+      if(!s.inset){
+        if(s.source)result.sourceLength=host.state().panels[s.source.panelId]?.scales?.[s.source.variant]?.[s.source.key]?.length;
+        return result;
+      }
       const panel=host.state().panels[s.source.panelId];
       result.sourceLocked=!!(panel?.locked||panel?.lockedElements?.[s.source.variant]?.includes(s.source.key));
       const displayed=host.root()?.querySelector?.('[data-annotation="'+s.inset.id+'"] [data-inset-scale-unavailable]');
       if(displayed)result.scaleError=displayed.getAttribute('data-inset-scale-unavailable');
-      try{Object.assign(result,core.quality(s.inset,{geometry:host.geometry(s.inset),outputScale:host.output()?.scale||1}));if(result.calibrated){const geometry=host.geometry(s.inset),width=calibration*core.displayPixels(s.inset).width/s.inset.source.widthPx,max=width*.8,start=Math.floor(Math.log10(max))-4,display=core.windowRect(s.inset,geometry).content.width,minLength=Math.min(6,display*.1),automatic=core.scaleInfo({...s.inset,scaleLengthUm:undefined},{geometry,calibration});
+      try{Object.assign(result,core.quality(s.inset,{geometry:host.geometry(s.inset),outputScale:host.output()?.scale||1}));if(result.calibrated){const {width,automatic,options}=scaleChoices(s.inset,calibration);
         result.regionUm=width;
         result.autoLabel=automatic?.label;
-        for(let exponent=start;exponent<=start+4;exponent++)for(const factor of [1,2,5]){const valueUm=factor*10**exponent;if(valueUm>0&&valueUm<=max){const scale=core.scaleInfo({...s.inset,scaleLengthUm:valueUm},{geometry,calibration});if(scale.length>=minLength&&scale.length<=display*.8)result.scaleOptions.push({valueUm,label:scale.label});}}if(automatic&&!result.scaleOptions.some(item=>Math.abs(item.valueUm-automatic.lengthUm)<=automatic.lengthUm*1e-8))result.scaleOptions.push({valueUm:automatic.lengthUm,label:automatic.label});result.scaleOptions.sort((a,b)=>a.valueUm-b.valueUm);}}catch{result.warning='unavailable';}return result;
+        result.scaleOptions=options;}}catch{result.warning='unavailable';}return result;
     }
     function remove(){const s=current();if(!s.inset||s.locked)return false;cancelPreview();const next=copy(host.state());next.overlays=next.overlays.filter(a=>a.id!==s.inset.id||a.locked);return host.commit(next,t('已删除局部放大','Image inset deleted'));}
     function refresh(){
@@ -172,7 +256,7 @@ const StudioImageInsetsController = (() => {
     listen(host.viewport,'lostpointercapture',event=>{if(drag?.pointerId===event.pointerId)cancel();},true);
     listen(doc,'keydown',event=>{if(event.key==='Escape'&&(armed||drag||calibrationPending||preview)){suppress(event);cancel();}},true);
     listen(win,'blur',()=>{if(armed||drag||calibrationPending||preview)cancel();});
-    return {refresh,cancel,startROI:(...args)=>begin('roi',...args),startCalibration:source=>begin('calibration',source),hasSource(){try{return !!sourceDOM(selectedSource());}catch{return false;}},exportReady,destroy(){if(destroyed)return;cancel();destroyed=true;for(const off of listeners)off();ui.destroy();}};
+    return {refresh,cancel,planScale,reviewScale,startROI:(...args)=>begin('roi',...args),startCalibration:source=>begin('calibration',source),hasSource(){try{return !!sourceDOM(selectedSource());}catch{return false;}},exportReady,destroy(){if(destroyed)return;cancel();destroyed=true;for(const off of listeners)off();ui.destroy();}};
   }
   return {create};
 })();

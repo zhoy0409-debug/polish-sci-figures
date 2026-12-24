@@ -52,6 +52,24 @@ await run('linked-scale-bar',async(page,r)=>{
  await bar.waitFor();assert(await toggle.isChecked());
  await toggle.uncheck();assert.equal(await bar.count(),0);
  await toggle.check();await bar.waitFor();
+ const picker=page.locator('#scaleDock [data-inset-control="scaleLengthUm"]'),review=page.locator('.inset-scale-review[open]');
+ await picker.selectOption('10');
+ const manual=await H.save(page),label=page.locator('#artboard [data-inset-scale-label]').first();
+ assert.equal(await label.textContent(),'10 μm');
+ await page.locator('#scaleDock summary').click();
+ await page.locator('#scaleDock input[type=number]').fill('40');
+ await page.locator('#scaleDock .inset-calibrate-width').click();
+ await review.waitFor();assert((await review.innerText()).includes('10 μm'));
+ await review.locator('.inset-review-cancel').click();
+ assert.deepEqual((await H.save(page)).state,manual.state);
+ await page.locator('#scaleDock summary').click();
+ await page.locator('#scaleDock input[type=number]').fill('40');
+ await page.locator('#scaleDock .inset-calibrate-width').click();
+ await review.locator('.primary').click();await review.waitFor({state:'hidden'});
+ assert.equal(await label.textContent(),'2 μm');assert.equal(await picker.inputValue(),'auto');
+ assert.equal((await H.save(page)).history.index,manual.history.index+1);
+ await page.locator('#undo').click();assert.deepEqual((await H.save(page)).state,manual.state);
+ await picker.selectOption('auto');
  await page.locator('#scaleDock summary').click();
  await page.locator('#scaleDock input[type=number]').fill('200');
  await page.locator('#scaleDock .inset-calibrate-width').click();
@@ -86,6 +104,25 @@ await run('linked-scale-bar',async(page,r)=>{
  const exported=(await H.exportBytes(page,'export')).toString();
  assert(exported.includes(value));
  r.calibrationUndoAndReopen=true;
+ // The source fields use the separate live-preview transaction. They must
+ // offer the same review, without committing on input, blur or cancellation.
+ await H.loadProject(page,manual);await bar.waitFor();
+ const box=await H.screenBox(image);
+ await page.mouse.click(box.x+box.width*.1,box.y+box.height*.8);
+ await scale();await page.locator('#scaleLength').fill('5');await page.locator('#applyScale').click();
+ const sourceBar=await H.save(page),widthField=page.locator('#scaleCalibration');
+ await widthField.fill('40');await widthField.press('Tab');await review.waitFor();
+ await page.keyboard.press('Escape');await review.waitFor({state:'hidden'});
+ assert.deepEqual((await H.save(page)).state,sourceBar.state);
+ assert.equal(await label.textContent(),'10 μm');assert(Math.abs(Number(await widthField.inputValue())-100)<1);
+ await widthField.fill('40');await widthField.press('Enter');await review.waitFor();
+ await review.locator('select').selectOption('5');await review.locator('.primary').click();
+ const confirmed=await H.save(page);assert.equal(confirmed.history.index,sourceBar.history.index+1);
+ assert.equal(await label.textContent(),'5 μm');assert.equal(confirmed.state.overlays.find(a=>a.type==='inset').scaleLengthUm,5);
+ await page.locator('#undo').click();assert.deepEqual((await H.save(page)).state,sourceBar.state);
+ await H.loadProject(page,confirmed);assert.equal(await label.textContent(),'5 μm');
+ assert((await H.exportBytes(page,'export')).toString().includes('5 μm'));
+ r.sourceAndInsetConflictReview=true;
 });
 await run('calibration',async(page,r)=>{
  const image=page.locator('#artboard image[data-key]');await H.clickSvg(page,image);await H.revealTool(page,'imageInsetsControls');if(await page.locator('#imageToolsDialog[open]').count()){await page.locator('#imageTool-inset').click();await page.keyboard.press('Escape');}await page.locator('#imageInsetsControls .inset-calibrate').click();
