@@ -42,13 +42,14 @@ const StudioDrawerWorkspace=(()=>{
       rectify:['裁剪与校正','Crop & align'],fonts:['字体与字号','Type & size'],painter:['格式刷','Copy style'],
       'colour-lines':['颜色与线条','Colour & stroke'],border:['边框','Border'],
       'object-align':['对齐与分布','Align & space'],organization:['组合与锁定','Group & lock'],
-      'panel-label':['图号设置','Panel labels'],'data-table':['编辑数据','Edit data'],
+      'panel-label':['图号设置','Panel labels'],'data-table':['编辑数据','Edit data'],'chart-painter':['整图格式刷','Chart painter'],
       axes:['坐标轴','Axes'],palette:['配色','Palette'],'chart-variants':['更换图型','Chart type'],
       layout:['组图排版','Layout'],'panel-geometry':['小图大小','Panel size'],
       'western-blot':['WB 处理','Edit blot'],clipboard:['复制与粘贴','Clipboard']
     };
     let lastSelection={},shortcutKey='';
     function runShortcut(id){
+      if(id==='chart-painter'){node('chartStylePainter')?.click();return;}
       if(id==='painter'){
         const brush=bank.querySelector('.text-format-painter');
         if(brush&&!brush.disabled){openTool('fonts');brush.click();brush.focus();}
@@ -88,7 +89,7 @@ const StudioDrawerWorkspace=(()=>{
         ids=[kind==='images'&&!wb?'color':'colour-lines','object-align','organization','clipboard'];
         if(kind==='images'&&!wb)hint=t('批量调整前，请核对目标图片和预览。','Check the targets and preview before applying.');
       }else if(chart&&['canvas','panel','shape'].includes(kind)){
-        name=t('数据图表','Chart');ids=['data-table','axes','palette','chart-variants'];
+        name=t('数据图表','Chart');ids=['data-table','chart-painter','axes','palette','chart-variants'];
       }else if(kind==='shape'){
         name=t('图形','Shape');ids=['colour-lines','border','object-align','organization'];
       }else if(kind==='panel'){

@@ -21,6 +21,30 @@
     previewBar.hidden=true;previewBar.append(previewNote,changes,keep,cancel,compare,collapsePreview);
     const layouts=node('details'),layoutTitle=node('summary',t('排版建议','Layout suggestions')),layoutNote=node('p',t('复用现有母版与原生横竖版；预览不会写入工程。锁定位置或内容不被强行移动。','Reuses existing masters and native variants. Preview does not save edits. Locked content is protected.'));
     const layoutActions=node('div',null,'quality-actions');layouts.append(layoutTitle,layoutNote,layoutActions);
+    if(host.tidyLayout){
+      const row=node('div',null,'quality-actions'),label=node('label',t('统一间距（pt）','Equal gap (pt)'));
+      const gap=node('input'),tidy=node('button',t('对齐当前网格','Align current grid'));
+      gap.id='qualityGridGap';gap.type='number';gap.min='0';gap.max='100';gap.step='any';gap.style.width='76px';
+      tidy.id='qualityTidyGrid';tidy.type='button';label.append(gap);row.append(label,tidy);
+      layouts.append(node('p',t('保留顺序和跨格，按行列对齐。留空取横纵间距的平均值。有锁定、组合、标注或自定义裁切时保留原间距。','Keep panel order and spans. Leave blank to average both gaps. Locks, groups, annotations or cropping preserve the current gaps.')),row);
+      let draft;
+      gap.oninput=()=>{if(draft&&draft===previewSession)cancelPreview();};
+      tidy.onclick=()=>attempt(()=>{
+        cancelPreview();
+        if(!gap.validity.valid)throw Error(t('间距应为 0–100 pt。','Enter a gap between 0 and 100 pt.'));
+        const result=host.tidyLayout(gap.value===''?null:gap.valueAsNumber);
+        const {changed,fixed,conflicts,protectedSpacing,gaps}=result;
+        const message=[
+          t('对齐 '+changed.length+' 张','Aligned '+changed.length),
+          t('间距 ','Gaps ')+gaps.x+' × '+gaps.y+' pt',
+          protectedSpacing?t('保留原间距','Original gaps kept'):'',
+          fixed.length?t('保护 '+fixed.length+' 张','Protected '+fixed.length):'',
+          conflicts.length?t('为避免重叠或越界跳过 '+conflicts.length+' 张','Skipped '+conflicts.length+' to avoid overlap or clipping'):''
+        ].filter(Boolean).join(' · ');
+        if(!changed.length&&!result.gapChanged){say(t('无需调整。','No changes. ')+message);return;}
+        preview(result.state,message);draft=previewSession;
+      });
+    }
     for(const [id,zh,english]of [['balanced','均衡','Balanced'],['portrait','纵向','Portrait'],['focus','重点大图','Focus']]){const b=node('button',t(zh,english));b.type='button';b.onclick=()=>attempt(()=>preview(host.layoutPlan(id),t('排版预览','Layout preview')));layoutActions.append(b);}
     const collaboration=node('details'),collabTitle=node('summary',t('与 Skill 协作','Skill collaboration')),collabNote=node('p',t('复制任务后，粘贴到你的 AI 对话；将返回的 JSON 粘回这里预览。','Copy the task into your AI chat, then paste its JSON reply here to preview.'));
     collaboration.id='qualityCollaboration';
@@ -69,7 +93,7 @@
       'color-merge':`${issue.count} colour pair(s) merge in ${({protan:'red-blind',deutan:'green-blind',tritan:'blue-blind',grayscale:'grayscale'})[issue.vision]} viewing: ${(issue.conflicts||[]).slice(0,4).map(c=>c.first+' / '+c.second).join(', ')}. Add shape, line style or direct labels where colour carries meaning.`,
       'stale-statistics':'The statistical record is stale. Check or recompute using the current data.',
       'invalid-interval':'The bound confidence interval is invalid. Check the source analysis.'
-    };return t(issue.message,english[issue.code]||issue.message);}
+    };return t(issue.message,english[issue.code]||issue.english||issue.message);}
     function coverageMessage(entry){const check={
       '最终尺寸、可测文字和线条':['Final size, measurable text and lines',`${report.summary.objects} measured objects, including ${report.summary.texts} text objects.`],
       '文字相交':['Text intersections','Bounding-box screening requires human review; a partial result is not exhaustive.'],
@@ -78,7 +102,7 @@
       '统计与数据设计':['Statistics and data design',entry.status==='recorded'?'Structured data and analysis records exist; this does not revalidate model assumptions.':'Structured data binding is unavailable. Independence, pairing, replication and uncertainty definitions cannot be established from the image.'],
       '报告容量':['Report capacity',`${report.summary.issues} findings detected; only the first 2000 retained. Correct in batches and review again.`],
       '无法测量的对象':['Unmeasurable objects','Some geometry could not be measured reliably and is not counted as passing.']
-    }[entry.check]||[entry.check,entry.detail],status={measured:['已测量','Measured'],recorded:['有分析记录','Recorded'],partial:['部分可核查','Partial'],unverifiable:['无法核实','Unverifiable']}[entry.status]||[entry.status,entry.status];return t(`${entry.panel||''} ${entry.check} · ${status[0]} — ${entry.detail}`,`${entry.panel||''} ${check[0]} · ${status[1]} — ${check[1]}`);}
+    }[entry.check]||[entry.title||entry.check,entry.english||entry.detail],status={measured:['已测量','Measured'],recorded:['有分析记录','Recorded'],partial:['部分可核查','Partial'],unverifiable:['无法核实','Unverifiable']}[entry.status]||[entry.status,entry.status];return t(`${entry.panel||''} ${entry.check} · ${status[0]} — ${entry.detail}`,`${entry.panel||''} ${check[0]} · ${status[1]} — ${check[1]}`);}
     const say=text=>status.textContent=text;
     async function attempt(work){try{return await work();}catch(e){if(e.name!=='AbortError')say(host.t?.(e.message)||e.message);return false;}}
     const triggerText=()=>{if(host.trigger){
@@ -106,36 +130,218 @@
       changes.hidden=false;changes.open=planned.changed.length<=8;
       for(const item of planned.changed.slice(0,60))changeList.append(node('li',item.from+' → '+item.to));
     }
-    function paint(){results.replaceChildren();if(!report)return;const intro=node('p',t(`发现 ${report.summary.issues} 项待检查；这不是投稿或统计正确性认证。`,`${report.summary.issues} items to review. This is not submission or statistical certification.`));results.append(intro);
+    function paint(){
+      results.replaceChildren();if(!report)return;
+      const output=report.output;
+      const intro=node('div',null,'quality-overview');intro.id='qualityOverview';
+      if(output){
+        const dim=n=>Number(n.toFixed(2));
+        const scope=output.panel?(host.displayLabel?.(output.panel)||output.panel):t('整张组图','Whole figure');
+        intro.append(node('strong',scope+' · '+dim(output.widthMm)+' × '+dim(output.heightMm)+' mm · '+output.dpi+' dpi'));
+      }
+      const limited=report.coverage.filter(c=>['partial','unverifiable'].includes(c.status)).length;
+      const mismatches=report.submission?.checks.filter(c=>!c.ok).length||0;
+      const totals=report.summary.issues+t(' 项待检查',' findings')+(mismatches?' · '+mismatches+t(' 项配置不符',' profile mismatches'):'')+' · '+limited+t(' 项需人工核实',' checks with limited evidence');
+      intro.append(node('p',totals));
+      if(output?.custom)intro.append(node('p',t('此报告按导出窗口中的尺寸检查。点击「检查当前图形」可按工程尺寸重新检查整图并预览修改。','This report uses the export dialog dimensions. Review the current figure at project size to preview changes.')));
+      results.append(intro);
+      const canFix=!output?.custom&&!report.issues.some(i=>['data-draft','pending-layout'].includes(i.code));
       if(report.submission){const summary=node('div',null,'submission-assessment'),p=report.submission.profile;summary.append(node('strong',t('已保留的投稿配置：','Kept submission profile: ')+p.name));if(p.source)summary.append(node('p',t('用户填写来源：','Researcher-declared source: ')+p.source));if(p.checkedOn)summary.append(node('p',t('人工核对日期：','Date checked by researcher: ')+p.checkedOn));for(const check of report.submission.checks){const names={width:t('成图宽度','Final width'),dpi:t('栅格分辨率','Raster resolution'),height:t('最大高度','Maximum height'),'review-thresholds':t('本次预检阈值','Review thresholds')};const display=value=>check.id==='review-thresholds'?t('字号 '+value.minTextPt+' pt、线宽 '+value.minLinePt+' pt','Text '+value.minTextPt+' pt, line '+value.minLinePt+' pt'):Number(value).toLocaleString(en()?'en':'zh-CN',{maximumFractionDigits:2})+(check.unit?' '+check.unit:'');summary.append(node('p',(check.ok?'✓ ':'! ')+names[check.id]+': '+display(check.actual)+' / '+t('要求 ','required ')+display(check.required??check.maximum)));}summary.append(node('p',t('以上为配置匹配检查；实际内容问题见下方。没有核实外部期刊要求，也不构成投稿认证。','These checks compare settings. See content findings below. External journal requirements are not verified; this is not submission certification.')));results.append(summary);}
-      const small=report.issues.filter(i=>i.code==='small-text'&&i.target?.key);if(small.length){const fix=node('button',t('批量预览字号调整','Preview text size adjustments'));fix.onclick=()=>attempt(()=>{if(!current(reportIdentity))throw Error(t('图形已变化，请重新检查','Figure changed. Run review again.'));const planned=host.fixPlan(small,report.profile);preview(planned.next,t(`字号预览（跳过 ${planned.skipped} 项锁定或不支持对象）`,`Text preview (${planned.skipped} locked or unsupported items skipped)`));});results.append(fix);}
-      const notation=report.issues.filter(i=>i.code==='notation'&&i.plain&&(i.target?.key||i.target?.annotation));if(host.textPlan&&notation.length){const fix=node('button',t('批量预览记号修正','Preview notation fixes'));fix.id='qualityFixNotation';fix.onclick=()=>attempt(()=>{if(!current(reportIdentity))throw Error(t('图形已变化，请重新检查','Figure changed. Run review again.'));previewText(host.textPlan(notation.map(i=>({target:i.target,from:i.text,to:i.suggestion})),{scripts:true}));});results.append(fix);}
-      const list=node('ol');for(const issue of report.issues.slice(0,500)){const item=node('li'),code=node('strong',t(({ 'small-text':'字号偏小','outside-canvas':'超出画布','text-overlap':'文字可能重叠','text-contrast':'文字对比度偏低','thin-line':'线条偏细','notation':'科学记号','mixed-fonts':'字体不统一','color-merge':'颜色难以区分','text-clipped':'文字被裁切','stale-statistics':'统计记录已过期','invalid-interval':'置信区间无效'})[issue.code]||issue.code,issue.code.replaceAll('-',' '))),text=node('p',issueMessage(issue));item.append(code,text);if(issue.target){const locate=node('button',t('定位','Locate'));locate.onclick=()=>{if(!current(reportIdentity))return say(t('图形已变化，请重新检查','Figure changed. Run review again.'));host.locate(issue.target);};item.append(locate);if(issue.code==='small-text'&&issue.target.key){const fix=node('button',t('预览调整','Preview adjustment'));fix.onclick=()=>attempt(()=>{if(!current(reportIdentity))throw Error(t('图形已变化，请重新检查','Figure changed. Run review again.'));const planned=host.fixPlan([issue],report.profile);if(planned.skipped)throw Error(t('该对象已锁定或不支持安全字号调整','Object is locked or does not support safe text sizing'));preview(planned.next,t('字号预览','Text preview'));});item.append(fix);}}list.append(item);}results.append(list);if(report.issues.length>500)results.append(node('p',t('界面仅显示前 500 项，保存报告可查看全部结果。','First 500 shown. Save the report for all findings.')));
+      const small=report.issues.filter(i=>i.code==='small-text'&&i.target?.key);if(canFix&&small.length){const fix=node('button',t('批量预览字号调整','Preview text size adjustments'));fix.onclick=()=>attempt(()=>{if(!current(reportIdentity))throw Error(t('图形已变化，请重新检查','Figure changed. Run review again.'));const planned=host.fixPlan(small,report.profile);if(planned.skipped>=small.length)throw Error(t('没有可安全调整的字号。','No text sizes can be adjusted safely.'));preview(planned.next,t(`字号预览（跳过 ${planned.skipped} 项锁定或不支持对象）`,`Text preview (${planned.skipped} locked or unsupported items skipped)`));});results.append(fix);}
+      const notation=report.issues.filter(i=>i.code==='notation'&&i.plain&&(i.target?.key||i.target?.annotation));if(canFix&&host.textPlan&&notation.length){const fix=node('button',t('批量预览记号修正','Preview notation fixes'));fix.id='qualityFixNotation';fix.onclick=()=>attempt(()=>{if(!current(reportIdentity))throw Error(t('图形已变化，请重新检查','Figure changed. Run review again.'));previewText(host.textPlan(notation.map(i=>({target:i.target,from:i.text,to:i.suggestion})),{scripts:true}));});results.append(fix);}
+      const labelsByCode={
+        'small-text':['字号偏小','Small text'],'outside-canvas':['超出画布','Outside canvas'],'text-overlap':['文字可能重叠','Possible text overlap'],
+        'text-contrast':['文字对比度偏低','Low contrast'],'thin-line':['线条偏细','Thin line'],'notation':['科学记号','Scientific notation'],
+        'mixed-fonts':['字体不统一','Mixed fonts'],'color-merge':['颜色难以区分','Colour separation'],'text-clipped':['文字被裁切','Clipped text'],
+        'stale-statistics':['统计记录已过期','Stale statistics'],'invalid-interval':['置信区间无效','Invalid interval'],'invalid-p':['P 值无效','Invalid P value'],
+        'group-label':['分组名称','Group label'],'group-colour':['分组颜色','Group colours'],'sample-size':['样本量','Sample size'],
+        'sample-label':['图中样本量','Displayed sample size'],'missing-annotation':['统计标注','Statistical annotation'],
+        'data-draft':['数据草稿','Data draft'],'linked-data':['关联数据','Linked data'],'image-dpi':['图像分辨率','Image resolution'],
+        'scale-unavailable':['比例尺或放大图','Scale bar or inset'],'pending-layout':['排版待更新','Layout pending']
+      };
+      const controls=node('div',null,'quality-filter'),filter=node('select'),list=node('ol');
+      filter.setAttribute('aria-label',t('筛选检查项目','Filter findings'));filter.id='qualityIssueFilter';
+      const option=(value,text)=>{const o=node('option',text);o.value=value;filter.append(o);};
+      option('',t('全部待检查项','All findings')+' · '+report.issues.length);
+      const counts=new Map();
+      for(const i of report.issues)counts.set(i.code,(counts.get(i.code)||0)+1);
+      for(const [code,count] of counts)option(code,t(...(labelsByCode[code]||[code,code]))+' · '+count);
+      const more=node('button',t('显示更多','Show more'));
+      function jump(item,target,caption){
+        const button=node('button',caption);button.type='button';
+        button.onclick=()=>{
+          if(!current(reportIdentity))return say(t('图形已变化，请重新检查','Figure changed. Run review again.'));
+          if(previewSession)return say(t('请先保留或取消预览。','Keep or cancel the preview first.'));
+          if(!host.locate(target))say(t('未能定位该对象，请重新检查。','Cannot locate the object. Run review again.'));
+        };
+        item.append(button);
+      }
+      function paintList(limit=50){
+        list.replaceChildren();
+        const matches=filter.value?report.issues.filter(i=>i.code===filter.value):report.issues;
+        for(const issue of matches.slice(0,limit)){
+          const item=node('li'),target=issue.target,title=t(...(labelsByCode[issue.code]||[issue.code,issue.code]));
+          const id=target?.panel,place=id?(host.displayLabel?.(id)||id):target?.annotation;
+          item.dataset.issue=issue.code;
+          item.append(node('strong',place?place+' · '+title:title),node('p',issueMessage(issue)));
+          if(target)jump(item,target,t('定位','Locate'));
+          if(issue.related)jump(item,issue.related,t('定位另一处','Locate other'));
+          if(canFix&&issue.code==='small-text'&&target?.key){
+            const fix=node('button',t('预览调整','Preview adjustment'));
+            fix.onclick=()=>attempt(()=>{
+              if(!current(reportIdentity))throw Error(t('图形已变化，请重新检查','Figure changed. Run review again.'));
+              const planned=host.fixPlan([issue],report.profile);
+              if(planned.skipped)throw Error(t('该对象已锁定或不支持安全字号调整','Object is locked or does not support safe text sizing'));
+              preview(planned.next,t('字号预览','Text preview'));
+            });
+            item.append(fix);
+          }
+          list.append(item);
+        }
+        more.hidden=matches.length<=limit;more.onclick=()=>paintList(limit+50);
+      }
+      if(counts.size){controls.append(filter);results.append(controls,list,more);filter.onchange=()=>paintList();paintList();}
+      if(report.images?.length){
+        const imageList=node('details');imageList.id='qualityImages';
+        imageList.append(node('summary',t('图像像素与标定记录','Image resolution and calibration')+' · '+report.images.length));
+        for(const image of report.images){
+          const group=node('div',null,'quality-image'),id=image.source?.panel;
+          const caption=(id?host.displayLabel?.(id)||id:'')+(image.target?.annotation?t(' · 放大图',' · Inset'):'');
+          const resolution=image.dpi?Math.round(image.dpi)+' dpi':t('像素未知','Pixel size unavailable');
+          const width=image.widthUm?t('原图标定宽度 ','Source calibration ')+Number(image.widthUm.toPrecision(6))+' μm':t('无可核实的工程标定','No project calibration on record');
+          group.append(node('strong',[caption,resolution].filter(Boolean).join(' · ')),node('p',width));
+          if(image.target)jump(group,image.target,t('定位','Locate'));
+          if(image.source&&image.target?.annotation)jump(group,image.source,t('定位原图','Locate source'));
+          imageList.append(group);
+        }
+        results.append(imageList);
+      }
       const coverage=node('details'),summary=node('summary',t('已检查范围与无法核实项','Coverage and unverifiable checks'));coverage.open=report.coverage.some(c=>c.check==='统计与数据设计'&&c.status==='unverifiable');coverage.append(summary);for(const entry of report.coverage)coverage.append(node('p',coverageMessage(entry)));for(const [index,limit]of report.limitations.entries())coverage.append(node('p',t(limit,['Bounding-box screening does not certify pixel-level occlusion.','No specimen units, uncertainty definition, calibration or statistical model is inferred from an image.','This report is a snapshot. Review again after changing the figure or export size.'][index]||limit)));results.append(coverage);
     }
-    scan.onclick=()=>attempt(async()=>{
-      cancelPreview();controller?.abort();controller=new AbortController();
-      const signal=controller.signal,own=++ticket,before=identity();
-      const changed=()=>say(t('检查期间图形已变化，请重新检查。','Figure changed during review. Run it again.'));
-      report=null;exportReport.disabled=true;results.replaceChildren();
-      say(t('正在测量最终尺寸；仍可编辑画布…','Measuring final size; the canvas remains editable…'));
+    async function inspectOutput(scope,settings,signal,progress){
       let capture;
       try{
-        const settings=host.quality.profile({minTextPt:font.valueAsNumber,minLinePt:line.valueAsNumber});
-        capture=await host.capture();
-        const measured=await host.quality.measure(capture.svg,{signal,panels:capture.panels});
-        if(signal.aborted||own!==ticket)return;
-        if(!current(before))return changed();
-        say(t('正在本地后台检查结构与文字…','Checking geometry and text in a local background worker…'));
-        report=await host.quality.inspectAsync(measured,settings,{signal});
-        if(signal.aborted||own!==ticket)return;
-        if(!current(before)){report=null;return changed();}
-        if(host.submissionAssessment)report.submission=host.submissionAssessment(settings);
-        reportIdentity=before;paint();exportReport.disabled=false;
-        say(t('检查完成；定位与修改前请核对研究含义。','Review complete. Check scientific meaning before making edits.'));
-        host.onReviewComplete?.();
+        capture=await host.capture(scope);
+        const {svg,panels,output,readImage,validateGroups}=capture;
+        const measured=await host.quality.measure(svg,{signal,panels,output,readImage,validateGroups});
+        capture.cleanup();capture=null;
+        if(signal.aborted)return null;
+        progress?.();
+        const result=await host.quality.inspectAsync(measured,settings,{signal});
+        if(host.submissionAssessment)result.submission=host.submissionAssessment(settings,output);
+        return result;
       }finally{capture?.cleanup();}
-    });
+    }
+    function accept(result,before){
+      report=result;reportIdentity=before;paint();exportReport.disabled=false;
+      say(t('检查完成；定位与修改前请核对研究含义。','Review complete. Check scientific meaning before making edits.'));
+      host.onReviewComplete?.();
+    }
+    function scanFigure(scope=null){
+      return attempt(async()=>{
+        cancelPreview();controller?.abort();controller=new AbortController();
+        const signal=controller.signal,own=++ticket,before=identity();
+        report=null;exportReport.disabled=true;results.replaceChildren();
+        say(t('正在测量最终尺寸；仍可编辑画布…','Measuring final size; the canvas remains editable…'));
+        const settings=host.quality.profile({minTextPt:font.valueAsNumber,minLinePt:line.valueAsNumber});
+        const result=await inspectOutput(scope,settings,signal,()=>say(t('正在本地后台检查结构与文字…','Checking geometry and text in a local background worker…')));
+        if(signal.aborted||own!==ticket||!result)return;
+        if(!current(before))return say(t('检查期间图形已变化，请重新检查。','Figure changed during review. Run it again.'));
+        accept(result,before);
+      });
+    }
+    scan.onclick=()=>scanFigure();
+    const resetReport=()=>{
+      controller?.abort();ticket++;report=null;exportReport.disabled=true;results.replaceChildren();
+      say(t('请按当前阈值重新检查。','Run the review with the new thresholds.'));
+    };
+    for(const field of [font,line])field.addEventListener('input',resetReport);
+
+    // Opening export starts an advisory review. It has its own cancellation
+    // token and never applies changes, dismisses previews or delays a download.
+    function installPreflight(){
+      const menu=doc.getElementById('exportMenu'),options=doc.getElementById('exportOptions'),dialog=doc.getElementById('imageExportDialog');
+      if(!menu||!options||!dialog||!host.dialogScope)return ()=>{};
+      const controls=[],listeners=new AbortController(),signal=listeners.signal;
+      let timer,running,cache=null;
+      const enabled=entry=>entry.owner.open&&entry.button.getClientRects().length;
+      const currentScope=entry=>entry.owner===dialog?host.dialogScope():null;
+      const valid=(entry,scope)=>entry.owner!==dialog||!!scope&&scope.widthMm>=1&&scope.widthMm<=2000&&[600,900,1200].includes(scope.dpi);
+      const settings=()=>{const p=host.keptProfile?.();return p?host.quality.profile({minTextPt:p.minTextPt,minLinePt:p.minLinePt}):host.quality.profile();};
+      const show=(entry,phase,zh,en)=>{
+        entry.button.dataset.phase=phase;
+        entry.name.textContent=t('投稿预检','Preflight');
+        entry.label.textContent=t(zh,en);
+      };
+      function display(entry,result){
+        const n=result.summary.issues+(result.submission?.checks.filter(c=>!c.ok).length||0);
+        const limited=result.coverage.some(c=>['partial','unverifiable'].includes(c.status));
+        show(entry,'ready',n?n+' 项待检查 ›':limited?'查看需核实项 ›':'查看范围 ›',n?n+' to review ›':limited?'Check limits ›':'See scope ›');
+      }
+      const cached=scope=>cache&&cache.key===JSON.stringify(scope)&&current(cache.before);
+      function schedule(){
+        clearTimeout(timer);running?.abort();
+        const active=controls.filter(enabled);
+        if(!active.length)return;
+        const entries=dialog.open?active.filter(e=>e.owner===dialog):active;
+        if(!entries.length)return;
+        const entry=entries[0],scope=currentScope(entry);
+        if(!valid(entry,scope))return show(entry,'pending','请核对尺寸或重新打开','Check size or reopen');
+        if(cached(scope))return entries.forEach(e=>display(e,cache.result));
+        entries.forEach(e=>show(e,'busy','检查中 · 仍可导出','Checking · Export available'));
+        timer=setTimeout(async()=>{
+          running=new AbortController();
+          const signal=running.signal;
+          try{
+            const before=identity(),result=await inspectOutput(scope,settings(),signal);
+            if(signal.aborted||!result)return;
+            if(!current(before))return schedule();
+            cache={before,key:JSON.stringify(scope),result};
+            entries.forEach(e=>display(e,result));
+          }catch{
+            if(!signal.aborted)entries.forEach(e=>show(e,'limited','未完成 · 查看原因','Incomplete · Details'));
+          }
+        },160);
+      }
+      function add(owner,id,parent){
+        const button=node('button',null,'quality-preflight'),name=node('b'),label=node('span');
+        button.id=id;button.type='button';button.append(name,label);label.setAttribute('aria-live','polite');
+        const entry={button,name,label,owner};controls.push(entry);
+        show(entry,'idle','查看详情 ›','Review ›');
+        button.onclick=()=>{
+          const scope=currentScope(entry);if(!valid(entry,scope))return schedule();
+          if(owner===menu)menu.open=false;
+          if(owner===dialog)doc.getElementById('closeImageExport').click();
+          if(dialog.open)return;
+          if(section.hidden)host.trigger.click();
+          if(previewSession)return say(t('请先保留或取消当前预览。','Keep or cancel the existing preview first.'));
+          const profile=settings();font.value=profile.minTextPt;line.value=profile.minLinePt;
+          if(cached(scope)){
+            controller?.abort();ticket++;
+            accept(cache.result,cache.before);
+          }else scanFigure(scope);
+          section.scrollTop=0;scan.focus({preventScroll:true});
+        };
+        if(owner===menu)parent.append(button);else parent.after(button);
+      }
+      add(menu,'exportPreflight',menu.querySelector('.header-menu-content'));
+      add(options,'optionsPreflight',options.querySelector('p'));
+      add(dialog,'dialogPreflight',doc.getElementById('imageExportDetail'));
+      for(const entry of controls)entry.owner.addEventListener('toggle',schedule,{signal});
+      dialog.addEventListener('input',schedule,{signal});
+      const observed=new MutationObserver(()=>{
+        if(report&&!current(reportIdentity)&&!previewSession){
+          report=null;exportReport.disabled=true;results.replaceChildren();
+          if(!section.hidden)say(t('图形已变化，请重新检查。','Figure changed. Run review again.'));
+        }
+        schedule();
+      });
+      observed.observe(doc.getElementById('artboard'),{childList:true});
+      observed.observe(dialog,{attributes:true,attributeFilter:['open']});
+      doc.getElementById('language')?.addEventListener('change',schedule,{signal});
+      return ()=>{listeners.abort();observed.disconnect();clearTimeout(timer);running?.abort();controls.forEach(e=>e.button.remove());};
+    }
+    const disposePreflight=installPreflight();
     inspect.onclick=()=>attempt(async()=>{const value=await host.inspection();await host.download(value,'figure-studio-inspection.json');say(t('已导出本地清单，不含原图或测量数据表。','Local inspection exported without source images or measurement tables.'));});
     async function prepareTask(inline=false){
       const target=host.targetPanel(),before=identity(),scope=inline?host.taskScope():null;
@@ -285,7 +491,7 @@
     const refreshLanguage=()=>{for(const item of labels){if(!item.value.isConnected){labels.delete(item);continue;}item.value.nodeValue=en()?item.pair[1]:item.pair[0];}triggerText();section.setAttribute('aria-label',t('图形质检与协作','Figure review and collaboration'));close.setAttribute('aria-label',t('关闭质检','Close review'));};
     const languageField=doc.getElementById('language'),languageChange=()=>queueMicrotask(refreshLanguage);languageField?.addEventListener('change',languageChange);
     triggerText();
-    return {element:section,close:closePanel,open(){section.hidden=false;triggerText();},showTextPlan(plan){section.hidden=false;triggerText();return attempt(()=>previewText(plan()));},showOperationPlan(plan){section.hidden=false;triggerText();previewOperationPlan(plan);keep.focus();},reviewProfile(profile){font.value=profile.minTextPt;line.value=profile.minLinePt;section.hidden=false;refreshLanguage();return scan.onclick();},dispose(){closePanel();languageField?.removeEventListener('change',languageChange);labels.clear();section.remove();},refresh(){if(previewSession&&!previewSession.isCurrent())cancelPreview();}};
+    return {element:section,close:closePanel,open(){section.hidden=false;triggerText();},showTextPlan(plan){section.hidden=false;triggerText();return attempt(()=>previewText(plan()));},showOperationPlan(plan){section.hidden=false;triggerText();previewOperationPlan(plan);keep.focus();},reviewProfile(profile){font.value=profile.minTextPt;line.value=profile.minLinePt;section.hidden=false;refreshLanguage();return scan.onclick();},dispose(){disposePreflight();closePanel();languageField?.removeEventListener('change',languageChange);labels.clear();section.remove();},refresh(){if(previewSession&&!previewSession.isCurrent())cancelPreview();}};
   }
   return {mount};
 });

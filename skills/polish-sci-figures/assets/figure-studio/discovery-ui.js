@@ -39,12 +39,13 @@ const FigureDiscoveryUI=(()=>{
   let workbook=null,sourceRevision=0;
   const workbookPanel=el('div',undefined,'discovery-workbook'),sheet=el('select'),headerRow=el('input');
   const sheetLabel=el('label',t('工作表','Worksheet')),headerLabel=el('label',t('表头行号','Header row'));
-  const workbookStatus=el('div'),sample=el('div',undefined,'discovery-sample');
+  const workbookStatus=el('div'),sample=el('div',undefined,'discovery-sample'),reviewBox=el('div',undefined,'discovery-review');
+  reviewBox.id='discoveryWorkbookReview';
   workbookPanel.hidden=true;workbookStatus.id='discoveryWorkbookStatus';workbookStatus.setAttribute('role','status');
   sheet.id='discoverySheet';headerRow.id='discoveryHeaderRow';headerRow.type='number';
   headerRow.min='1';headerRow.max='10001';headerRow.step='1';headerRow.value='1';
   sheetLabel.append(sheet);headerLabel.append(headerRow);
-  workbookPanel.append(sheetLabel,headerLabel,workbookStatus,sample);
+  workbookPanel.append(sheetLabel,headerLabel,workbookStatus,sample,reviewBox);
   const inputs=el('div',undefined,'discovery-inputs');inputs.append(fileBox,workbookPanel,paste,use,current);host.append(inputs);
   const form=el('div',undefined,'discovery-form'),fields={},roles={},roleSection=el('details'),roleHeading=el('summary',t('核对字段映射（自动识别仅为推断）','Review column roles (automatic matches are unverified)'));roleSection.append(roleHeading);
   function input(key,zh,en,choices){const label=el('label',t(zh,en)),node=el(choices?'select':'input');node.id='discovery-'+key;if(choices)for(const [value,zhText,enText]of choices){const option=el('option',t(zhText,enText));option.value=value;node.append(option);}else node.maxLength=120;label.append(node);form.append(label);fields[key]=node;node.oninput=invalidate;return node;}
@@ -89,7 +90,7 @@ const FigureDiscoveryUI=(()=>{
   function invalidate(){cancelPreview('data-or-design-changed');serial++;controller?.abort();controller=null;result=null;decoratedCache=null;assets.clear();entries.clear();cards.replaceChildren();literature?.destroy();literature=null;if(fields.p_threshold)syncVisibility();status.textContent=t('数据或设计已更改，请重新推荐。','Data or design changed. Recompute recommendations.');}
   function clearSource(kind,keepBook=false){
    sourceRevision++;runContext='';rows=null;origin=null;profile=null;sourceKind=kind;confirmed.checked=false;
-   showFile();sample.replaceChildren();workbookStatus.textContent='';
+   showFile();sample.replaceChildren();reviewBox.replaceChildren();workbookStatus.textContent='';
    if(!keepBook){workbook=null;workbookPanel.hidden=true;sheet.replaceChildren();headerRow.value='1';}
    summary.replaceChildren(el('p',t('请读取数据后查看概况。','Read a data table to view its overview.')));fillRoles(null);rejected.replaceChildren(rejectedTitle);invalidate();
   }
@@ -119,21 +120,67 @@ const FigureDiscoveryUI=(()=>{
    sheet.value=book.selected;headerRow.value=book.header;headerLabel.hidden=!sheet.value;
    if(!sheet.value)workbookStatus.textContent=t('选好工作表后可预览数据并指定表头行。','Select a sheet to preview its data and set the header row.');
   }
+  function showWorkbookReview(){
+   reviewBox.replaceChildren();
+   const review=workbook.review,choices=workbook.choices||{};
+   if(!review)return;
+   const note=message=>reviewBox.append(el('p',message));
+   const examples=entry=>entry.examples.join(', ')+(entry.count>entry.examples.length?'…':'');
+   function choice(id,label,options,value,change){
+    const field=el('label',label),select=el('select');select.id=id;
+    const prompt=el('option',t('请选择','Choose'));prompt.value='';prompt.disabled=true;select.append(prompt);
+    for(const [key,zh,en]of options){const option=el('option',t(zh,en));option.value=key;select.append(option);}
+    select.value=value||'';
+    select.onchange=()=>readSheet(change(select.value),id);
+    field.append(select);reviewBox.append(field);
+   }
+   if(review.hiddenHeader)note(t(`表头所在的第 ${review.hiddenHeader} 行已隐藏，请核对行号。`,`Header row ${review.hiddenHeader} is hidden. Check the row number.`));
+   if(review.hidden){
+    const rows=examples(review.hidden),count=review.hidden.count;
+    choice('discoveryHiddenRows',t(`${count} 个隐藏行（行号 ${rows}）`,`${count} hidden rows (rows ${rows})`),
+     [['include','包含隐藏行','Include hidden rows'],['exclude','排除隐藏行','Exclude hidden rows']],choices.hidden,hidden=>({hidden}));
+   }
+   for(const field of review.padded||[]){
+    const {column,name,count,cell,raw,display,rawDuplicates,displayDuplicates}=field;
+    choice('discoveryPadding'+column,t(`${name} · ${count} 个数字有前导零格式（${cell}）`,`${name} · ${count} zero-padded cells (${cell})`),[
+     ['raw',`原值 ${raw}`,`Stored ${raw}`],['display',`补零显示值 ${display}`,`Displayed ${display}`]
+    ],choices.ids?.[column],mode=>({...choices,ids:{...choices.ids,[column]:mode}}));
+    if(rawDuplicates||displayDuplicates)note(t(
+     `重复记录数为原值 ${rawDuplicates} 条、显示值 ${displayDuplicates} 条。请核对是否为同一对象。`,
+     `Repeated entries: ${rawDuplicates} stored, ${displayDuplicates} displayed. Check whether they identify the same unit.`));
+   }
+   if(review.ambiguous)note(t(`${examples(review.ambiguous)} 等单元格格式较复杂，仅使用原值。若为编号，请在 Excel 中先另存为文本。`,`Complex formats at ${examples(review.ambiguous)} use stored values. Save identifiers as text first.`));
+   if(review.missing)note(t(`${review.missing.count} 个公式没有可用的计算结果（${examples(review.missing)}）。`,`${review.missing.count} formulas have no cached result (${examples(review.missing)}).`));
+   if(review.errors)note(t(`${review.errors.count} 个 Excel 错误值（${examples(review.errors)}）。`,`${review.errors.count} Excel errors (${examples(review.errors)}).`));
+   if(review.missing||review.errors)note(t('请在可信工作簿中修正并重算，保存后重新选择文件，或粘贴已核对的数值。','Correct and recalculate in a trusted workbook, save and reselect the file, or paste verified values.'));
+   if(review.cached){
+    const count=review.cached.count,refs=examples(review.cached);
+    note(t(`${count} 个公式使用上次保存的结果（${refs}）。编辑器不计算公式，结果可能已过期。`,`${count} formula results were saved by Excel (${refs}). Studio does not calculate formulas. Cached values may be stale.`));
+    if(!review.missing&&!review.errors)choice('discoveryFormulaValues',t('公式结果','Formula results'),[
+     ['cached','已核对，使用已保存的结果','Use verified cached values']
+    ],choices.formulas,formulas=>({...choices,formulas}));
+   }
+  }
   function showSample(data,issue){
    sample.replaceChildren();
+   showWorkbookReview();
    const messages={
     empty:t('这一行下方没有数据，请检查表头行号或切换工作表。','No data below this row. Check the header row or switch sheets.'),
     header:t('列名有空白或重复，请指定包含完整列名的表头行。','Column names are blank or duplicated. Choose a row with unique column names.'),
     cell:t('单元格内容超过 1000 个字符，请检查数据。','A cell exceeds 1,000 characters. Check your data.'),
     size:t('最多支持 10,000 行数据和 100 列，请缩小表格。','Limit the table to 10,000 observations and 100 columns.'),
+    review:t('预览 · 请先核对下方读取选项，再生成推荐。','Preview · Review the options below before finding views.'),
+    formula:t('预览 · 请先处理缺少结果或出错的单元格。','Preview · Resolve missing formula results or errors first.'),
     read:t('无法读取此工作表，请切换工作表或导入 CSV。','Cannot read this sheet. Choose another sheet or import CSV.')
    };
    workbookStatus.textContent=messages[issue]||t(`已读取 ${data.length-1} 行数据 · ${data[0].length} 列`,`Loaded ${data.length-1} data rows · ${data[0].length} columns`);
    if(!data.length)return;
    const table=el('table');table.setAttribute('aria-label',t('工作表预览，最多显示 5 行 12 列','Sheet preview, up to 5 rows and 12 columns'));
    for(const [i,row]of data.slice(0,5).entries()){
-    const tr=el('tr'),index=el('th',String(Number(headerRow.value)+i));index.scope='row';tr.append(index);
-    for(const value of row.slice(0,12)){const cell=el(i===0&&!issue?'th':'td',value);cell.title=value;tr.append(cell);}
+    const number=workbook.previewRows?.[i]??Number(headerRow.value)+i;
+    const hidden=workbook.review?.hidden?.examples.includes(number)||workbook.review?.hiddenHeader===number;
+    const tr=el('tr'),index=el('th',String(number)+(hidden?t(' 隐藏',' hidden'):''));index.scope='row';tr.append(index);
+    for(const value of row.slice(0,12)){const cell=el(i===0&&(!issue||issue==='review')?'th':'td',value);cell.title=value;tr.append(cell);}
     table.append(tr);
    }
    sample.append(table);
@@ -141,10 +188,12 @@ const FigureDiscoveryUI=(()=>{
   function resetSheet(){
    clearSource('file',true);headerLabel.hidden=!sheet.value;
    workbook.selected=sheet.value;workbook.header=headerRow.value;workbook.issue=null;workbook.preview=null;
+   workbook.review=null;workbook.previewRows=null;workbook.choices=null;
    status.textContent='';
   }
-  async function readSheet(){
+  async function readSheet(choices,focusId){
    resetSheet();
+   workbook.choices=choices;
    const ticket=sourceRevision,header=Number(headerRow.value);
    if(!sheet.value)return;
    if(!Number.isInteger(header)||header<1||header>10001){
@@ -152,18 +201,21 @@ const FigureDiscoveryUI=(()=>{
    }
    workbookStatus.textContent=t('正在读取工作表…','Reading worksheet…');
    try{
-    const data=await api.readWorkbook(workbook.file,{action:'inspect',sheet:sheet.value,headerRow:header});
+    const data=await api.readWorkbook(workbook.file,{action:'inspect',sheet:sheet.value,headerRow:header,...(choices?{choices}:{})});
     if(destroyed||ticket!==sourceRevision)return;
+    workbook.review=data.review;workbook.previewRows=data.previewRows;
     if(data.issue){workbook.issue=data.issue;workbook.preview=data.preview||[];showSample(workbook.preview,data.issue);return;}
     const observed=ResearchDiscovery.profile(data.rows);rows=data.rows;showSample(rows);updateFields(observed);
    }catch{
     if(destroyed||ticket!==sourceRevision)return;
     resetSheet();workbook.issue='read';showSample([],workbook.issue);
+   }finally{
+    if(focusId&&!destroyed&&ticket===sourceRevision&&host.open&&doc.activeElement===doc.body)doc.getElementById(focusId)?.focus({preventScroll:true});
    }
   }
   sheet.onchange=()=>{headerRow.value='1';return readSheet();};
   headerRow.oninput=()=>{resetSheet();workbookStatus.textContent=t('按回车或移开焦点更新预览。','Press Enter or leave this field to refresh the preview.');};
-  headerRow.onchange=readSheet;
+  headerRow.onchange=()=>readSheet();
   headerRow.onkeydown=event=>{if(event.key==='Enter'&&!event.isComposing){event.preventDefault();headerRow.blur();}};
   upload.onchange=async()=>{
    const file=upload.files[0];if(!file)return;
@@ -249,7 +301,7 @@ const FigureDiscoveryUI=(()=>{
    if(book){
     showSheets(book);
     if(rows||book.issue)showSample(rows||book.preview||[],book.issue);
-    else if(book.selected)readSheet();
+    else if(book.selected)readSheet(book.choices);
    }
    for(const [key,value]of Object.entries(saved.declarations||{}))if(fields[key])fields[key].type==='checkbox'?fields[key].checked=!!value:fields[key].value=value;goal.value=saved.goal||'auto';filter.value=saved.filter||'';fillRoles(profile?.roles||saved.declarations?.roles,saved.declarations?.roles);if(profile)updateSummary(profile);else summary.replaceChildren(el('p',t('请读取数据后查看概况。','Read a data table to view its overview.')));
    result=same?copy(saved.result):null;assets=new Map(same?copy(saved.assets||[]):[]);runContext=same&&result?api.context().key:'';selectedChartId=same?saved.selectedChartId:null;activeChartId=null;previewFailed=!!(same&&(saved.previewFailed||saved.previewPhase==='error'));previewPhase=previewFailed?'error':'idle';resumePreview=same&&['previewing','error'].includes(saved.previewPhase)&&assets.has(saved.activeChartId)?{chartId:saved.activeChartId,failedFor:previewFailed?(saved.selectedChartId||saved.activeChartId):null}:null;roleSection.open=!!saved.roleOpen;background.open=!!saved.backgroundOpen;overview.open=saved.overviewOpen!==false;rejected.open=!!saved.rejectedOpen;drawCards();mountLiterature(saved.literature);host.scrollTop=Number(saved.scrollTop)||0;status.textContent=same?t('已保留本机数据、设计与已完成方案；尚未应用。','Local data, design and completed views retained; not applied.'):t('目标已变化；已保留输入，请重新推荐。','The destination changed. Inputs retained; recompute recommendations.');syncVisibility();restored=true;return true;

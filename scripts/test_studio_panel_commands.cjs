@@ -92,4 +92,34 @@ if(process.argv.includes('--dom')){
     assert.equal(commands.isDeleteEvent({key:'Enter',target:doc.getElementById('canvas')}),false);
   });dom.window.close();
 }
+const measured=s=>{
+  const gapX=s.gapX??s.gap,gapY=s.gapY??s.gap;
+  return {width:540+gapX,height:400+gapY,positions:s.order.map(id=>{
+    const {row,col}=s.grid.places[id];
+    return commands.frameWithOffset({id,x:col*(240+gapX),y:row*(180+gapY),width:s.grid.widths[col],height:s.grid.heights[row]},s.panels[id]);
+  })};
+};
+test('tidy grid preserves data, manual tracks, placement and order with a single history step',()=>{
+  const {state,project}=fixture();state.gapX=6;state.gapY=18;state.panels.a.frameOffset={x:5,y:7};
+  const original=clone(state),h=new studio.History(state);
+  const draft=commands.tidyGrid(state,null,measured);
+  assert.deepEqual(state,original);assert.deepEqual(draft.changed,['a']);
+  assert.equal(draft.state.gapX,12);assert.equal(draft.state.gapY,12);
+  assert.deepEqual(draft.state.grid,state.grid);assert.deepEqual(draft.state.order,state.order);
+  assert(!draft.state.panels.a.frameOffset);studio.validateState(draft.state,project);
+  h.commit(draft.state);assert.equal(h.index,1);h.undo();assert.deepEqual(h.current,original);
+  const zero=commands.tidyGrid(state,0,measured);assert.equal(zero.state.gapX,0);
+  assert.throws(()=>commands.tidyGrid(state,101,measured));
+});
+test('locked anchors keep their grid and align neighbours without creating overlap',()=>{
+  const {state}=fixture();state.panels.a.locked=true;state.panels.a.frameOffset={x:4,y:6};
+  const plan=commands.tidyGrid(state,1,measured);
+  assert.deepEqual(plan.fixed,['a']);assert.deepEqual(plan.state.panels.a,state.panels.a);
+  assert.deepEqual(plan.state.panels.b.frameOffset,{x:0,y:6});assert.deepEqual(plan.state.panels.c.frameOffset,{x:4,y:0});
+  assert(!plan.gapChanged);assert.deepEqual(measured(state).positions[0],measured(plan.state).positions[0]);
+  state.panels.a.frameOffset={x:24,y:0};state.panels.b.frameOffset={x:12,y:0};
+  const conflict=commands.tidyGrid(state,4,measured);
+  assert(conflict.conflicts.includes('b'));assert.deepEqual(conflict.state.panels.b,state.panels.b);
+  state.panels.c.lockedElements={0:['e1']};assert(commands.tidyGrid(state,4,measured).fixed.includes('c'));
+});
 console.log(count+' whole-panel command checks passed');

@@ -199,6 +199,18 @@ def questions_for(structure=None, candidate_count=0):
     if candidate_count!=1: questions.append("Confirm which scientific structure matches the intended claim.")
     return questions
 
+def excel_warnings(path, sheet):
+    source = Path(path)
+    if source.suffix.lower() != '.xlsx':
+        return []
+    sys.path.insert(0, str(POLISH / 'scripts'))
+    try:
+        from studio_discovery import workbook_warnings
+        return workbook_warnings(source, parse_sheet(sheet))
+    finally:
+        sys.path.pop(0)
+
+
 def inspect_payload(path, sheet, frame):
     c=role_candidates(frame); routes=candidates_for_routes(c)
     suggested=routes[0]["structure"] if len(routes)==1 else None
@@ -210,9 +222,12 @@ def inspect_payload(path, sheet, frame):
 
 def inspect_data(args):
     payload=inspect_payload(args.input,args.sheet,read_table(Path(args.input),args.sheet))
+    warnings = excel_warnings(args.input, args.sheet)
+    payload['risks'].extend(warnings)
     if args.json: print(json.dumps(payload,indent=2,ensure_ascii=False))
     else:
         print(f"Rows: {payload['rows']}; duplicate rows: {payload['duplicate_rows']}")
+        for warning in warnings: print(f"[WORKBOOK REVIEW] {warning}")
         for r in payload["candidate_routes"]: print(f"[SUGGESTION] {r['structure']}: confidence={r['confidence']}, missing={r['missing']}")
         for q in payload["questions"]: print(f"[NEEDS_CONFIRMATION] {q}")
     return 0
@@ -450,6 +465,8 @@ def route(args):
                 argv.extend(["--font", args.font])
             command = format_command(argv, args.command_platform)
             items=[finding("CONFIRMED","ROUTE_CONFIRMED",f"Route {selected}","Required declarations, columns, role separation, data preflight, and design checks passed.")]
+    for warning in excel_warnings(path, args.sheet):
+        items.append(finding("MANUAL_REVIEW", "WORKBOOK_REVIEW", "Excel", warning, manual_review=True))
     extra={"candidate_routes":payload["candidate_routes"],"selected_structure":selected,"missing_declarations":missing,"questions":questions_for(selected,len(payload["candidate_routes"])),"effective_positive_class":fields.get("positive") if selected=="roc-pr" else None,"command":command,"argv":argv}
     code=emit(items,args.json,extra)
     if not args.json: print(command or "Command template withheld until the missing declarations are confirmed.")

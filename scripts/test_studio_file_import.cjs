@@ -22,6 +22,8 @@ function fixture(){
     stageDataText(text,delimiter){assert.equal(ctx.layoutMode,false);assert.equal(ctx.boxSelect,false);assert.equal(ctx.selected.length,0);assert.equal(ctx.elementSelections.length,0);const rows=helpers.parseDelimited(text,delimiter,true);staged.push({id:ctx.selectedPanel,rows});ctx.dataDrafts[ctx.selectedPanel]=rows;},
     engineFetch:async(url,options)=>{const body=JSON.parse(options.body);requests.push(body);if(body.action==='inspect')return {ok:true,json:async()=>({pdf:{pageCount:1}})};if(body.action==='page')return {ok:true,json:async()=>({pdf:{svg,widthPt:100,heightPt:80,pageCount:1,pageIndex:0,editable:{texts:1,paths:0,images:0},warnings:[]}})};return {ok:true,json:async()=>({panel:{name:'Data',recipe:body.recipe,table:{rows:body.rows},analysis:{},variants:[{name:'compare',svg,width:100,height:80,viewBox:[0,0,100,80]}]}})};}
   };
+  // A background render now snapshots the same caches as the other asset transactions.
+  Object.assign(ctx,{baseSvg:{},editableSourceCache:null,compactLayoutCache:new WeakMap(),compactMetricCache:null});
   vm.createContext(ctx);
   vm.runInContext(source.slice(source.indexOf('  function wbDraftFingerprint('),source.indexOf('  function wbExportPreview(')),ctx);
   vm.runInContext(source.slice(source.indexOf('  function serializeProjectFile('),source.indexOf('  function validatePayload(')),ctx);

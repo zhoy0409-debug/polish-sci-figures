@@ -7,6 +7,7 @@ on its native runner. Frozen HTTP/Tk tests must pass before a ZIP is produced.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
@@ -23,8 +24,8 @@ import sysconfig
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '0.3.0'
-SUITE_VERSION = 'v1.7.0'
+VERSION = '0.4.0'
+SUITE_VERSION = 'v1.8.0'
 ARCHITECTURES = ('arm64', 'x86_64')
 RUNTIME_PACKAGES = ('numpy', 'scipy', 'pandas', 'matplotlib', 'openpyxl', 'Pillow',
                     'pypdfium2', 'pypdf', 'opencv-python-headless', 'pyinstaller',
@@ -311,11 +312,22 @@ macOS 预览使用临时签名，未经 Apple 公证。
 '''
 
 
+def inspect_macho(args):
+    """Retry a stalled read-only tool once. Never retry a failed audit."""
+    for attempt in (1, 2):
+        try:
+            return run(args, timeout=45)
+        except subprocess.TimeoutExpired:
+            progress(f'Native inspection timed out on attempt {attempt}: {args[0]} {args[-1]}')
+            if attempt == 2:
+                raise
+
+
 def load_rpaths(binary, architecture, executable):
     """Expand this binary's LC_RPATH entries without relying on the build host."""
     result = []
     need_path = False
-    for line in run(['/usr/bin/otool', '-arch', architecture, '-l', binary]).splitlines():
+    for line in inspect_macho(['/usr/bin/otool', '-arch', architecture, '-l', binary]).splitlines():
         text = line.strip()
         if text == 'cmd LC_RPATH':
             need_path = True
@@ -358,28 +370,34 @@ def audit_bundle(app, architecture):
     checked = []
     executable = app / 'Contents/MacOS/Figure Studio'
     main_rpaths = load_rpaths(executable, architecture, executable)
-    for path in sorted(app.rglob('*')):
+    def audit_one(path):
         if path.is_symlink() or not path.is_file():
-            continue
+            return None
         with path.open('rb') as handle:
             magic = handle.read(4)
         if magic not in (b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\xfe\xed\xfa\xcf',
                          b'\xca\xfe\xba\xbe', b'\xbe\xba\xfe\xca', b'\xca\xfe\xba\xbf'):
-            continue
-        architectures = run(['/usr/bin/lipo', '-archs', path]).split()
+            return None
+        architectures = inspect_macho(['/usr/bin/lipo', '-archs', path]).split()
         if architecture not in architectures:
             raise RuntimeError(f'Wrong native architecture in {path}: {architectures}')
-        own_ids = run(['/usr/bin/otool', '-arch', architecture, '-D', path]).splitlines()[1:]
+        own_ids = inspect_macho(['/usr/bin/otool', '-arch', architecture, '-D', path]).splitlines()[1:]
         rpaths = load_rpaths(path, architecture, executable) + main_rpaths
-        for dependency in run(['/usr/bin/otool', '-arch', architecture, '-L', path]).splitlines()[1:]:
+        for dependency in inspect_macho(['/usr/bin/otool', '-arch', architecture, '-L', path]).splitlines()[1:]:
             location = dependency.strip().split(' (', 1)[0]
             if location in own_ids:
                 continue
             if not dependency_is_bundled(location, path, app, executable, rpaths):
                 raise RuntimeError(f'Unbundled native dependency in {path}: {location}')
-        checked.append(str(path.relative_to(app)))
-        if len(checked) % 25 == 0:
-            progress(f'Native audit: {len(checked)} binaries checked; latest {checked[-1]}')
+        return str(path.relative_to(app))
+
+    # Read-only probes are independent. Keep output deterministic across runners.
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for binary in pool.map(audit_one, sorted(app.rglob('*'))):
+            if binary is not None:
+                checked.append(binary)
+                if len(checked) % 25 == 0:
+                    progress(f'Native audit: {len(checked)} binaries checked; latest {checked[-1]}')
     if not checked:
         raise RuntimeError('No Mach-O binaries found in the app bundle.')
     progress(f'Native audit: {len(checked)} binaries checked; verifying bundle signature')

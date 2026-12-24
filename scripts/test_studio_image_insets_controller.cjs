@@ -68,7 +68,34 @@ test('horizontal calibration uses original pixel length and reviews a replacemen
  assert.equal(f.commits.length,0);assert.equal(f.state.panels['panel-1'].scales[0].e1.length,200);
  review.querySelector('.primary').click();await Promise.resolve();await Promise.resolve();
  near(f.state.panels['panel-1'].imageCalibrations[0].e1,120);near(f.state.panels['panel-1'].scales[0].e1.length,20);assert.equal(dialog.open,false);assert.equal(f.commits.length,1);
+ const record=f.state.panels['panel-1'].calibrationRecords[0].e1;
+ assert.equal(record.method,'two-point');near(record.widthUm,120);near(record.distancePx,200);near(record.lengthUm,20);
+ near(record.start[0],950);near(record.end[0],1150);near(record.start[1],736);near(record.end[1],736);
  await roi(f);const scale=core.scaleInfo(f.state.overlays[0],{geometry:f.host.geometry(),calibration:120});near(scale.length/(f.state.overlays[0].w*600),scale.lengthUm/24);assert.deepEqual([...f.doc.querySelector('[data-inset-control="scaleLengthUm"]').options].slice(1).map(option=>+option.value),[2,5,10],'manual choices must be readable at the current physical display size');f.close();
+});
+test('batch calibration protects old widths, locks, unrelated sources, incompatible geometry and stale selections',()=>{
+ const f=fixture(),existing=f.state.panels['panel-1'];
+ existing.imageCalibrations={0:{e1:120}};existing.calibrationRecords={0:{e1:{method:'width',widthUm:120}}};
+ const refs=[{...f.source,label:'Reference'}];f.host.sources=()=>refs;
+ function add(label,props={},analysis={}){
+  const id='panel-'+(refs.length+1),panel=f.image.parentNode.cloneNode(true);panel.dataset.panel=id;
+  f.root.append(panel);f.state.order.push(id);f.state.panels[id]={variant:0,...props};
+  f.project.panels.push({id,variants:[{svg:'unused'}],analysis});
+  refs.push({...f.source,panelId:id,label});return panel.querySelector('image');
+ }
+ add('Peer');add('Locked',{locked:true});add('Old',{imageCalibrations:{0:{e1:90}}});
+ add('Rotated').setAttribute('transform','rotate(90)');add('Rectified',{}, {imageRectification:{}});
+ add('Other type',{}, {scientificImage:{display:{resampled:false}}});
+ const altered=Buffer.from(head);altered.writeUInt32BE(600);
+ const short='data:image/png;base64,'+Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',altered),chunk('IDAT',zlib.deflateSync(Buffer.alloc((600*3+1)*800))),chunk('IEND',Buffer.alloc(0))]).toString('base64');
+ add('Wrong size').setAttribute('href',short);
+ f.controller.refresh();f.doc.querySelector('.inset-batch').click();
+ const modal=f.doc.querySelector('.inset-batch-dialog');assert.ok(modal?.open);
+ const boxes=[...modal.querySelectorAll('.inset-batch-target')];
+ assert.deepEqual(boxes.map(n=>n.disabled),[false,true,true,true,true,true,true]);assert(boxes.every(n=>!n.checked));
+ boxes[0].click();assert(modal.querySelector('button.primary').disabled);modal.querySelector('.inset-batch-confirm').click();
+ f.selected={source:refs[1],locked:false};modal.querySelector('button.primary').click();assert.equal(f.commits.length,0);
+ f.close();
 });
 test('recalibration protects manual lengths, locked insets, unrelated sources and stale selection',async()=>{
  const f=fixture();f.state.panels['panel-1'].imageCalibrations={0:{e1:100}};const a=await roi(f);a.scaleLengthUm=10;

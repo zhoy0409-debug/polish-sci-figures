@@ -8,6 +8,12 @@
 
 ## 选中对象后直接操作
 
+**一张表画多张图。** 在桌面版打开示例工程，选中数据图，点“编辑数据 → 多图数据联动”，在新增图的图型中选择雨云图，点“新增联动图”。也可以勾选已有的相同数据表并保存。编辑表格后，点“预览并更新”核对变更和目标。仅在标识列完整且唯一时按标识比较，其余情况按行位置比较。取消勾选可解除联动。工程外的 Excel 文件不会自动刷新。
+
+**同步样式和检查成图。** 选中图表后打开“整图格式刷”，选择来源和目标。核对同名组的实际含义后再同步颜色。设置导出尺寸，展开“导出”，点“投稿预检”查看详情。各项检查仅覆盖能够读取的对象。请单独核对图片中已合并的文字和标记。
+
+**导入 Excel。** 在“智能选图”选择工作表和表头，核对隐藏行、补零编号和公式。公式结果来自上次保存的工作簿。若结果缺失或过期，请在 Excel 重算并保存后重新导入。复杂编号格式建议先存成文本。
+
 桌面编辑器右侧的常用操作会随选择变化。选中原图后可直接加比例尺、绘制放大图或调色。选中文字后可改字号、颜色或使用格式刷。选中有源数据的图表，可打开数据表和配色工具。操作过程中需要切换工具时，点「返回」即可回到工具列表。
 
 - **批量调色**　按住 Shift 逐张点选图片，点「批量调色」，在「应用到」中核对所选图片和张数。选择适合的显示模式，预览后再应用。一次撤销可恢复整批调整。
@@ -40,6 +46,12 @@
 离线 HTML 提供同一套向导。需要重新计算数据、生成模板或执行某些本机分析时，使用桌面编辑器，或按 Skill 交付说明启动本地服务。界面会说明所需条件。
 
 ## English
+
+**One table, multiple views.** In the desktop example, choose **Edit data → Link charts**. Select a raincloud plot and add the chart, or link existing identical tables. Review the affected views after editing. Changes are compared by a declared unit identifier when complete and unique, otherwise by row position. Uncheck a chart to unlink it. The project does not monitor external workbooks.
+
+**Match styles and inspect output.** Open **Chart painter**, choose the source and targets, and confirm that matching names represent the same groups before copying colours. Choose output dimensions and open **Export → Preflight**. Review the coverage and verify labels embedded in flattened images separately.
+
+**Excel import.** Choose the sheet and header in **Data & discovery**. Check hidden rows, padded IDs and saved formula results. Recalculate in Excel and save again if results are missing or outdated. Store complex identifiers as text.
 
 The desktop tool list shows quick actions for the current selection. Choose **Scale bar** on an image or inset to calibrate it. Review any bars that no longer fit before confirming. Cancel to keep the previous calibration.
 

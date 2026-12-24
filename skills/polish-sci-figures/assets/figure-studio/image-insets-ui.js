@@ -9,6 +9,26 @@ const StudioImageInsetsUI = (() => {
     linkedTo:['关联原图 · {0}','Source · {0}'],
     omeMeasure:['OME-TIFF · {0} μm/像素 × {1} 像素','OME-TIFF · {0} μm/pixel × {1} pixels'],
     omeConfirm:['确认按原图全宽 {0} μm 标定','Confirm source width of {0} μm'],
+    methodWidth:['按原图全宽标定','Full image width'],
+    methodPoints:['两点标定 · {0} px 对应 {1} μm','Two-point calibration · {0} px = {1} μm'],
+    methodBatch:['批量标定 · 来自 {0} · {1} × {2} px','Batch calibration · from {0} · {1} × {2} px'],
+    methodUnknown:['旧工程未记录标定方式。','Earlier project without a recorded calibration method.'],
+    batchTitle:['批量标定原图','Calibrate multiple images'],
+    batchBase:['参照图 · {0} · {1} × {2} px · 全宽 {3} μm','Reference · {0} · {1} × {2} px · full width {3} μm'],
+    batchHelp:['只复制原图全宽。关联放大图继承标定，原图标尺可另行添加。','Only the full width is copied. Linked insets inherit it. Source bars can be added separately.'],
+    batchCheck:['我已核对所选图片与参照图的采集设置和实际视野宽度一致，且没有裁切或重采样。','I verified matching acquisition settings and field widths, with no cropping or resampling.'],
+    batchApply:['标定所选图片（{0}）','Calibrate selected ({0})'],
+    batchEmpty:['当前没有可用相同标定的其他原图。请为不同视野的图片单独标定。','No other image is eligible. Calibrate different fields individually.'],
+    batchInsets:['{0} 张关联放大图','{0} linked insets'],
+    batchSource:['请使用单张未变换、未重采样的原图作为参照图。','Use a single untransformed, non-resampled source image as the reference.'],
+    batchStale:['图片或标定已变化，请重新选择。','Images or calibration changed. Select again.'],
+    batch_existing:['已有标定，保留原值','Already calibrated, kept'],
+    batch_conflict:['需单独核对 OME 元数据','Review OME metadata separately'],
+    batch_dimensions:['像素尺寸不同','Different pixel dimensions'],
+    batch_different:['来源类型不同','Different source type'],
+    batch_unsupported:['需单独核对原图','Check the source separately'],
+    batch_locked:['已锁定','Locked'],
+    batch_inset:['请先核对放大图','Check the inset first'],
     tooLong:['比例尺长度不能超过原图实际宽度的 80%。','The bar cannot exceed 80% of the full source width.'],
     widthLabel:['已知原图全宽（μm）','Known full source width (μm)'],
     useWidth:['按原图全宽标定','Calibrate by source width'],
@@ -50,6 +70,11 @@ const StudioImageInsetsUI = (() => {
       .inset-scale-review select{min-width:0;width:100%;min-height:38px}
       .inset-scale-review .inset-dialog-actions{flex-wrap:wrap}
       .inset-scale-review .inset-review-width{font-weight:600}
+      .inset-scale-review.inset-batch-dialog label{display:grid;grid-template-columns:20px 1fr;gap:10px;align-items:start;overflow-wrap:anywhere}
+      .inset-batch-dialog input[type=checkbox]{width:18px;height:18px;min-height:0;margin:1px 0}
+      .inset-batch-dialog .inset-batch-disabled{color:var(--fs-text-secondary)}
+      .inset-batch-dialog .inset-dialog-actions{position:sticky;bottom:0;padding-block:8px;background:var(--fs-surface-raised)}
+      .inset-method{overflow-wrap:anywhere}
     `;doc.head.append(style);}
     const section=el('section','image-insets-ui');section.id='imageInsetsControls';section.hidden=true;
     const title=el('h2'),hint=el('p'),factorLabel=el('span'),factorGroup=el('div','inset-factor');factorGroup.setAttribute('role','group');
@@ -85,9 +110,10 @@ const StudioImageInsetsUI = (() => {
     manual.append(manualTitle,widthHint,knownField.label,applyWidth);
     targetInfo.setAttribute('role','status');
     insetFields.append(scaleBar.label,scaleField.label);
-    const omeMeasure=el('p'),omeConfirm=el('button','inset-ome-confirm');
+    const omeMeasure=el('p'),omeConfirm=el('button','inset-ome-confirm'),method=el('p','inset-method'),batch=el('button','inset-batch');
+    batch.type='button';method.hidden=batch.hidden=true;
     omeConfirm.type='button';omeMeasure.hidden=omeConfirm.hidden=true;
-    scaleGroup.append(targetInfo,measurements,linkedTo,omeMeasure,omeConfirm,help,calibrate,manual,insetFields,scaleNote);
+    scaleGroup.append(targetInfo,measurements,method,linkedTo,omeMeasure,omeConfirm,help,calibrate,manual,batch,insetFields,scaleNote);
     options.append(borderRow,connectors.label);
     section.append(title,hint,factorLabel,factorGroup,action,options,scaleGroup,quality,remove,status);
     let lastScaleTarget='',lastProject;
@@ -96,7 +122,7 @@ const StudioImageInsetsUI = (() => {
       if(!s.source||s.locked||q?.calibrated||q?.sourceLocked||!suggestion||
          omeConfirm.dataset.width!==String(suggestion.widthUm))return;
       cancelPreview();
-      try{if(await host.setWidth(s.source,suggestion.widthUm))refresh();}catch(err){showError(err);}
+      try{if(await host.setWidth(s.source,suggestion.widthUm,{method:'ome',pixelUm:suggestion.pixelUm,widthPx:suggestion.pixels,heightPx:suggestion.height}))refresh();}catch(err){showError(err);}
     };
     applyWidth.onclick=async()=>{
       const s=selected(),value=knownWidth.valueAsNumber;
@@ -122,7 +148,7 @@ const StudioImageInsetsUI = (() => {
       }
       if(!s.source){
         targetInfo.textContent=t('choose');
-        for(const item of [measurements,linkedTo,omeMeasure,omeConfirm,help,calibrate,manual,insetFields,scaleNote])item.hidden=true;
+        for(const item of [measurements,method,linkedTo,omeMeasure,omeConfirm,help,calibrate,manual,batch,insetFields,scaleNote])item.hidden=true;
         lastScaleTarget='';
       }
       if(inScale&&bank)doc.getElementById('physicalScale').hidden=false;
@@ -137,6 +163,16 @@ const StudioImageInsetsUI = (() => {
         if(q.regionUm>0)measurements.append(el('span','',t('region',um(q.regionUm))));
       }
       const sourceName=s.inset&&host.project?.()?.panels?.find?.(p=>p.id===s.source?.panelId)?.name;
+      const record=q.record;
+      method.hidden=!calibrated;
+      if(calibrated){
+        const from=record?.fromPanel&&host.project?.()?.panels?.find?.(p=>p.id===record.fromPanel);
+        method.textContent=record?.method==='two-point'?t('methodPoints',um(record.distancePx),um(record.lengthUm)):
+          record?.method==='ome'?t('omeMeasure',um(record.pixelUm),record.widthPx):
+          record?.method==='batch'?t('methodBatch',from?.name||record.fromPanel,record.widthPx,record.heightPx):
+          t(record?.method==='width'?'methodWidth':'methodUnknown');
+      }
+      batch.textContent=t('batchTitle');batch.hidden=!q.canBatch||!host.batchPlan||!!q.sourceLocked||!!s.locked;
       linkedTo.hidden=!sourceName;
       linkedTo.title=linkedTo.textContent=sourceName?t('linkedTo',sourceName):'';
       omeMeasure.hidden=omeConfirm.hidden=!q.omeScale||calibrated||!host.setWidth||!!s.locked||!!q.sourceLocked;
@@ -198,6 +234,41 @@ const StudioImageInsetsUI = (() => {
     calibrate.onclick=()=>{const s=selected();if(s.source&&!s.locked){cancelPreview();invoke(host.startCalibration,s.source);}};
     remove.onclick=()=>{if(selected().inset&&!selected().locked){cancelPreview();invoke(host.remove);refresh();}};
     let dismissReview;
+    batch.onclick=()=>{
+      cancelPreview();dismissReview?.();
+      const plan=host.batchPlan?.();
+      if(!plan){showError(Error(t('batchSource')));return;}
+      const modal=el('dialog','image-insets-dialog inset-scale-review inset-batch-dialog');
+      const heading=el('h2','',t('batchTitle'));heading.id='batchScaleHeading';modal.setAttribute('aria-labelledby',heading.id);
+      modal.append(heading,el('p','inset-review-width',t('batchBase',plan.origin,plan.widthPx,plan.heightPx,plan.widthUm)),el('p','',t('batchHelp')));
+      function checkbox(text,disabled){
+        const label=el('label',disabled?'inset-batch-disabled':''),input=el('input');
+        input.type='checkbox';input.disabled=disabled;input.onchange=update;
+        label.append(input,el('span','',text));modal.append(label);return input;
+      }
+      const boxes=plan.targets.map(target=>{
+        const note=target.reason?t('batch_'+target.reason):target.insets?t('batchInsets',target.insets):'';
+        const input=checkbox(target.label+(note?' · '+note:''),!!target.reason);
+        input.className='inset-batch-target';return input;
+      });
+      const available=boxes.some(input=>!input.disabled);
+      if(!available)modal.append(el('p','',t('batchEmpty')));
+      const checked=checkbox(t('batchCheck'),!available);checked.className='inset-batch-confirm';
+      const footer=el('div','inset-dialog-actions'),cancel=el('button','',t('cancel')),apply=el('button','primary');
+      const indices=()=>boxes.flatMap((input,i)=>input.checked&&!input.disabled?[i]:[]);
+      function update(){const n=indices().length;apply.textContent=t('batchApply',n);apply.disabled=!n||!checked.checked;}
+      function close(){dismissReview=null;if(modal.open)modal.close();modal.remove();}
+      dismissReview=cancel.onclick=close;
+      modal.oncancel=event=>{event.preventDefault();close();};
+      apply.onclick=()=>{
+        if(apply.disabled)return;
+        try{
+          const selected=indices(),confirmed=checked.checked;close();
+          if(plan.apply(selected,confirmed)===false)showError(Error(t('batchStale')));
+        }catch(err){showError(err);}
+      };
+      apply.type=cancel.type='button';update();footer.append(cancel,apply);modal.append(footer);doc.body.append(modal);modal.showModal();
+    };
     function reviewScale({items,changes,width}){
       dismissReview?.();
       const modal=el('dialog','image-insets-dialog inset-scale-review'),heading=el('h2','',t('reviewTitle'));

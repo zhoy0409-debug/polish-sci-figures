@@ -134,16 +134,27 @@ const StudioImageInsetsController = (() => {
     function setFactor(factor){const s=current();if(!s.inset||s.locked||![2,3,4].includes(+factor))return false;cancelPreview();const next=copy(host.state()),a=next.overlays.find(a=>a.id===s.inset.id);if(!a||a.locked)return false;fitted(a,+factor,true);const notice=fitNotice,result=host.commit(next,t('已调整放大倍率','Inset magnification updated'));if(result!==false&&notice)host.say?.(notice);return result;}
     function calibrate(lengthUm){
       const value=calibrationPending;if(!value||!unchanged(value)||!Number.isFinite(lengthUm)||lengthUm<=0)return false;
-      return setWidth(value.source,lengthUm*value.source.widthPx/value.pixelLength);
+      const {widthPx,heightPx}=value.source;
+      const pixelPoint=pt=>[clamp(pt.x,0,1)*widthPx,clamp(pt.y,0,1)*heightPx];
+      return setWidth(value.source,lengthUm*widthPx/value.pixelLength,{
+        method:'two-point',lengthUm,distancePx:value.pixelLength,widthPx,heightPx,
+        start:pixelPoint(value.start),end:pixelPoint(value.end)
+      });
+    }
+    function recordCalibration(panel,source,record){
+      panel.calibrationRecords||={};panel.calibrationRecords[source.variant]||={};
+      panel.calibrationRecords[source.variant][source.key]=record;
     }
     // Both source-field previews and inset calibration use the same draft.
     // Review metadata never enters the project or the undo history.
     const reviews=new WeakMap();
     const um=n=>Number(n.toPrecision(6))+' μm';
-    function planScale(next,source,full,redrawnId=null){
+    function planScale(next,source,full,redrawnId=null,measurement=null){
       if(!Number.isFinite(full)||full<=0)return;
       const {panelId,variant,key}=source,p=next.panels[panelId],cfg=p.scales?.[variant]?.[key];
       const original=host.state().panels[panelId].scales?.[variant]?.[key],old=host.calibration(source)??original?.calibration;
+      // A style-only edit must not relabel a traced or metadata-derived width.
+      if(!redrawnId&&(measurement||full!==old))recordCalibration(p,source,{...(measurement||{method:'width'}),widthUm:full});
       const items=[],changes=[];
       if(cfg&&!redrawnId){
         cfg.calibration=full;
@@ -192,7 +203,7 @@ const StudioImageInsetsController = (() => {
         return keep(next,t('已更新标定与比例尺','Calibration and bars updated'));
       });
     }
-    function setWidth(source,full){
+    function setWidth(source,full,measurement={method:'width'}){
       const s=current();
       if(!source||s.locked||!Number.isFinite(full)||full<=0||full>1e12)return false;
       const selected=selectedSource();
@@ -202,8 +213,69 @@ const StudioImageInsetsController = (() => {
       sourceDOM(source);
       const next=copy(host.state()),p=next.panels[source.panelId],vi=source.variant,key=source.key;
       p.imageCalibrations||={};p.imageCalibrations[vi]||={};p.imageCalibrations[vi][key]=full;
-      planScale(next,source,full);
+      planScale(next,source,full,null,measurement);
       calibrationPending=null;return reviewScale(next,host.commit,t('已标定原图比例尺','Source scale calibrated'));
+    }
+    // Batch calibration copies a verified full-field width, never a rendered
+    // line or an inferred magnification. Matching pixels alone are insufficient.
+    function batchPlan(){
+      const source=selectedSource(),owner=context(),full=source&&host.calibration(source);
+      const reference=source&&owner.state.panels[source.panelId]?.calibrationRecords?.[source.variant]?.[source.key];
+      if(!reference||!['width','two-point','ome'].includes(reference.method)||reference.widthUm!==full||current().locked)return null;
+      const refs=host.sources(),same=(a,b)=>a.panelId===b.panelId&&a.variant===b.variant&&a.key===b.key;
+      function inspect(ref){
+        const p=owner.state.panels[ref.panelId],asset=owner.project.panels.find(a=>a.id===ref.panelId);
+        if(ref.locked||p.locked||p.lockedElements?.[ref.variant]?.includes(ref.key))return {reason:'locked'};
+        if(!same(ref,source)&&host.calibration(ref)!=null)return {reason:'existing'};
+        const native=asset?.analysis?.scientificImage;
+        if(asset?.table||asset?.analysis?.westernBlot||asset?.analysis?.imageRectification||native?.display?.resampled||
+           refs.filter(r=>r.panelId===ref.panelId).length!==1)return {reason:'unsupported'};
+        try{
+          const image=sourceDOM(ref),href=image.getAttribute('href')||image.getAttributeNS('http://www.w3.org/1999/xlink','href');
+          const dimensions=core.dimensionsFromHref(href),{a,rect}=sourceProbe(ref,image,dimensions);
+          if(a.source.orientation!=='normal'||image.hasAttribute('clip-path')||image.hasAttribute('transform')||
+             Math.abs(rect.visible.w-1)>1e-7||Math.abs(rect.visible.h-1)>1e-7)return {reason:'unsupported'};
+          // A TIFF with its own declared pitch must be independently verified.
+          const physical=native&&owner.project.scientificSources?.[native.sourceSha256]?.metadata?.ome?.physicalSize;
+          if(!same(ref,source)&&(physical?.PhysicalSizeX||physical?.PhysicalSizeY)){
+            const verified=typeof StudioScientificTiff!=='undefined'&&StudioScientificTiff.scaleSuggestion?.(owner.project,ref,p);
+            if(!verified||Math.abs(verified.widthUm-full)>full*1e-8)return {reason:'conflict'};
+          }
+          const linked=(owner.state.overlays||[]).filter(item=>item.type==='inset'&&same(item.source,ref));
+          if(!same(ref,source)){
+            if(linked.some(item=>item.locked))return {reason:'locked'};
+            for(const item of linked.filter(item=>item.showScale)){
+              const rendered=core.renderContent(item,{root:host.root(),geometry:host.geometry(item),calibration:full});
+              if(rendered.hasAttribute('data-inset-unavailable')||rendered.hasAttribute('data-inset-scale-unavailable'))return {reason:'inset'};
+            }
+          }
+          return {...dimensions,native:!!native,insets:linked.filter(item=>item.showScale).length};
+        }catch{return {reason:'unsupported'};}
+      }
+      const origin=refs.find(ref=>same(ref,source)),base=origin&&inspect(origin);
+      if(!base||base.reason)return null;
+      function check(ref){
+        const target=inspect(ref);
+        if(target.reason)return target;
+        if(target.native!==base.native)return {reason:'different'};
+        if(base.widthPx!==target.widthPx||base.heightPx!==target.heightPx)return {reason:'dimensions'};
+        return target;
+      }
+      const others=refs.filter(ref=>!same(ref,source));
+      const targets=others.map(ref=>({label:ref.label,...check(ref)}));
+      return {origin:origin.label,widthUm:full,widthPx:base.widthPx,heightPx:base.heightPx,targets,
+        apply(indices,confirmed){
+          if(confirmed!==true||!unchanged(owner)||!indices.length||new Set(indices).size!==indices.length)return false;
+          const next=copy(owner.state);
+          for(const i of indices){
+            if(!Number.isInteger(i)||!others[i]||targets[i].reason||check(others[i]).reason)return false;
+            const ref=others[i],p=next.panels[ref.panelId];
+            p.imageCalibrations||={};p.imageCalibrations[ref.variant]||={};p.imageCalibrations[ref.variant][ref.key]=full;
+            recordCalibration(p,ref,{method:'batch',widthUm:full,widthPx:base.widthPx,heightPx:base.heightPx,
+              fromPanel:source.panelId,fromVariant:source.variant,fromKey:source.key,fromMethod:reference.method});
+          }
+          return host.commit(next,t('已批量标定原图 · ','Calibrated source images · ')+indices.length);
+        }};
     }
     function scaleChoices(inset,calibration){
       const geometry=host.geometry(inset),width=calibration*core.displayPixels(inset).width/inset.source.widthPx,max=width*.8;
@@ -222,6 +294,10 @@ const StudioImageInsetsController = (() => {
     }
     function quality(){
       const s=uiSelection(),calibration=s.source?host.calibration(s.source):undefined,result={widthUm:calibration,calibrated:Number.isFinite(calibration)&&calibration>0,targetDpi:host.output()?.dpi||600,scaleOptions:[]};
+      if(s.source&&result.calibrated){
+        result.record=host.state().panels[s.source.panelId]?.calibrationRecords?.[s.source.variant]?.[s.source.key];
+        result.canBatch=!!(host.sources&&result.record&&result.record.method!=='batch'&&host.state().order.length>1);
+      }
       if(s.source&&!s.locked&&!result.calibrated&&typeof StudioScientificTiff!=='undefined'){
         const suggestion=StudioScientificTiff.scaleSuggestion?.(host.project(),s.source,host.state().panels[s.source.panelId]);
         if(suggestion)try{
@@ -250,7 +326,7 @@ const StudioImageInsetsController = (() => {
       if(preview&&!unchanged(preview)){cancel();return;}ui?.refresh();
     }
     function exportReady(panelId){try{for(const a of host.state().overlays||[])if(a.type==='inset'&&(!panelId||a.source.panelId===panelId)){core.validate(a,host.project(),host.state());core.sourceInfo(a,host.root());core.quality(a,{geometry:host.geometry(a),outputScale:host.output()?.scale||1});if(a.showScale)core.scaleInfo(a,{geometry:host.geometry(a),calibration:host.calibration(a.source)});const rendered=core.renderContent(a,{root:host.root(),geometry:host.geometry(a),calibration:host.calibration(a.source)});if(rendered.hasAttribute('data-inset-unavailable')||rendered.hasAttribute('data-inset-scale-unavailable'))throw Object.assign(Error(rendered.getAttribute('data-inset-error')||'Image inset is unavailable'),{code:rendered.getAttribute('data-inset-unavailable')||'scale-display'});}return true;}catch(error){report(error);return false;}}
-    ui=UI.create({document:doc,detailContainer:host.detailContainer,annotationContainer:host.annotationContainer,project:host.project,language:host.language,activePane:host.activePane,selection:uiSelection,quality,update,setFactor,remove,cancelPreview,calibrate,setWidth,cancelCalibration,startROI:(...args)=>begin('roi',...args),startCalibration:source=>begin('calibration',source),errorText:textError,onError:report});
+    ui=UI.create({document:doc,detailContainer:host.detailContainer,annotationContainer:host.annotationContainer,project:host.project,language:host.language,activePane:host.activePane,selection:uiSelection,quality,update,setFactor,remove,cancelPreview,calibrate,setWidth,batchPlan,cancelCalibration,startROI:(...args)=>begin('roi',...args),startCalibration:source=>begin('calibration',source),errorText:textError,onError:report});
     listen(host.viewport,'pointerdown',down,true);listen(host.viewport,'pointermove',move,true);listen(host.viewport,'pointerup',up,true);
     listen(host.viewport,'pointercancel',event=>{if(armed||drag){suppress(event);cancel();}},true);
     listen(host.viewport,'lostpointercapture',event=>{if(drag?.pointerId===event.pointerId)cancel();},true);

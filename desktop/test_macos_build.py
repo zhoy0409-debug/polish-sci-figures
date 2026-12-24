@@ -114,12 +114,27 @@ class MacPreviewTests(unittest.TestCase):
             self.assertEqual(icon.size, (256, 256))
         self.assertFalse((resources / 'version-info.txt').exists())
 
+    def test_native_probe_retries_only_a_timeout_once(self):
+        args = ['/usr/bin/lipo', '-archs', 'test.dylib']
+        timeout = subprocess.TimeoutExpired(args, 45)
+        with mock.patch.object(build, 'run', side_effect=[timeout, 'arm64']) as probe:
+            self.assertEqual(build.inspect_macho(args), 'arm64')
+            self.assertEqual(probe.call_args_list, [mock.call(args, timeout=45)] * 2)
+        with mock.patch.object(build, 'run', side_effect=timeout) as probe:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                build.inspect_macho(args)
+            self.assertEqual(probe.call_count, 2)
+        with mock.patch.object(build, 'run', side_effect=subprocess.CalledProcessError(1, args)) as probe:
+            with self.assertRaises(subprocess.CalledProcessError):
+                build.inspect_macho(args)
+            probe.assert_called_once()
+
     def test_native_audit_blocks_external_library_and_wrong_arch(self):
         bundle = self.root / 'app'
         bundle.mkdir()
         binary = bundle / 'test.dylib'
         binary.write_bytes(b'\xcf\xfa\xed\xfe' + b'\0' * 16)
-        def commands(args):
+        def commands(args, **kwargs):
             if args[0].endswith('lipo'):
                 return 'arm64'
             if '-D' in args:
@@ -131,7 +146,7 @@ class MacPreviewTests(unittest.TestCase):
             self.assertEqual(build.audit_bundle(bundle, 'arm64'), ['test.dylib'])
             with self.assertRaisesRegex(RuntimeError, 'Wrong native architecture'):
                 build.audit_bundle(bundle, 'x86_64')
-        with mock.patch.object(build, 'run', side_effect=lambda args: commands(args).replace('/usr/lib/libSystem.B.dylib', '/opt/homebrew/lib/unbundled.dylib')):
+        with mock.patch.object(build, 'run', side_effect=lambda args, **kwargs: commands(args).replace('/usr/lib/libSystem.B.dylib', '/opt/homebrew/lib/unbundled.dylib')):
             with self.assertRaisesRegex(RuntimeError, 'Unbundled native dependency'):
                 build.audit_bundle(bundle, 'arm64')
 

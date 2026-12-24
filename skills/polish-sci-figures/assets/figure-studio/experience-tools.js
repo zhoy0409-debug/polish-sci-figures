@@ -77,8 +77,10 @@ const StudioExperienceTools=(()=>{
       ['save','保存工程备份','Save project backup','从备份重开可以继续编辑；投稿图从导出菜单生成。','Reopen this backup to continue editing. Use Export for submission files.']
     ]},
     {id:'data',title:['从数据作图','Make a chart from data'],steps:[
-      ['discovery','打开智能选图','Open chart discovery','导入或粘贴数据表，核对变量后再选择图型。','Import or paste a table, then check the variables before choosing a chart.'],
+      ['discovery','打开智能选图','Open chart discovery','导入 Excel 时先选工作表和表头行，核对预览和变量后再选图型。','For Excel files, choose the sheet and header row. Verify the preview and variables before selecting a chart.'],
       ['templates','查看可编辑模板','Browse editable templates','也可以先选一个模板，再换成你的数据。','You can also start with a template and replace its sample data.'],
+      ['data-table','编辑数据与联动图','Edit data & link charts','在「多图数据联动」选图型、新增联动图。编辑数据后，预览并更新关联图。','In Link charts, choose a type and add a linked chart. Edit the table and review the linked charts before updating.'],
+      ['chart-painter','打开整图格式刷','Open chart format painter','选参考图和目标图，对比预览后应用样式。','Select the reference and targets. Compare the preview before applying styles.'],
       ['statistics','打开统计分析','Open statistics','生成图形后可核对统计设置、结果与标注。','After plotting, review the analysis settings, results and annotations.']
     ]},
     {id:'labels',title:['组图与图号','Layouts & panel labels'],steps:[
@@ -91,6 +93,7 @@ const StudioExperienceTools=(()=>{
       ['rectify','打开矫正工具','Open straightening tools','选中需要拉直的图，先比较预览，再保留调整。','Choose an image to straighten and compare the preview before keeping it.'],
       ['inset','打开局部放大工具','Open inset tools','选原图和放大区域；添加物理比例尺需要真实标定。','Choose the source image and region. A physical scale bar requires calibration.'],
       ['calibrate','两点标定（任意角度）','Two-point calibration (any angle)','先选原图，再从已知距离的一端拖到另一端；输入真实长度和单位。','Select the source, drag across a known distance, then enter its actual length and unit.'],
+      ['scale-bar','添加比例尺与批量标定','Add scale bars & batch calibrate','选原图或放大图加尺。批量标定前核对采集设置和视野宽度一致，且图片未经裁切或重采样。','Add a bar to a source or inset. Before batch calibration, verify matching acquisition settings and field widths with no cropping or resampling.'],
       ['duplicates','打开图片查重','Open duplicate screening','核对检查范围，开始后逐项复核疑似重复。','Check the screening scope, then review any possible duplicates.']
     ]},
     {id:'ai',title:['让 AI 帮你精修','Refine with AI'],steps:[
@@ -98,8 +101,8 @@ const StudioExperienceTools=(()=>{
       ['clipboard','前往剪贴板预览','Go to clipboard preview','复制回复后，从剪贴板预览。核对原值和新值，再决定是否保留。','Copy the reply, then preview from the clipboard. Check the before and after values before keeping it.']
     ]},
     {id:'export',title:['质检与投稿导出','Review & export'],steps:[
-      ['review','打开图形质检','Open figure review','检查最终尺寸下的文字、线宽和遮挡，按结果定位。','Check text, line widths and overlaps at final size, then locate findings.'],
-      ['export-settings','打开导出设置','Open export settings','先设置最终宽度和分辨率，核对图形实际尺寸。','Set the final width and resolution and check the resulting dimensions.'],
+      ['review','打开图形质检','Open figure review','按最终尺寸查看投稿预检，定位问题。可在排版建议中预览对齐当前网格。','Use Preflight at final size to locate findings. Preview grid alignment under Layout suggestions.'],
+      ['export-settings','打开导出设置','Open export settings','调整最终宽度和分辨率，核对投稿预检和实际尺寸。','Set the final width and resolution, then check Preflight and the resulting size.'],
       ['export-menu','打开导出选项','Open export options','按投稿要求选择文件格式。保留工程备份，方便之后修改。','Choose the submission format and retain a project backup for later edits.']
     ]},
     {id:'all',title:['全部功能与操作步骤','All functions & steps'],steps:[]}
@@ -109,11 +112,11 @@ const StudioExperienceTools=(()=>{
     const hierarchy=workspaceHierarchy(doc,host.language);
     const support=typeof StudioSupport!=='undefined'?StudioSupport.create(host):null;
     const actions=[
-      {id:'discovery',zh:'数据与智能选图',en:'Data & discovery',terms:'选图 数据 推荐 chart data discover',run:()=>host.discovery()},
+      {id:'discovery',zh:'数据与智能选图',en:'Data & discovery',terms:'选图 数据 推荐 Excel XLSX 工作表 表头 表头行 预览 公式 隐藏行 前导零 chart data discover worksheet header formula hidden rows leading zeros',run:()=>host.discovery()},
       {id:'edit',zh:'编辑图形',en:'Edit artwork',terms:'文字 字体 对齐 edit text font align',run:()=>host.edit()},
       {id:'images',zh:'图片工具',en:'Image tools',terms:'图片 图像 照片 显微图 荧光 image photo fluorescence microscopy',run:()=>openImages()},
       {id:'axes',zh:'坐标轴设置',en:'Axis settings',terms:'坐标 横轴 纵轴 范围 长度 尺寸 刻度 间隔 外观 axis range size ticks scale',run:()=>host.axes()},
-      {id:'export',zh:'投稿导出',en:'Publication export',terms:'投稿 导出 svg png tif tiff export print',run:()=>host.export()},
+      {id:'export',zh:'投稿导出',en:'Publication export',terms:'投稿 导出 投稿预检 svg png tif tiff export print preflight',run:()=>host.export()},
       {id:'text-color',zh:'更改所选文字颜色',en:'Change selected text colour',terms:'改字色 字色 文字颜色 text font color colour',run:()=>host.textColor?host.textColor():host.edit()},
       {id:'label-color',zh:'图号改色',en:'Change panel label colour',terms:'图号 字体色 改色 label panel letter font color colour',run:()=>host.labelColor?host.labelColor():host.textColor?.()},
       {id:'typography',zh:'统一组图文字规格',en:'Unify figure typography',terms:'一键统一字号 统一字号 字号规范 typography size font uniform',run:()=>host.typography?host.typography():host.edit()},
@@ -126,14 +129,14 @@ const StudioExperienceTools=(()=>{
       {id:'inset',zh:'绘制局部放大图',en:'Create a zoom inset',terms:'裁剪 放大 局部 ROI crop inset zoom',run:()=>openImages('inset')}
     ];
     // Resolve the later-mounted tools when invoked; keep the five main workflows.
-    if(typeof host.review==='function')actions.push({id:'review',zh:'图形质检与问题定位',en:'Review figure and locate issues',terms:'图形质检 图形检查 最终字号 线宽 色盲 色觉 灰度 查找 替换 记号 上下标 figure review quality preflight text size line width colour blind color grayscale find replace notation',run:()=>host.review()});
+    if(typeof host.review==='function')actions.push({id:'review',zh:'图形质检与问题定位',en:'Review figure and locate issues',terms:'图形质检 图形检查 投稿预检 自动预检 分辨率 有效DPI 组名 组色 样本量 草稿 过期统计 标定来源 统一间距 对齐当前网格 排版建议 effective dpi sample size group colours data drafts stale statistics align current grid layout suggestions 最终字号 线宽 色盲 色觉 灰度 查找 替换 记号 上下标 figure review quality preflight text size line width colour blind color grayscale find replace notation',run:()=>host.review()});
     if(typeof host.submissionProfiles==='function')actions.push({id:'submission-profile',zh:'投稿配置与尺寸预检',en:'Submission profiles and size review',terms:'投稿配置 期刊要求 最大高度 配置导入 submission profile requirements maximum height',run:()=>host.submissionProfiles()});
     if(support)actions.push({id:'feedback',zh:'使用反馈',en:'Send feedback',terms:'反馈 建议 不好用 问题 错误 联系作者 feedback problem suggestion bug contact',run:()=>support.openFeedback()},{id:'download-metrics',zh:'下载统计（扣除验收）',en:'Downloads excluding QA',terms:'下载 统计 下载量 验收 download count metrics statistics QA',run:()=>support.openMetrics()});
     if(hierarchy)for(const [id,target,zh,eng,terms]of [
       ['layout','rows','排版、行列与图间距','Layout, grid & spacing','排版 布局 行列 间距 layout grid gap spacing'],
       ['layers','layerSearch','查找图层与对象','Find layers & objects','图层 元素 查找 layer object search'],
       ['checkpoints','versionName','保存版本与检查点','Save a version checkpoint','保存版本 检查点 checkpoint version'],
-      ['fonts','font','字体与字号','Fonts & text size','字体 字号 font typography text size'],
+      ['fonts','font','字体与字号','Fonts & text size','字体 字号 整图格式刷 图表格式刷 font typography text size chart format painter copy style'],
       ['paragraph','para-line-height','段落、行距与字距','Paragraph & text spacing','段落 行距 字距 缩进 paragraph spacing indent'],
       ['colour-lines','colorHex','颜色、线宽与透明度','Colour, stroke & opacity','颜色 线宽 透明度 color colour stroke opacity'],
       ['canvas-tools','selectPanelContent','缩放整图与画布工具','Panel scaling & canvas tools','缩放整图 适合格子 网格 辅助线 canvas scaling fit guides'],
@@ -142,11 +145,11 @@ const StudioExperienceTools=(()=>{
       ['clipboard','quickCopy','复制、剪切与粘贴','Copy, cut & paste','复制 剪切 粘贴 copy cut paste clipboard'],
       ['aspect','selectionAspect','缩放比例与还原比例','Resize & restore proportions','缩放 比例 拉伸 还原 aspect resize proportions'],
       ['guides','quickGuideAction','对齐参考线','Alignment guides','参考线 辅助线 guides alignment'],
-      ['scale-bar','scaleSummary','物理比例尺与标定','Physical scale bar & calibration','比例尺 标定 微米 scale bar calibration micron'],
+      ['scale-bar','scaleSummary','物理比例尺与标定','Physical scale bar & calibration','比例尺 标定 批量标定原图 微米 同步标定 同步比例尺 同规格 采集设置 scale bar batch calibration micron calibrate multiple images'],
       ['panel-label','panelLabel','面板图号与编号','Panel labels & numbering','图号 编号 标签 panel label numbering'],
       ['annotations','overlayType','插入文字、线条与形状','Insert text, lines & shapes','插入 文字 线条 箭头 矩形 椭圆 annotation insert text line shape'],
       ['statistics','methodConfigureStatistics','统计分析与已有结果','Statistical analysis & existing results','统计 分析 比较 检验 statistical analysis test comparison'],
-      ['data-table','pasteData','查看与编辑数据表','View & edit the data table','数据表 编辑 粘贴 data table edit paste'],
+      ['data-table','pasteData','查看与编辑数据表','View & edit the data table','数据表 编辑 编辑数据 粘贴 多图数据联动 新增联动图 关联图 联动更新 预览并更新 数据同步 data table edit paste link charts linked chart sync review update'],
       ['open-project','load','打开工程','Open a project','打开 工程 项目 open project'],
       ['save-project','save','保存工程备份','Save a project backup','保存 工程 备份 save project backup'],
       ['history-undo','undo','撤销编辑','Undo an edit','撤销 ctrl z undo'],
@@ -155,7 +158,7 @@ const StudioExperienceTools=(()=>{
       ['category-spacing','categorySpacing','图表组间距','Chart group spacing','组间距 类别 间隔 category group spacing'],
       ['chart-variants','chartGoal','同数据图形与推荐','Same-data chart alternatives','候选 图型 推荐 变体 candidates chart alternatives'],
       ['panel-geometry','sizes','小图方向、比例与跨格','Panel orientation, proportions & span','横版 竖版 跨格 分面 orientation portrait landscape facet span'],
-      ['palette','palettes','图表配色方案','Chart colour palettes','换色 一键换色 换配色 改色 配色 色板 互补色 palette scheme complementary'],
+      ['palette','palettes','图表配色方案','Chart colour palettes','换色 一键换色 换配色 改色 配色 色板 互补色 整图格式刷 图表格式刷 palette scheme complementary chart format painter copy style'],
       ['marks','markControls','样本点与误差棒','Sample points & error bars','样本点 误差棒 points error bars'],
       ['bars','barGeometry','柱宽与柱间距','Bar width & spacing','柱宽 柱形 间距 bar width gap'],
       ['heatmap','heatmapTools','热图数值与显示','Heatmap values & display','热图 小数 数值 heatmap decimals values'],
@@ -371,6 +374,8 @@ const StudioExperienceTools=(()=>{
           }
           click('startTemplates');
         },
+        'data-table':()=>command('data-table'),'scale-bar':()=>command('scale-bar'),
+        'chart-painter':()=>click('chartStylePainter'),
         statistics:()=>command('statistics'),
         layout:()=>{if(workbench){workbench.openTool('layout');const controls=doc.getElementById('workspaceLayout');if(controls)controls.open=true;}else click('mobileTab-panels');doc.getElementById('rows')?.focus();},
         align:()=>host.guideMagnet?.()||doc.getElementById('viewport')?.focus(),
@@ -389,6 +394,7 @@ const StudioExperienceTools=(()=>{
         const query=doc.createElement('input');query.id='usageGuideQuery';query.type='search';query.placeholder=t('搜索：箭头、TIFF、空格、组合、磁吸…','Search: arrows, TIFF, spaces, grouping, snap…');query.setAttribute('aria-label',t('搜索功能用法','Search function instructions'));
         const results=doc.createElement('div'),instructions=doc.createElement('section');results.className='usage-guide-directory';instructions.id='usageGuideInstructions';
         const recipes=[
+          {id:'chart-painter',zh:'整图格式刷',en:'Chart format painter',terms:'图表格式刷 复制样式 copy chart style',run:routes['chart-painter']},
           {id:'tiff-import',zh:'导入科学 TIFF',en:'Import scientific TIFF',terms:'tif tiff 16位 多页 导入 import page plane',run:routes['tiff-import']},
           {id:'arrow',zh:'插入箭头与双向箭头',en:'Insert arrows and double arrows',terms:'箭头 双向 arrow line shape',run:routes.arrow},
           {id:'ai-request',zh:'请 AI 检查当前图',en:'Ask AI to check this figure',terms:'AI Skill 交接 handoff',run:routes.handoff},

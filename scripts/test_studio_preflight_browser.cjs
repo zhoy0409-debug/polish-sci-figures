@@ -1,0 +1,83 @@
+'use strict';
+// Production offline editor or frozen loopback app. Synthetic local fixtures only.
+const {chromium}=require('playwright'),{pathToFileURL}=require('node:url');
+const H=require('./test_studio_carbon_helpers.cjs'),{assert,fs,path}=H;
+const [, ,input,folder]=process.argv,output=path.resolve(folder);
+const url=/^https?:/.test(input)?H.localUrl(input):pathToFileURL(path.resolve(input)).href;
+fs.mkdirSync(output,{recursive:true});
+(async()=>{
+  const browser=await chromium.launch({headless:true,...(process.env.STUDIO_TIFF_BROWSER==='chromium'?{}:{channel:process.env.STUDIO_TIFF_BROWSER||'chrome'})});
+  const {page,context,errors,remote}=await H.browserPage(browser,{viewport:{width:1440,height:900}});
+  page.setDefaultTimeout(12500);
+  const quality=page.locator('#qualityWorkspace'),summary=page.locator('#qualityOverview');
+  const result={author:'a',synthetic:true};
+  const report=async()=>{
+    const p=page.waitForEvent('download');
+    await quality.getByRole('button',{name:/保存检查报告|Save report/}).click();
+    return JSON.parse(fs.readFileSync(await(await p).path(),'utf8'));
+  };
+  const close=async()=>quality.getByRole('button',{name:/关闭质检|Close review/}).click();
+  const ready=async(id)=>page.locator('#'+id+'[data-phase=ready]').waitFor();
+  try{
+    await page.goto(url);
+    await page.waitForFunction(()=>!document.body.inert&&document.querySelector('#artboard svg'));
+    await page.locator('#language').selectOption('zh-CN');
+    const project=JSON.parse(fs.readFileSync(path.join(H.ROOT,'demo/first-figure/first-figure.json'),'utf8'));
+    await H.loadProject(page,project);
+    const before=await H.save(page);
+    await page.locator('#exportMenu summary').click();
+    const preflight=await page.locator('#optionsPreflight').isVisible()?'optionsPreflight':'exportPreflight';
+    await ready(preflight);await page.locator('#'+preflight).click();await summary.waitFor();
+    const checked=await report();
+    assert.equal(checked.scientific.checkedN,2);
+    assert.equal(checked.scientific.marks,2);
+    assert(!checked.issues.some(i=>['sample-size','group-label','data-draft'].includes(i.code)));
+    assert(!JSON.stringify(checked).includes('C01'));
+    result.structuredGroups=checked.scientific;
+    await close();const reviewed=await H.save(page);
+    assert.deepEqual(reviewed.state,before.state);assert.deepEqual(reviewed.project,before.project);
+    assert.deepEqual(reviewed.history,before.history);
+    await H.newProject(page,'Synthetic preflight');
+    const png=fs.readFileSync(path.join(__dirname,'fixtures/feedback-five-image.png')).toString('base64');
+    const svg='<svg xmlns="http://www.w3.org/2000/svg" width="400pt" height="260pt" viewBox="0 0 400 260"><image width="320" height="160" href="data:image/png;base64,'+png+'"/><text x="20" y="210" font-size="5">Tiny label</text></svg>';
+    await H.loadSvg(page,svg,'Synthetic-resolution.svg');
+    await page.locator('#language').selectOption('en');
+    const original=await H.save(page);
+    await page.locator('#openQualityWorkspace').click();await page.locator('#qualityScan').click();await summary.waitFor();
+    const imageReport=await report();
+    assert.equal(imageReport.scientific.measured,1);assert.equal(imageReport.scientific.calibrated,0);
+    assert(imageReport.issues.some(i=>i.code==='image-dpi'&&i.target?.key));
+    assert(!imageReport.issues.some(i=>i.code==='scale-unavailable'));
+    await page.locator('#qualityIssueFilter').selectOption('image-dpi');
+    await quality.locator('[data-issue=image-dpi]').getByRole('button',{name:'Locate',exact:true}).click();
+    await page.locator('#artboard image.chosen').waitFor();
+    await quality.getByRole('button',{name:'Preview text size adjustments'}).click();
+    await quality.getByRole('button',{name:'Keep edits'}).click();
+    assert.equal((await H.save(page)).history.index,original.history.index+1);
+    await close();await page.locator('#undo').click();
+    assert.deepEqual((await H.save(page)).state,original.state);
+    result.locatePreviewUndo=true;
+    if(!await page.locator('#tiff').isVisible())await page.locator('#exportMenu summary').click();
+    await page.locator('#tiff').click();
+    await page.locator('#imageExportWidth').fill('85');
+    await ready('dialogPreflight');
+    await page.locator('#dialogPreflight').click();await summary.waitFor();
+    const custom=await report();assert.equal(custom.output.widthMm,85);assert.equal(custom.output.custom,true);
+    assert(Math.abs(custom.paper.width*25.4/72-85)<.01);
+    assert(custom.scientific.minimumDpi>imageReport.scientific.minimumDpi);
+    assert.equal(await quality.getByRole('button',{name:'Preview text size adjustments'}).count(),0);
+    await page.screenshot({path:path.join(output,'preflight.png')});await close();
+    assert.deepEqual((await H.save(page)).state,original.state);
+    const exported=await H.exportBytes(page,'export');
+    assert(exported.toString().includes('Tiny label'));
+    assert(!exported.toString().includes('quality-preflight'));
+    result.exportAt85mmChecked=true;result.exportStillAvailable=true;
+    assert.deepEqual(errors,[]);assert.deepEqual(remote,[]);result.passed=true;console.log('PASS preflight',JSON.stringify(result));
+  }catch(error){
+    console.error('Preflight diagnostics',errors,await page.locator('#qualityStatus').textContent({timeout:1500}).catch(()=>''));
+    await page.screenshot({path:path.join(output,'failed.png')}).catch(()=>{});throw error;
+  }finally{
+    fs.writeFileSync(path.join(output,'result.json'),JSON.stringify(result,null,2));
+    await context.close();await browser.close();
+  }
+})().catch(error=>{console.error(error);process.exitCode=1;});

@@ -69,5 +69,51 @@
     return {state:next,removed:true,axis:direction,index,selection:{row:Math.min(cell.row,next.grid.rows-1),col:Math.min(cell.col,next.columns-1)}};
   }
   function isDeleteEvent(event){return !!event&&!event.defaultPrevented&&!event.isComposing&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&['Delete','Backspace'].includes(event.key)&&!event.target?.isContentEditable&&!event.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]');}
-  return {deletionInfo,removePanels,alignPanels,removeEmptyTrack,frameWithOffset,validFrame,isDeleteEvent,lockedReason};
+  // Snap frames back to their logical tracks. Protected cells anchor peers
+  // on the same row / column; the grid itself stays fixed around a lock.
+  function tidyGrid(state,gap,measure){
+    if(gap!=null&&(!Number.isFinite(gap)||gap<0||gap>100))throw Error('Invalid gap');
+    const ids=state.order,grid=gridFor(state),next=clone(state),grouped=new Set((state.panelGroups||[]).flat());
+    const fixed=ids.filter(id=>lockedReason(state,id)||grouped.has(id)||state.panels[id].layoutLock);
+    const protectedSpacing=!!(fixed.length||state.masterFrame||state.compactWhitespace||state.overlays?.length||state.alignmentGuides?.length);
+    const previous={x:state.gapX??state.gap,y:state.gapY??state.gap};
+    const uniform=gap??Math.round((previous.x+previous.y)*5)/10;
+    if(!protectedSpacing){
+      if(state.columns>1&&previous.x!==uniform)next.gapX=uniform;
+      if(grid.rows>1&&previous.y!==uniform)next.gapY=uniform;
+    }
+    const gapChanged=previous.x!==(next.gapX??next.gap)||previous.y!==(next.gapY??next.gap);
+    const held=new Set(fixed);
+    const align=(id,axis,track)=>{
+      const same=fixed.filter(k=>grid.places[k][track]===grid.places[id][track]);
+      const deltas=new Set(same.map(k=>offset(state.panels[k])[axis]));
+      return deltas.size===1?[...deltas][0]:0;
+    };
+    const changed=new Set();
+    for(const id of ids){
+      if(held.has(id))continue;
+      const p=next.panels[id],before=offset(p),x=align(id,'x','col'),y=align(id,'y','row');
+      if(Math.abs(before.x-x)<EPS&&Math.abs(before.y-y)<EPS)continue;
+      if(x||y)p.frameOffset={x,y};else delete p.frameOffset;
+      changed.add(id);
+    }
+    const old=measure(state),original=frameMap(old.positions),conflicts=[];
+    const overlap=(a,b)=>Math.max(0,Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x))*
+      Math.max(0,Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y));
+    // A shifted, locked panel can occupy part of its neighbour's cell.
+    // Do not create new overlap or push a neighbour outside the page.
+    while(changed.size&&protectedSpacing){
+      const candidate=measure(next),frames=frameMap(candidate.positions),skip=new Set();
+      const x=candidate.masterFrame?.x||0,y=candidate.masterFrame?.y||0;
+      for(const id of changed){
+        const a=frames.get(id);
+        if(!validFrame(a)||a.x<x-EPS||a.y<y-EPS||a.x+a.width>x+candidate.width+EPS||a.y+a.height>y+candidate.height+EPS)skip.add(id);
+        for(const other of ids)if(other!==id&&overlap(a,frames.get(other))>overlap(original.get(id),original.get(other))+EPS)skip.add(id);
+      }
+      if(!skip.size)break;
+      for(const id of skip){next.panels[id]=clone(state.panels[id]);changed.delete(id);conflicts.push(id);}
+    }
+    return {state:next,changed:[...changed],fixed,conflicts,gapChanged,protectedSpacing};
+  }
+  return {deletionInfo,removePanels,alignPanels,tidyGrid,removeEmptyTrack,frameWithOffset,validFrame,isDeleteEvent,lockedReason};
 });
