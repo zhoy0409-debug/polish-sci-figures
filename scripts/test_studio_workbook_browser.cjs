@@ -22,7 +22,10 @@ const data=base64=>({name:'private.xlsx',mimeType:'application/vnd.openxmlformat
   const file=page.locator('#discoveryFile'),sheet=page.locator('#discoverySheet'),header=page.locator('#discoveryHeaderRow');
   const status=page.locator('#discoveryWorkbookStatus'),sample=page.locator('.discovery-sample'),run=page.locator('#discoveryRun');
   await open(process.argv[2],'zh-CN');
-  await file.setInputFiles(data(multiple));
+  const chosen=page.waitForEvent('filechooser');
+  await page.locator('.discovery-source button').click();
+  await (await chosen).setFiles(data(multiple));
+  assert.equal(await page.locator('#discoveryFilename').textContent(),'private.xlsx');
   await sheet.waitFor();assert.deepEqual(requests,[{action:'sheets'}]);assert.equal(await sheet.inputValue(),'');
   await sheet.selectOption('Instructions');await status.getByText(/没有数据/).waitFor();assert(await run.isDisabled());
   await sheet.selectOption('实验数据');await status.getByText(/列名/).waitFor();
@@ -35,6 +38,8 @@ const data=base64=>({name:'private.xlsx',mimeType:'application/vnd.openxmlformat
   assert(await run.isDisabled());assert.equal(await header.inputValue(),'1');assert(!(await sample.textContent()).includes('001'));
   await file.setInputFiles(data(single));await status.getByText(/已读取 6 行/).waitFor();
   assert.equal(await sheet.inputValue(),'Sheet');assert(await run.isEnabled());
+  await page.locator('#discoveryData').fill('a,b');
+  assert(!(await page.locator('#discoveryFilename').textContent()).includes('private.xlsx'));
   await open(process.argv[3],'en');await file.setInputFiles(data(multiple));
   await status.getByText(/desktop app/).waitFor();
   assert(await run.isDisabled());assert.deepEqual(errors,[]);assert.deepEqual(remote,[]);

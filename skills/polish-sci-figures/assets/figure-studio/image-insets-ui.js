@@ -46,7 +46,7 @@ const StudioImageInsetsUI = (() => {
     const el=(tag,className,text)=>{const node=doc.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node;};
     let style=doc.getElementById('studio-image-insets-style');if(!style){style=el('style');style.id='studio-image-insets-style';style.textContent=css+`
       .inset-scale-review{width:min(440px,calc(100vw - 28px));max-height:85vh;overflow:auto}
-      .inset-scale-review label{padding:12px;background:var(--fs-surface);border:1px solid var(--fs-stroke-subtle);border-radius:var(--fs-radius-md)}
+      .inset-scale-review label{padding:12px;background:var(--fs-surface-1);border:1px solid var(--fs-stroke-subtle);border-radius:var(--fs-radius-md)}
       .inset-scale-review select{min-width:0;width:100%;min-height:38px}
       .inset-scale-review .inset-dialog-actions{flex-wrap:wrap}
       .inset-scale-review .inset-review-width{font-weight:600}

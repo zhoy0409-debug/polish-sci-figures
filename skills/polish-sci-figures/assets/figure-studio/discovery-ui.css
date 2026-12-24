@@ -17,9 +17,14 @@
 .discovery-docked .discovery-form{gap:var(--fs-space-3);margin:var(--fs-space-3) 0}
 .discovery-docked .discovery-inputs{padding:var(--fs-space-3)}
 .discovery-docked .discovery-inputs input[type=file]{max-width:100%;min-width:0}
+.discovery-source{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;min-width:0;grid-column:1/-1}
+.discovery-source #discoveryFile[hidden]{display:none}
+.discovery-source>span{min-width:0;max-width:100%;font-size:var(--fs-font-xs);color:var(--fs-text-secondary);overflow-wrap:anywhere}
+.discovery-source>button{margin:0}
 .discovery-workbook{grid-column:1/-1;min-width:0;font-size:var(--fs-font-sm);line-height:1.5;overflow-wrap:anywhere}
 .discovery-workbook:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:var(--fs-space-2)}
-.discovery-workbook label:not([hidden]){display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:var(--fs-space-2)}
+.discovery-workbook label:not([hidden]){display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:var(--fs-space-2);margin:0}
+.discovery-workbook #discoveryWorkbookStatus{margin:0}
 .discovery-workbook label[hidden],.discovery-workbook[hidden],.discovery-sample:empty{display:none}
 .discovery-workbook select,.discovery-workbook input{width:100%;min-width:0;box-sizing:border-box}
 .discovery-sample{overflow:auto;max-width:100%;border:1px solid var(--fs-stroke-default);border-radius:var(--fs-radius-lg)}
