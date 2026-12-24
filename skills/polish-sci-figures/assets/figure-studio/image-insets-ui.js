@@ -7,6 +7,8 @@ const StudioImageInsetsUI = (() => {
     unknown:['尚未标定','Not calibrated'],calibrated:['已标定','Calibrated'],known:['原图全宽 {0} μm','Full source width {0} μm'],
     region:['放大区域宽 {0} μm','Inset width {0} μm'],
     linkedTo:['关联原图 · {0}','Source · {0}'],
+    omeMeasure:['OME-TIFF · {0} μm/像素 × {1} 像素','OME-TIFF · {0} μm/pixel × {1} pixels'],
+    omeConfirm:['确认按原图全宽 {0} μm 标定','Confirm source width of {0} μm'],
     tooLong:['比例尺长度不能超过原图实际宽度的 80%。','The bar cannot exceed 80% of the full source width.'],
     widthLabel:['已知原图全宽（μm）','Known full source width (μm)'],
     useWidth:['按原图全宽标定','Calibrate by source width'],
@@ -17,6 +19,13 @@ const StudioImageInsetsUI = (() => {
     autoHint:['自动长度 {0}','Automatic length {0}'],
     tooSmall:['当前放大窗口放不下标尺。请放大窗口或选择较短的标尺。','Enlarge the inset or choose a shorter scale bar.'],
     sourceLocked:['原图已锁定，无法更改标定。','Unlock the source to change calibration.'],
+    reviewTitle:['确认比例尺调整','Review scale bar changes'],
+    reviewHint:['原尺长超过新视野宽度的 80%。请确认建议或逐项调整。','These bars exceed 80% of the new field width. Use the suggestions below or select individual lengths.'],
+    reviewAuto:['自动比例尺也会更新','Automatic bars will also change'],
+    reviewApply:['应用全部调整','Apply all changes'],
+    reviewWidth:['原图全宽 {0}','Source width {0}'],
+    reviewExisting:['原尺长 {0}','Previous bar {0}'],
+    reviewPending:['确认标定时可调整原有尺长。','Review the existing bar when confirming calibration.'],
     title:['局部放大','Image inset'],draw:['框选放大区域','Draw a magnified region'],redraw:['重新框选','Redraw region'],
     sourceHint:['在原图内拖出一个框，松手即可生成放大图。','Drag a box inside the source image to create an inset.'],
     insetHint:['拖动放大图调整位置；拖动边角调整大小。','Drag the inset to move it; drag its corner to resize.'],
@@ -35,7 +44,13 @@ const StudioImageInsetsUI = (() => {
     const doc=host.document||globalThis.document;if(!doc||!host.detailContainer)throw Error('Image inset controls require a detail container');
     const t=(key,...args)=>(words[key]?.[String(host.language?.()||'zh').startsWith('en')?1:0]||key).replace(/\{(\d+)\}/g,(_,i)=>args[+i]??'');
     const el=(tag,className,text)=>{const node=doc.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node;};
-    let style=doc.getElementById('studio-image-insets-style');if(!style){style=el('style');style.id='studio-image-insets-style';style.textContent=css;doc.head.append(style);}
+    let style=doc.getElementById('studio-image-insets-style');if(!style){style=el('style');style.id='studio-image-insets-style';style.textContent=css+`
+      .inset-scale-review{width:min(440px,calc(100vw - 28px));max-height:85vh;overflow:auto}
+      .inset-scale-review label{padding:12px;background:var(--fs-surface-1);border:1px solid var(--fs-stroke-subtle);border-radius:var(--fs-radius-md)}
+      .inset-scale-review select{min-width:0;width:100%;min-height:38px}
+      .inset-scale-review .inset-dialog-actions{flex-wrap:wrap}
+      .inset-scale-review .inset-review-width{font-weight:600}
+    `;doc.head.append(style);}
     const section=el('section','image-insets-ui');section.id='imageInsetsControls';section.hidden=true;
     const title=el('h2'),hint=el('p'),factorLabel=el('span'),factorGroup=el('div','inset-factor');factorGroup.setAttribute('role','group');
     const action=el('button','inset-primary primary');action.type='button';
@@ -56,9 +71,10 @@ const StudioImageInsetsUI = (() => {
     function enableSourceActions(){
       if(!sourceFields)return;
       const width=doc.getElementById('scaleCalibration'),length=doc.getElementById('scaleLength');
-      const tooLong=+width.value>0&&+length.value>+width.value*.8;
-      lengthError.hidden=!tooLong;lengthError.textContent=tooLong?t('tooLong'):'';
-      doc.getElementById('applyScale').disabled=width.disabled||tooLong||!(+width.value>0&&+length.value>0);
+      const tooLong=+width.value>0&&+length.value>+width.value*.8,prior=tooLong&&host.quality?.();
+      const canReview=tooLong&&+width.value!==prior?.widthUm&&+length.value===prior?.sourceLength;
+      lengthError.hidden=!tooLong;lengthError.textContent=tooLong?t(canReview?'reviewPending':'tooLong'):'';
+      doc.getElementById('applyScale').disabled=width.disabled||tooLong&&!canReview||!(+width.value>0&&+length.value>0);
     }
     sourceFields?.addEventListener('input',enableSourceActions);
     const knownWidth=el('input'),applyWidth=el('button','inset-calibrate-width'),widthHint=el('p');
@@ -69,16 +85,25 @@ const StudioImageInsetsUI = (() => {
     manual.append(manualTitle,widthHint,knownField.label,applyWidth);
     targetInfo.setAttribute('role','status');
     insetFields.append(scaleBar.label,scaleField.label);
-    scaleGroup.append(targetInfo,measurements,linkedTo,help,calibrate,manual,insetFields,scaleNote);
+    const omeMeasure=el('p'),omeConfirm=el('button','inset-ome-confirm');
+    omeConfirm.type='button';omeMeasure.hidden=omeConfirm.hidden=true;
+    scaleGroup.append(targetInfo,measurements,linkedTo,omeMeasure,omeConfirm,help,calibrate,manual,insetFields,scaleNote);
     options.append(borderRow,connectors.label);
     section.append(title,hint,factorLabel,factorGroup,action,options,scaleGroup,quality,remove,status);
     let lastScaleTarget='',lastProject;
-    applyWidth.onclick=()=>{
+    omeConfirm.onclick=async()=>{
+      const s=selected(),q=host.quality?.(),suggestion=q?.omeScale;
+      if(!s.source||s.locked||q?.calibrated||q?.sourceLocked||!suggestion||
+         omeConfirm.dataset.width!==String(suggestion.widthUm))return;
+      cancelPreview();
+      try{if(await host.setWidth(s.source,suggestion.widthUm))refresh();}catch(err){showError(err);}
+    };
+    applyWidth.onclick=async()=>{
       const s=selected(),value=knownWidth.valueAsNumber;
       if(!s.inset||!s.source||s.locked||host.quality?.().sourceLocked)return;
       if(!Number.isFinite(value)||value<=0||value>1e12){knownWidth.setCustomValidity(t('validLength'));knownWidth.reportValidity();return;}
       cancelPreview();
-      if(invoke(host.setWidth,s.source,value)){manual.open=false;refresh();}
+      try{if(await host.setWidth(s.source,value)){manual.open=false;knownWidth.value=host.quality?.().widthUm??'';refresh();}}catch(err){showError(err);}
     };
     knownWidth.oninput=()=>knownWidth.setCustomValidity('');
     knownWidth.onkeydown=event=>{if(event.key==='Enter'&&!inComposition(event)){event.preventDefault();applyWidth.click();}};
@@ -97,7 +122,7 @@ const StudioImageInsetsUI = (() => {
       }
       if(!s.source){
         targetInfo.textContent=t('choose');
-        for(const item of [measurements,linkedTo,help,calibrate,manual,insetFields,scaleNote])item.hidden=true;
+        for(const item of [measurements,linkedTo,omeMeasure,omeConfirm,help,calibrate,manual,insetFields,scaleNote])item.hidden=true;
         lastScaleTarget='';
       }
       if(inScale&&bank)doc.getElementById('physicalScale').hidden=false;
@@ -114,6 +139,12 @@ const StudioImageInsetsUI = (() => {
       const sourceName=s.inset&&host.project?.()?.panels?.find?.(p=>p.id===s.source?.panelId)?.name;
       linkedTo.hidden=!sourceName;
       linkedTo.title=linkedTo.textContent=sourceName?t('linkedTo',sourceName):'';
+      omeMeasure.hidden=omeConfirm.hidden=!q.omeScale||calibrated||!host.setWidth||!!s.locked||!!q.sourceLocked;
+      if(!omeConfirm.hidden){
+        omeMeasure.textContent=t('omeMeasure',Number(q.omeScale.pixelUm.toPrecision(15)),q.omeScale.pixels);
+        omeConfirm.dataset.width=String(q.omeScale.widthUm);
+        omeConfirm.textContent=t('omeConfirm',q.omeScale.widthUm);
+      }
       const key=identity(s)+'/'+(q.widthUm??'');
       if(lastScaleTarget!==key||lastProject!==host.project?.()){
         lastProject=host.project?.();
@@ -166,6 +197,35 @@ const StudioImageInsetsUI = (() => {
     action.onclick=()=>{const s=selected();if(!s.source||s.locked)return;cancelPreview();invoke(host.startROI,s.source,s.inset?.id,s.inset?.factor||preferredFactor);};
     calibrate.onclick=()=>{const s=selected();if(s.source&&!s.locked){cancelPreview();invoke(host.startCalibration,s.source);}};
     remove.onclick=()=>{if(selected().inset&&!selected().locked){cancelPreview();invoke(host.remove);refresh();}};
+    let dismissReview;
+    function reviewScale({items,changes,width}){
+      dismissReview?.();
+      const modal=el('dialog','image-insets-dialog inset-scale-review'),heading=el('h2','',t('reviewTitle'));
+      heading.id='insetScaleReviewTitle';modal.setAttribute('aria-labelledby',heading.id);
+      modal.append(heading,el('p','inset-review-width',t('reviewWidth',width)),el('p','',t('reviewHint')));
+      const selectors=items.map(item=>{
+        const select=el('select'),label=el('label');
+        const suggested=el('option','',item.suggested);suggested.value='suggested';select.append(suggested);
+        for(const option of item.options){const entry=el('option','',option.label);entry.value=String(option.valueUm);select.append(entry);}
+        label.append(el('strong','',item.name),el('span','',t('reviewExisting',item.previous)),select);
+        modal.append(label);return select;
+      });
+      if(changes.length){modal.append(el('strong','',t('reviewAuto')));for(const change of changes)modal.append(el('p','',change));}
+      const footer=el('div','inset-dialog-actions'),back=el('button','inset-review-cancel',t('cancel')),apply=el('button','primary',t('reviewApply'));
+      back.type=apply.type='button';footer.append(back,apply);modal.append(footer);doc.body.append(modal);
+      return new Promise(resolve=>{
+        // A source-field review runs inside a live preview. Let this modal
+        // own Escape before the document's preview shortcuts can cancel it.
+        function escape(event){if(event.key==='Escape'&&!event.isComposing){event.preventDefault();event.stopImmediatePropagation();finish(null);}}
+        function finish(value){doc.defaultView.removeEventListener('keydown',escape,true);dismissReview=null;if(modal.open)modal.close();modal.remove();resolve(value);}
+        dismissReview=()=>finish(null);
+        modal.oncancel=event=>{event.preventDefault();finish(null);};
+        back.onclick=dismissReview;
+        apply.onclick=()=>finish(selectors.map((node,i)=>items[i].options[node.selectedIndex-1]?.valueUm));
+        modal.showModal();
+        doc.defaultView.addEventListener('keydown',escape,true);
+      });
+    }
     function closeCalibration(cancelled=true){const pending=calibration;composing.delete(real);calibration=null;calibrationSerial++;if(dialog.open)dialog.close();confirm.disabled=cancelButton.disabled=false;if(cancelled&&pending)invoke(host.cancelCalibration);if(lastFocus?.isConnected)lastFocus.focus({preventScroll:true});lastFocus=null;}
     function requestCalibration(detail={}){const s=selected();if(destroyed||s.locked||!s.source||!Number.isFinite(detail.pixelLength)||detail.pixelLength<=0)return false;cancelPreview();closeCalibration();calibration={...detail,target:identity(s)};lastFocus=doc.activeElement;real.value=Number.isFinite(detail.initialLengthUm)&&detail.initialLengthUm>0?String(detail.initialLengthUm):'';error.textContent='';translateDialog();dialog.showModal();real.focus();return true;}
     function translateDialog(){dialogTitle.textContent=t('calibrationTitle');dialogHint.textContent=t('calibrationHint');realField.caption.textContent=t('realLength');pixels.textContent=t('calibrationPixels',Number(calibration?.pixelLength||0).toFixed(1));confirm.textContent=t('confirm');cancelButton.textContent=t('cancel');}
@@ -187,9 +247,9 @@ const StudioImageInsetsUI = (() => {
       refreshScale(s,q,calibrated);
       const dpi=Number(q.effectiveDpi),targetDpi=Number(q.targetDpi)||600,low=q.warning==='low-resolution'||dpi>0&&dpi<targetDpi;quality.textContent=dpi>0&&Number.isFinite(dpi)?t('resolution',Math.round(dpi))+(low?' · '+t('lowResolution',targetDpi):''):q.warning==='unavailable'?t('unavailable'):'';quality.hidden=!s.inset||!quality.textContent;quality.classList.toggle('is-warning',low);status.textContent=s.locked?t('locked'):localError|| (blocked?t('invalidWidth'):gesture?.dirty?t('previewing'):'');if(calibration)translateDialog();
     }
-    function cancel(){cancelPreview();closeCalibration();refresh();}
-    function destroy(){if(destroyed)return;cancelPreview();closeCalibration();destroyed=true;lengthError.remove();if(sourceFields&&dock)dock.after(sourceFields);sourceFields?.removeEventListener('input',enableSourceActions);scaleGroup.remove();section.remove();dialog.remove();}
-    refresh();return {refresh,cancel,destroy,requestCalibration,element:section};
+    function cancel(){dismissReview?.();cancelPreview();closeCalibration();refresh();}
+    function destroy(){if(destroyed)return;dismissReview?.();cancelPreview();closeCalibration();destroyed=true;lengthError.remove();if(sourceFields&&dock)dock.after(sourceFields);sourceFields?.removeEventListener('input',enableSourceActions);scaleGroup.remove();section.remove();dialog.remove();}
+    refresh();return {refresh,cancel,destroy,requestCalibration,reviewScale,element:section};
   }
   return {create};
 })();

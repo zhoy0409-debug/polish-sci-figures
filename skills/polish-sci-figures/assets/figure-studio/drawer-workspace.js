@@ -30,6 +30,84 @@ const StudioDrawerWorkspace=(()=>{
     const closeTools=title.parentElement.querySelector('#drawerCloseTools'),back=el('button','studio-drawer-return'),backLabel=caption(el('span'),'返回','Back');back.id='drawerBack';back.type='button';
     const arrow=doc.createElementNS('http://www.w3.org/2000/svg','svg'),chevron=doc.createElementNS('http://www.w3.org/2000/svg','path');arrow.setAttribute('viewBox','0 0 16 16');arrow.setAttribute('aria-hidden','true');chevron.setAttribute('d','m10 4-4 4 4 4');arrow.append(chevron);back.append(arrow,backLabel);back.onclick=returnToCategory;back.hidden=true;title.parentElement.append(back);body.append(context,list,bank);
     body.id='drawerToolBody';
+    // Shortcut buttons reuse the existing tools. Selecting an object should
+    // never open a drawer, start an edit, or throw away an unfinished form.
+    const quick=el('section','drawer-context-actions'),quickTitle=el('strong'),
+      quickGrid=el('div'),quickHint=el('p');
+    quick.id='selectionActions';quickTitle.id='selectionActionsTitle';
+    quick.setAttribute('aria-labelledby',quickTitle.id);quick.hidden=true;
+    quick.append(quickTitle,quickGrid,quickHint);context.before(quick);
+    const labelsByAction={
+      'scale-bar':['比例尺','Scale bar'],inset:['局部放大','Zoom inset'],color:['亮度与颜色','Image display'],
+      rectify:['裁剪与校正','Crop & align'],fonts:['字体与字号','Type & size'],painter:['格式刷','Copy style'],
+      'colour-lines':['颜色与线条','Colour & stroke'],border:['边框','Border'],
+      'object-align':['对齐与分布','Align & space'],organization:['组合与锁定','Group & lock'],
+      'panel-label':['图号设置','Panel labels'],'data-table':['编辑数据','Edit data'],
+      axes:['坐标轴','Axes'],palette:['配色','Palette'],'chart-variants':['更换图型','Chart type'],
+      layout:['组图排版','Layout'],'panel-geometry':['小图大小','Panel size'],
+      'western-blot':['WB 处理','Edit blot'],clipboard:['复制与粘贴','Clipboard']
+    };
+    let lastSelection={},shortcutKey='';
+    function runShortcut(id){
+      if(id==='painter'){
+        const brush=bank.querySelector('.text-format-painter');
+        if(brush&&!brush.disabled){openTool('fonts');brush.click();brush.focus();}
+        return;
+      }
+      if(id==='organization'){openTool(id);return;}
+      if(id==='inset'){
+        openTool(id);
+        if(lastSelection.kind==='image')adapter.drawInset?.();
+        else node('imageInsetsControls')?.querySelector('select:not(:disabled),input:not(:disabled)')?.focus({preventScroll:true});
+        return;
+      }
+      const item=menus.find(item=>item.id===id);
+      if(item)adapter.launch(item.action);
+    }
+    function selection(info){
+      lastSelection=info;
+      const {kind,chart,calibrated,readOnly,wb}=info;
+      const key=[kind,chart,calibrated,readOnly,wb,active,en()].join('/');
+      if(key===shortcutKey)return;
+      shortcutKey=key;
+      let ids=[],name='',hint='';
+      if(readOnly||!kind){quick.hidden=true;return;}
+      if(kind==='locked'){
+        name=t('已锁定','Locked');ids=['organization'];hint=t('解锁后可编辑所选对象。','Unlock to edit the selection.');
+      }else if(kind==='inset'||kind==='image'){
+        name=kind==='inset'?t('放大图','Zoom inset'):t('原图','Source image');
+        ids=wb?['western-blot']:kind==='inset'?['scale-bar','inset']:['scale-bar','inset','color','rectify'];
+        if(!wb)hint=calibrated?t('已标定，原图和放大图共用标定。','Source and inset share the calibration.'):
+          t('添加比例尺前，先沿原图已知标尺划线或输入原图全宽。','To add a scale bar, trace a known bar or enter the full source width.');
+      }else if(kind==='label'||kind==='text'||kind==='texts'){
+        name=kind==='label'?t('图号','Panel label'):t('文字','Text');
+        ids=['fonts','colour-lines',kind==='label'?'panel-label':'object-align',kind==='texts'?'organization':'painter'];
+        hint=kind==='texts'?t('所选文字可一起调整。','Format the selected text together.'):t('双击文字或按 F2 编辑内容。','Double-click or press F2 to edit.');
+      }else if(kind==='multiple'||kind==='images'){
+        name=kind==='images'?t('多张图片','Images'):t('多选对象','Selection');
+        ids=[kind==='images'&&!wb?'color':'colour-lines','object-align','organization','clipboard'];
+        if(kind==='images'&&!wb)hint=t('批量调整前，请核对目标图片和预览。','Check the targets and preview before applying.');
+      }else if(chart&&['canvas','panel','shape'].includes(kind)){
+        name=t('数据图表','Chart');ids=['data-table','axes','palette','chart-variants'];
+      }else if(kind==='shape'){
+        name=t('图形','Shape');ids=['colour-lines','border','object-align','organization'];
+      }else if(kind==='panel'){
+        name=t('小图','Panel');ids=['panel-geometry','layout','panel-label','organization'];
+      }
+      // Keep a task's full working area when already editing that selection.
+      quick.hidden=!ids.length||ids.includes(active)||active==='scale-bar'||
+        ['discovery','export','review','color','rectify','links','western-blot'].includes(active);
+      if(quick.hidden)return;
+      quickTitle.textContent=name+t(' · 常用操作',' · Quick actions');
+      quickHint.textContent=hint;quickHint.hidden=!hint;quickGrid.replaceChildren();
+      for(const id of ids){
+        const b=el('button');b.type='button';b.dataset.selectionAction=id;
+        b.textContent=id==='inset'&&kind==='inset'?t('放大设置','Inset settings'):
+          id==='color'&&kind==='images'?t('批量调色','Batch display'):
+          id==='organization'&&kind==='locked'?t('解锁设置','Unlock options'):t(...labelsByAction[id]);
+        b.onclick=()=>runShortcut(id);quickGrid.append(b);
+      }
+    }
     const leftGroups={project:el('div'),layers:el('div')};
     // Layout and output settings have one home in their task drawer. Versions
     // belong to the project drawer, not publication output.
@@ -132,7 +210,7 @@ const StudioDrawerWorkspace=(()=>{
     const categories=adapter.categories.filter(row=>menus.some(item=>item.owner===row[0]));
     function categoryName(id){const row=categories.find(x=>x[0]===id);return row?(en()?row[2]:row[1]):id;}
     const taskbar=el('nav','studio-taskbar');taskbar.id='drawerTaskbar';taskbar.setAttribute('aria-label',t('工具类别','Tool categories'));for(const [id]of categories){const b=el('button');b.type='button';b.dataset.drawerCategory=id;b.onclick=()=>openCategory(id);taskbar.append(b);}workspace.before(taskbar);adapter.legacyNavigation.hidden=true;
-    function updateBar(){for(const b of taskbar.children){b.textContent=categoryName(b.dataset.drawerCategory);b.setAttribute('aria-pressed',String(b.dataset.drawerCategory===category));}}
+    function updateBar(){selection(lastSelection);for(const b of taskbar.children){b.textContent=categoryName(b.dataset.drawerCategory);b.setAttribute('aria-pressed',String(b.dataset.drawerCategory===category));}}
     for(const [id,zh,eng]of [['project','工程','Project'],['layers','图层','Layers']]){const b=button('drawerLeft-'+id,zh,eng,()=>openLeft(workspace.dataset.leftOpen!=='true'||leftView!==id,id));b.dataset.view=id;leftRail.append(b);}
     const toolsToggle=button('drawerTools','工具','Tools',()=>openRight(workspace.dataset.rightOpen!=='true'));toolsToggle.setAttribute('aria-controls',body.id);rail.append(toolsToggle);
     function prepare(action){if(action.id==='layers'){openLeft(true,'layers');return;}if(action.id==='checkpoints'||action.id==='preferences'){openLeft(true,'project');if(action.id==='checkpoints'&&node('workspaceVersions'))node('workspaceVersions').open=true;return;}if(action.id==='images'){openCategory('image');return;}if(SEARCH_ONLY.has(action.id))return;const id=canonical(action),panel={border:'#objectBorderDialog',rectify:'#imageRectifyDialog',color:'#imageColorDialog',links:'#imageLinksDialog',axes:'[data-axis-settings]'}[id],existing=panel&&bank.querySelector(panel),resume=existing&&!existing.hidden;openTool(id,en()?action.en:action.zh);if(resume){existing.querySelector('input:not(:disabled):not([type=hidden]),select:not(:disabled),textarea:not(:disabled)')?.focus({preventScroll:true});return true;}}
@@ -153,7 +231,7 @@ const StudioDrawerWorkspace=(()=>{
     function refresh(){const language=adapter.language();if(language===previousLanguage)return;previousLanguage=language;for(const [n,zh,eng]of labels){n.textContent=t(zh,eng);if(n.id==='drawerImmersive')n.title=t('隐藏／恢复两侧面板，保留当前视图','Hide / restore side panels, keeping the current view');}updateBar();leftTitle.textContent=leftView==='layers'?t('图层与对象','Layers & objects'):t('工程与版本','Project & versions');if(view==='catalog')openCategory(category);else if(active)title.textContent=en()?menus.find(x=>x.id===active).action.en:menus.find(x=>x.id===active).action.zh;syncNavigation();const toggle=rail.firstElementChild;if(toggle)toggle.title=workspace.dataset.rightOpen==='true'?t('隐藏工具面板','Hide the tool panel'):t('展开工具面板，继续刚才的设置','Show the tool panel and resume your settings');}
     adapter.hierarchy.onReveal=revealControl;
     refresh();openLeft(false);openCategory('style');
-    return {openTool,openCategory,openLeft,prepare,revealControl,refresh,paneFor,menus,bank,roots,destroy(){observer.disconnect();}};
+    return {openTool,openCategory,openLeft,prepare,revealControl,refresh,selection,paneFor,menus,bank,roots,destroy(){observer.disconnect();}};
   }
   return {create,catalog,canonical,SEARCH_ONLY};
 })();

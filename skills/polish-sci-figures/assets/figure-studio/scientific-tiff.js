@@ -85,6 +85,37 @@
     const source={schema:SCHEMA,name:String(name).slice(0,255),data,bytes,sha256,metadata};
     validateSources({scientificSources:{[sha256]:source}});return source;
   }
+  // Only trust measurements returned by a native decoder in this session.
+  // A project's stored metadata can be edited independently of the TIFF bytes.
+  const decodedScales=new Map();
+  const displayKey=record=>[record.sourceSha256,record.page,record.display.sha256].join('/');
+  function omeScale(metadata,record){
+    const ome=metadata?.ome,page=metadata?.pages?.[record?.page],display=record?.display;
+    if(!page?.supported||page.orientation!==1||!page.omePosition||!ome?.complete||!ome.planePositions?.[record.page]||
+       ome.sizes?.X!==page.width||ome.sizes.Y!==page.height||display?.resampled!==false||
+       display.size[0]!==page.width||display.size[1]!==page.height)return null;
+    const units=new Map([['nm',.001],['µm',1],['μm',1],['mm',1000]]);
+    const pitch=axis=>{
+      const name='PhysicalSize'+axis,value=ome.physicalSize?.[name],unit=ome.physicalSize?.[name+'Unit'];
+      if(typeof value!=='string'||!/^\+?(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?$/.test(value.trim()))return NaN;
+      return Number(value)*units.get(unit);
+    };
+    const x=pitch('X'),y=pitch('Y'),width=x*page.width;
+    if(!(x>0&&y>0&&Number.isFinite(y)&&Math.abs(x-y)<=x*1e-12&&width>=1e-9&&width<=1e12))return null;
+    return {widthUm:Number(width.toPrecision(15)),pixelUm:x,pixels:page.width,height:page.height};
+  }
+  function scaleSuggestion(owner,source,state){
+    const asset=owner.panels?.find(panel=>panel.id===source.panelId),record=asset?.analysis?.scientificImage;
+    if(!record||asset.analysis.imageRectification||asset.variants?.[source.variant]?.name!=='imported_scientific_tiff'||
+       state?.variant!==source.variant||state.locked||state.lockedElements?.[source.variant]?.includes(source.key)||
+       state.scales?.[source.variant]?.[source.key]||state.imageCalibrations?.[source.variant]?.[source.key]!=null||
+       Object.keys(state.edits?.[source.variant]?.[source.key]||{}).length||state.imageAdjustments?.[source.variant]?.[source.key]||
+       (source.orientation&&source.orientation!=='normal'))return null;
+    const decoded=decodedScales.get(displayKey(record));
+    if(!decoded||(source.widthPx!=null&&(source.widthPx!==decoded.pixels||source.heightPx!==decoded.height)))return null;
+    const saved=omeScale(owner.scientificSources?.[record.sourceSha256]?.metadata,record);
+    return saved&&saved.pixelUm===decoded.pixelUm&&saved.pixels===decoded.pixels&&saved.height===decoded.height?saved:null;
+  }
   function asset({name,source,result}){
     if(result.metadata.fileSha256!==source.sha256||!result.metadata.decodingVerified||result.metadata.fileBytes!==source.bytes)throw Error('TIFF result does not match the imported original');
     const {native,display}=result,page=source.metadata.pages[native?.page];
@@ -95,10 +126,16 @@
     const record={schema:SCHEMA,sourceSha256:source.sha256,page:native.page,nativeSamplesSha256:native.samplesSha256,
       display:{sha256:display.sha256,window:[...display.window],gamma:display.gamma,lut:display.lut,size:[...display.size],resampled:display.resampled,iccProfileSha256:display.iccProfileSha256||null,quantitative:false}};
     const resultAsset={name,variants:[{name:'imported_scientific_tiff',svg:`<svg xmlns="http://www.w3.org/2000/svg" width="${width}pt" height="${height}pt" viewBox="0 0 ${width} ${height}"><image width="${width}" height="${height}" href="${href}"/></svg>`,width,height,viewBox:[0,0,width,height],size:'original',preserveAspect:true}],initialVariant:0,recipe:{source:name},analysis:{scientificImage:record,import:{format:'tiff',displayOnly:true,page:native.page+1,nativeBits:page.bitsPerSample}},table:null,provenance:'user-scientific-image'};
-    validateSources({scientificSources:{[source.sha256]:source},panels:[resultAsset]});return resultAsset;
+    validateSources({scientificSources:{[source.sha256]:source},panels:[resultAsset]});
+    const scale=omeScale(result.metadata,record);
+    if(scale){
+      decodedScales.set(displayKey(record),scale);
+      if(decodedScales.size>128)decodedScales.delete(decodedScales.keys().next().value);
+    }
+    return resultAsset;
   }
   function nativeRecord(owner,panel){const record=panel?.analysis?.scientificImage;if(record)return record;const id=panel?.analysis?.scientificOrigin?.sourcePanelId;return typeof id==='string'?(owner.panels||[]).find(p=>p.id===id)?.analysis?.scientificImage||null:null;}
   function originFor(owner,panel){const record=panel?.analysis?.scientificImage;if(record)return {schema:ORIGIN_SCHEMA,sourcePanelId:panel.id,sourceSha256:record.sourceSha256,displaySha256:record.display.sha256};return panel?.analysis?.scientificOrigin?{...panel.analysis.scientificOrigin}:null;}
   function original(owner,panel){const record=nativeRecord(owner,panel);return record?owner.scientificSources?.[record.sourceSha256]||null:null;}
-  return Object.freeze({SCHEMA,ORIGIN_SCHEMA,MAX_BYTES,MAX_TOTAL,localEndpoint,validateSources,verifySources,digest,decodeBase64,sourceRecord,asset,nativeRecord,originFor,original});
+  return Object.freeze({SCHEMA,ORIGIN_SCHEMA,MAX_BYTES,MAX_TOTAL,localEndpoint,validateSources,verifySources,digest,decodeBase64,sourceRecord,asset,nativeRecord,originFor,original,scaleSuggestion});
 });

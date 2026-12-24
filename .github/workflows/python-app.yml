@@ -161,6 +161,7 @@ jobs:
         run: |
           node scripts/test_figure_discovery.cjs
           python scripts/test_figure_discovery.py
+          python scripts/test_studio_workbook.py
           node scripts/test_discovery_literature.cjs
           node scripts/test_studio_literature.cjs
       - name: Test relationship, timecourse, composition, and matrix families
@@ -395,6 +396,7 @@ jobs:
           node scripts/test_studio_experience_tools.cjs
           node scripts/test_studio_workspace_hierarchy.cjs
           node scripts/test_studio_drawer_workspace.cjs
+          node scripts/test_studio_quick_toolbar.cjs
           node scripts/test_studio_support.cjs
           node scripts/test_studio_component_style.cjs --dom --real
           node scripts/test_studio_component_controls.cjs --dom
@@ -452,6 +454,15 @@ jobs:
           node scripts/test_studio_compact_whitespace.cjs --dom
       - name: Prepare pinned Chromium for controlled update UI checks
         run: node .cache/mobile-local-spike/node_modules/playwright/cli.js install --with-deps chromium
+      - name: Verify worksheet selection, object shortcuts, batch edits and scale-bar recalibration
+        env:
+          NODE_PATH: ${{ github.workspace }}/.cache/mobile-local-spike/node_modules
+          STUDIO_TIFF_BROWSER: chromium
+        run: |
+          python scripts/test_studio_workbook.py --browser
+          python desktop/build_starter.py --out .cache/selection-checks/starter.html
+          node scripts/test_studio_selection_actions_browser.cjs .cache/selection-checks/starter.html
+          node scripts/test_studio_feedback_five_browser.cjs "file://$GITHUB_WORKSPACE/.cache/selection-checks/starter.html" .cache/selection-checks/feedback
       - name: Native TIFF display, retained sources, project Worker and submission profiles in real browser
         env:
           NODE_PATH: ${{ github.workspace }}/.cache/mobile-local-spike/node_modules

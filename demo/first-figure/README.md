@@ -39,7 +39,7 @@ With the [Python dependencies](../../requirements.txt) installed, run the follow
 python demo/first-figure/build.py
 ```
 
-The following command checks the column roles and group order and prints a plotting command. Run it in the suite directory with v1.6.9 or later.
+The following command checks the column roles and group order and prints a plotting command. Run it in the suite directory with v1.7.0 or later.
 
 ```bash
 python sci_figures.py route docs/media/demo-observations.csv --structure group-comparison --group group --value value --unit unit --design independent --order Control,Treatment --font "DejaVu Sans" --outdir results/first-figure

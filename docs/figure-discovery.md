@@ -1,6 +1,8 @@
 # Figure Discovery / 科研图表智能发现与推荐
 
-Figure Studio now starts from a table and a research question. Choose **数据与智能选图 / Data & discovery** above the canvas, or **智能选图 / Figure Discovery** on the welcome screen or in **图表类型 / Chart types**. Import CSV/TSV/XLSX (2 MB; 10,000 rows; 100 columns), or use the current workbench table. XLSX uses the local Python/WASM engine and the first sheet; export another sheet as CSV, or select it with CLI `--sheet`.
+Open **智能选图 / Figure Discovery** on the welcome screen or under **数据与图表 / Data & charts**. Use the current table or import CSV, TSV or XLSX (up to 2 MB, 10,000 data rows and 100 columns).
+
+For XLSX, choose the worksheet and the row containing column names. Excel rows start at 1. Check the preview before importing. The first sheet can contain instructions only. Store IDs with leading zeros as text. If the local workbook engine is unavailable, open the desktop edition or export the chosen sheet as CSV. In the CLI, `--sheet` accepts a worksheet name or a zero-based index.
 
 Confirm data level, design, experimental unit, outcome type, technical repeats and nesting. Review automatically suggested column roles. These suggestions do not establish biological independence. Long-format paired records require before/after labels in their true order. Continuous models are not automatically assigned to counts. A missing required value is reported rather than imputed.
 
