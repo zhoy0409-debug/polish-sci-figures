@@ -5698,7 +5698,6 @@ if (typeof document !== 'undefined') (async () => {
     if(focus&&result.errors.length)focusDataError(result.errors[0]);return result;
   }
   // Links belong to history states. Equal names, filenames or row counts never create a link.
-  function linkText(zh,en){return StudioI18n.language==='en'?en:zh;}
   function linkedIds(id){
     const key=state().panels[id]?.dataLink;
     return key?state().order.filter(k=>state().panels[k].dataLink===key):[id];
@@ -5708,11 +5707,11 @@ if (typeof document !== 'undefined') (async () => {
     const id=selectedPanel,source=panel(id);
     strip.hidden=!source?.recipe||!source.table?.rows;
     if(strip.hidden)return;
-    const n=linkedIds(id).length,t=linkText;
+    const n=linkedIds(id).length;
     $('dataLinks').disabled=dataBusy||!localEngine;
-    $('dataLinks').textContent=t('多图数据联动','Link charts');
-    $('dataLinkStatus').textContent=n>1?t(n+' 张图共用表格 · 确认后一起重算',n+' charts · review before updating'):t('可新增联动图或关联相同数据表','Add a view or link identical tables');
-    $('recomputeData').textContent=n>1?t('预览并更新 '+n+' 张图','Review '+n+' charts'):T('更新图形');
+    $('dataLinks').textContent=T('多图数据联动');
+    $('dataLinkStatus').textContent=n>1?T('{0} 张图共用表格 · 确认后一起重算',n):T('可新增联动图或关联相同数据表');
+    $('recomputeData').textContent=n>1?T('预览并更新 {0} 张图',n):T('更新图形');
     $('dataAutoUpdate').disabled=n>1;
     $('dataAutoUpdate').parentElement.hidden=n>1;
   }
@@ -5734,7 +5733,7 @@ if (typeof document !== 'undefined') (async () => {
     const unique=key&&index(before,true)&&index(after,true);
     const a=index(before,!!unique),b=index(after,!!unique);
     let added=0,removed=0,changed=0;
-    const samples=[],t=linkText;
+    const samples=[];
     for(const [id,row] of a){
       const next=b.get(id);
       if(!next){removed++;continue;}
@@ -5743,13 +5742,12 @@ if (typeof document !== 'undefined') (async () => {
       if(samples.length<4){
         const j=row.findIndex((v,k)=>v!==next[k]),col=j<0?row.length:j;
         const short=v=>String(v??'∅').slice(0,40);
-        samples.push((unique?key+' '+short(id):t('行 ','Row ')+id)+' · '+short(after[0][col]||before[0][col])+'   '+short(row[col])+' → '+short(next[col]));
+        samples.push((unique?key+' '+short(id):T('数据行 {0}',id))+' · '+short(after[0][col]||before[0][col])+'   '+short(row[col])+' → '+short(next[col]));
       }
     }
     for(const id of b.keys())if(!a.has(id))added++;
-    return [t('按'+(unique?key:'行位置')+'比较 · 新增 '+added+' 行，移除 '+removed+' 行，变更 '+changed+' 行',
-      'By '+(unique?key:'row position')+' · '+added+' added, '+removed+' removed, '+changed+' changed'),
-      ...(!sameDataRows([before[0]],[after[0]])?[t('表头有变化，请核对字段对应关系。','Headers changed. Verify column mapping.')]:[]),...samples];
+    return [T('按 {0} 比较 · 新增 {1} 行，移除 {2} 行，变更 {3} 行',unique?key:T('行位置'),added,removed,changed),
+      ...(!sameDataRows([before[0]],[after[0]])?[T('表头有变化，请核对字段对应关系。')]:[]),...samples];
   }
   function publishLinked(prepared,focusId,label,cleanId){
     const saved=axisDraftBindings(),draft=dataDrafts[cleanId];
@@ -5779,27 +5777,27 @@ if (typeof document !== 'undefined') (async () => {
   function openDataLinks(update=false){
     if(dataBusy||!localEngine||!panel(selectedPanel)?.recipe||!panel(selectedPanel)?.table?.rows)return;
     const id=selectedPanel,base=state(),owner=project,serial=dataSerial,source=panel(id),draft=dataDrafts[id];
-    const ids=linkedIds(id),linked=new Set(ids),t=linkText,group=base.panels[id].dataLink||'table-'+crypto.randomUUID();
+    const ids=linkedIds(id),linked=new Set(ids),group=base.panels[id].dataLink||'table-'+crypto.randomUUID();
     if(update&&(!draft||ids.length<2))return;
     clearTimeout(dataTimer);
     const box=document.createElement('dialog');box.id='dataLinkDialog';box.setAttribute('aria-labelledby','dataLinkTitle');
     const put=(tag,text,parent=box,cls='')=>{const el=document.createElement(tag);el.textContent=text;el.className=cls;parent.append(el);return el;};
-    put('h2',update?t('确认联动重算','Review linked update'):t('多图数据联动','Link charts')).id='dataLinkTitle';
+    put('h2',update?T('确认联动重算'):T('多图数据联动')).id='dataLinkTitle';
     if(update){
       const diff=put('div','',box,'linked-diff');
       for(const line of linkedDiff(source.table.rows,draft,source.recipe))put('div',line,diff);
-      put('p',t('各图沿用自己的图型与分析设置。全部成功才替换，可一次撤销。','Each chart keeps its own chart type and analysis. All charts update together in one undo step.'));
-    }else put('p',t('选择数据完全相同的小图，或从本表新增一张图后切换图型。取消勾选可解除联动。','Select charts with identical data, or add a view and switch its type. Uncheck a chart to unlink it.'));
+      put('p',T('各图沿用自己的图型与分析设置。全部成功才替换，可一次撤销。'));
+    }else put('p',T('选择数据完全相同的小图，或从本表新增一张图后切换图型。取消勾选可解除联动。'));
     const choices=new Map(),blocked=[],title=k=>(base.order.indexOf(k)+1)+' · '+panel(k).name+' · '+chartName(variant(k).name);
     const lock=k=>StudioPanelCommands.lockedReason(base,k)||base.panels[k].layoutLock;
     for(const k of (update?ids:[id,...base.order.filter(k=>k!==id)])){
       const asset=panel(k),p=base.panels[k],here=linked.has(k);
       if(!asset.recipe||!asset.table?.rows)continue;
-      let why=lock(k)?t('已锁定','Locked'):k!==id&&dataDrafts[k]?t('有未提交的草稿','Pending draft'):
-        !here&&linkedIds(k).length>1?t('属于其他联动组','Linked elsewhere'):
-        !sameDataRows(asset.table.rows,source.table.rows)?t('数据内容或顺序不同','Different values or order'):'';
-      if(update&&!why&&Object.values(p.insertedElements||{}).some(list=>list?.length))why=t('含粘贴的对象，请先备份并单独处理，以免丢失标注','Contains pasted objects. Back up and review separately to protect annotations.');
-      if(update&&!why&&!dataTableValidation(draft,asset.recipe,StudioGalleryContracts).valid)why=t('新表不符合此图的列要求','Incompatible columns or values');
+      let why=lock(k)?T('已锁定'):k!==id&&dataDrafts[k]?T('有未提交的草稿'):
+        !here&&linkedIds(k).length>1?T('属于其他联动组'):
+        !sameDataRows(asset.table.rows,source.table.rows)?T('数据内容或顺序不同'):'';
+      if(update&&!why&&Object.values(p.insertedElements||{}).some(list=>list?.length))why=T('含粘贴的对象，请先备份并单独处理，以免丢失标注');
+      if(update&&!why&&!dataTableValidation(draft,asset.recipe,StudioGalleryContracts).valid)why=T('新表不符合此图的列要求');
       const row=put('label','',box,'linked-row');
       if(!update){
         const input=document.createElement('input');input.type='checkbox';input.checked=here;input.disabled=k===id||!!why&&!here||!!p.locked;
@@ -5808,13 +5806,13 @@ if (typeof document !== 'undefined') (async () => {
       }
       const line=put('span',title(k),row);
       const record=p.statistics;
-      put('small',why||[k===id?t('当前图','Current chart'):'',record&&(!record.config||record.stale||record.binding!=='current')?
-        t('原统计结果将标为过期，需重新确认','Previous statistics will require review'):t('根据表格重算','Recalculate from table')].filter(Boolean).join(' · '),line);
+      put('small',why||[k===id?T('当前图'):'',record&&(!record.config||record.stale||record.binding!=='current')?
+        T('原统计结果将标为过期，需重新确认'):T('根据表格重算')].filter(Boolean).join(' · '),line);
       if(why)blocked.push(k);
     }
     let view;
     if(!update&&!draft&&!lock(id)&&base.order.length<24){
-      const label=put('label',t('新增图的图型','New chart type'),box,'linked-row');
+      const label=put('label',T('新增图的图型'),box,'linked-row');
       view=put('select','',label);view.id='linkedChartType';
       const seen=new Set(),current=variant(id);
       // Virtual gallery and ROC choices require a separate render. Only offer ready views here.
@@ -5828,39 +5826,39 @@ if (typeof document !== 'undefined') (async () => {
     }
     const status=put('div','');status.setAttribute('role','status');
     const footer=put('footer',''),abort=new AbortController();
-    const ensure=()=>{if(!box.open||state()!==base||project!==owner||serial!==dataSerial||id!==selectedPanel||dataDrafts[id]!==draft||fileImportSession)throw Error(t('工程已变化，请重新打开。','Project changed. Reopen to review.'));};
+    const ensure=()=>{if(!box.open||state()!==base||project!==owner||serial!==dataSerial||id!==selectedPanel||dataDrafts[id]!==draft||fileImportSession)throw Error(T('工程已变化，请重新打开。'));};
     const action=(key,label,fn)=>{
       const b=put('button',label,footer);b.id=key;b.type='button';
       b.onclick=async()=>{try{ensure();await fn();box.close();}catch(e){if(box.open)status.textContent=e.message;}};
       return b;
     };
-    const cancel=put('button',t('取消','Cancel'),footer);cancel.onclick=()=>box.close();
+    const cancel=put('button',T('取消'),footer);cancel.onclick=()=>box.close();
     box.onclose=()=>{abort.abort();box.remove();};
     if(!update){
-      const clone=action('addLinkedChart',t('新增联动图','Add linked chart'),()=>{
+      const clone=action('addLinkedChart',T('新增联动图'),()=>{
         const target=availableFigureImportTarget(),asset=copy(source);
-        asset.name=source.name+t(' · 联动图',' · linked');asset.initialVariant=view?.value?Number(view.value):base.panels[id].variant;
+        asset.name=source.name+T(' · 联动图');asset.initialVariant=view?.value?Number(view.value):base.panels[id].variant;
         if(asset.recipe.studio_view)asset.recipe.studio_view=asset.variants[asset.initialVariant].name;
         const prepared=installAsset(asset,target.oldId,target.cell,'',false,false,false,null,{prepareOnly:true});
         const p=prepared.state.panels[prepared.panelId];
         prepared.state.panels[id].dataLink=p.dataLink=group;
         if(base.panels[id].statistics)p.statistics=copy(base.panels[id].statistics);
-        publishLinked(prepared,prepared.panelId,t('已新增联动图，可切换图型','Linked chart added. Choose a chart type.'));
+        publishLinked(prepared,prepared.panelId,T('已新增联动图，可切换图型'));
       });
       clone.disabled=!!draft||!!lock(id)||base.order.length>=24;
-      const save=action('saveDataLinks',t('保存联动设置','Save links'),()=>{
+      const save=action('saveDataLinks',T('保存联动设置'),()=>{
         const next=copy(base),keys=[...choices].filter(([,el])=>el.checked).map(([k])=>k);
         for(const [k,input]of choices){
           if(input.checked&&keys.length>1)next.panels[k].dataLink=group;
           else if(linked.has(k))delete next.panels[k].dataLink;
         }
-        if(!commit(next,t('联动设置已保存','Chart links saved')))throw Error($('status').textContent);
-        if(draft)$('dataEditStatus').textContent=t('请点击更新按钮核对变更。','Click Update to review your draft.');
+        if(!commit(next,T('联动设置已保存')))throw Error($('status').textContent);
+        if(draft)$('dataEditStatus').textContent=T('请点击更新按钮核对变更。');
       });
       save.className='primary';save.disabled=!!base.panels[id].locked;
-      if(draft)status.textContent=t('有草稿时可调整联动范围。新增图前请先更新或撤销草稿。','Review or discard the draft before adding a new view.');
+      if(draft)status.textContent=T('有草稿时可调整联动范围。新增图前请先更新或撤销草稿。');
     }else{
-      const apply=action('confirmLinkedUpdate',t('一起更新 '+ids.length+' 张图','Update '+ids.length+' charts'),async()=>{
+      const apply=action('confirmLinkedUpdate',T('一起更新 {0} 张图',ids.length),async()=>{
         if(dataBusy||blocked.length)return;
         dataBusy=true;apply.disabled=true;
         try{
@@ -5869,24 +5867,24 @@ if (typeof document !== 'undefined') (async () => {
             ensure();
             const asset=panel(k),current=variant(k),record=base.panels[k].statistics;
             const statistics=record?.binding==='current'&&!record.stale?record.config:undefined;
-            status.textContent=t('正在重算 ','Rendering ')+(assets.size+1)+' / '+ids.length+' · '+title(k);
+            status.textContent=T('正在重算 ')+(assets.size+1)+' / '+ids.length+' · '+title(k);
             const response=await engineFetch(localEngine.endpoint,{method:'POST',signal:abort.signal,
               headers:{'Content-Type':'application/json','X-Studio-Token':localEngine.token},body:JSON.stringify({recipe:asset.recipe,rows:draft,statistics})});
             const result=await response.json();ensure();
             if(!response.ok)throw Error(title(k)+' · '+result.error);
             const fresh=result.panel;
             const vi=fresh.variants.findIndex(v=>v.name===current.name&&(v.size||'original')===(current.size||'original'));
-            if(vi<0||!sameDataRows(fresh.table?.rows,draft)||statistics&&!fresh.statistics)throw Error(title(k)+t(' · 图型、数据或统计结果不匹配，整组保持原样。',' · The chart, data or statistics did not match. No changes applied.'));
+            if(vi<0||!sameDataRows(fresh.table?.rows,draft)||statistics&&!fresh.statistics)throw Error(title(k)+T(' · 图型、数据或统计结果不匹配，整组保持原样。'));
             fresh.initialVariant=vi;fresh.name=asset.name;assets.set(k,fresh);
           }
           const {prepared,focusId,warnings}=stageLinked(ids,assets);
           ensure();
-          publishLinked(prepared,focusId,t('已同步更新 '+ids.length+' 张图','Updated '+ids.length+' linked charts')+' '+warnings,id);
-          $('dataEditStatus').textContent=t('整组已更新，可一次撤销。','Linked update complete. Undo once to restore all.');
+          publishLinked(prepared,focusId,T('已同步更新 {0} 张图',ids.length)+' '+warnings,id);
+          $('dataEditStatus').textContent=T('整组已更新，可一次撤销。');
         }finally{dataBusy=false;apply.disabled=false;refreshLinkStrip();paintDataValidation();}
       });
       apply.className='primary';apply.disabled=blocked.length>0;
-      if(blocked.length)status.textContent=t('无法一起更新。请先处理标记的问题，或在“多图数据联动”调整范围。','Resolve the issues above or change the linked charts first.');
+      if(blocked.length)status.textContent=T('无法一起更新。请先处理标记的问题，或在“多图数据联动”调整范围。');
     }
     document.body.append(box);box.showModal();
   }
@@ -5909,7 +5907,7 @@ if (typeof document !== 'undefined') (async () => {
     const background=target?.background===true,id=background?target.id:selectedPanel;
     if(state().panels[id]?.dataLink&&linkedIds(id).length>1){
       if(target?.review)openDataLinks(true);
-      else if(selectedPanel===id&&dataDrafts[id])$('dataEditStatus').textContent=linkText('将影响多张图，请点击“预览并更新”核对。','Review the linked charts before applying.');
+      else if(selectedPanel===id&&dataDrafts[id])$('dataEditStatus').textContent=T('将影响多张图，请点击“预览并更新”核对。');
       return;
     }
     if(dataBusy||!localEngine||!state().order.includes(id)||!dataDrafts[id])return;const serial=dataSerial,projectId=project.id,ownerHistory=history,draft=dataDrafts[id],rows=copy(draft),source=panel(id),initialVariant=state().panels[id].variant,oldName=variant(id).name,oldSize=variant(id).size||'original',record=state().panels[id].statistics,statistics=record?.binding==='current'&&!record.stale?record.config:undefined,statisticsSnapshot=JSON.stringify(record);
@@ -5935,7 +5933,7 @@ if (typeof document !== 'undefined') (async () => {
   $('discardData').onclick=()=>{delete dataDrafts[selectedPanel];dataSerial++;clearTimeout(dataTimer);persist();renderDataEditor();$('dataEditStatus').textContent=T('已恢复上次有效数据');};
   $('recomputeData').onclick=()=>{
     if(!dataDrafts[selectedPanel]&&dataRows()){
-      if(linkedIds(selectedPanel).length>1){$('dataEditStatus').textContent=linkText('联动数据没有待应用的更改。','No pending changes to linked charts.');return;}
+      if(linkedIds(selectedPanel).length>1){$('dataEditStatus').textContent=T('联动数据没有待应用的更改。');return;}
       dataDrafts[selectedPanel]=copy(dataRows());dataSerial++;refreshDataExport();
     }
     recomputeData({review:true});
@@ -6699,7 +6697,7 @@ if (typeof document !== 'undefined') (async () => {
       },
       layoutPlan(kind,order=state().order){const s=state();if(order.length!==s.order.length||new Set(order).size!==order.length||order.some(id=>!s.order.includes(id)))throw Error(T('规划小图与工程不匹配'));const base=copy(s);base.order=[...order];if(s.order.some(id=>s.panels[id].locked||s.panels[id].layoutLock||Object.values(s.panels[id].lockedElements||{}).some(keys=>keys.length)))throw Error(T('排版涉及已锁定内容，请使用现有母版控件逐项调整或先解锁。'));if(s.masterFrame)throw Error(T('当前母版已裁切，请先在母版控件恢复完整边界再预览新排版。'));const count=s.order.length,columns=kind==='portrait'?1:kind==='focus'&&count>2?3:Math.min(2,count),rows=kind==='focus'&&count>2?Math.max(2,Math.ceil((count+3)/3)):Math.ceil(count/columns),next=matchSizes(arrange(base,rows,columns,kind==='focus'&&count>2?'hero':'regular'));if(!s.typography)delete next.typography;validateState(next,project);return next;},
       tidyLayout(gap){
-        if(original||dataBusy||Object.keys(dataDrafts).length)throw Error(StudioI18n.language==='en'?'Finish pending edits and leave comparison mode.':'请先确认数据修改并退出原图对照。');
+        if(original||dataBusy||Object.keys(dataDrafts).length)throw Error(T('请先确认数据修改并退出原图对照。'));
         const result=StudioPanelCommands.tidyGrid(state(),gap,s=>layout(s));
         validateState(result.state,project);
         return {...result,gaps:panelGaps(result.state)};
