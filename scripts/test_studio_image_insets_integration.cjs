@@ -30,6 +30,13 @@ const controller=Controller.create({core,ui:{create:()=>({refresh(){},cancel(){}
 let checks=0;function pass(label){checks++;console.log('PASS '+label);}
 (async()=>{
  ctx.validateProject(project);helpers.validateState(state,project);
+ const recorded=copy(state),record={method:'ome',widthUm:120,widthPx:1200,heightPx:800,pixelUm:.1};
+ recorded.panels['panel-1'].calibrationRecords={0:{e1:record}};helpers.validateState(recorded,project);
+ for(const bad of [{pixelUm:.2},{widthUm:100},{method:'unverified'},{unexpected:'x'}]){
+  recorded.panels['panel-1'].calibrationRecords[0].e1={...record,...bad};
+  assert.throws(()=>helpers.validateState(recorded,project),/比例尺/);
+ }
+ pass('legacy widths remain valid and calibration records must agree with saved dimensions');
  for(const alter of [a=>a.source.variant=2,a=>a.source.widthPx=1.5,a=>a.roi.x=.95,a=>a.connector='yes',a=>a.scaleLengthUm=-1]){const bad=copy(state);alter(bad.overlays[0]);assert.throws(()=>helpers.validateState(bad,project));}
  for(const value of [0,-1,NaN,1e13]){const bad=copy(state);bad.panels['panel-1'].imageCalibrations[0].e1=value;assert.throws(()=>helpers.validateState(bad,project));}
  const history=new helpers.History(project.initialState);history.commit(state);const moved=copy(state);moved.overlays[0].x=.6;history.commit(moved);history.undo();assert.deepEqual(history.current,state);

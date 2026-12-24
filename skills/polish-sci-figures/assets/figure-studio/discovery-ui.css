@@ -25,6 +25,11 @@
 .discovery-workbook:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:var(--fs-space-2)}
 .discovery-workbook label:not([hidden]){display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:var(--fs-space-2);margin:0}
 .discovery-workbook #discoveryWorkbookStatus{margin:0}
+.discovery-review:empty{display:none}
+.discovery-review:not(:empty){display:grid;grid-template-columns:minmax(0,1fr);gap:var(--fs-space-2);padding:var(--fs-space-3);border-radius:var(--fs-radius-lg);background:var(--fs-surface-raised);border:1px solid var(--fs-stroke-default)}
+.discovery-workbook .discovery-review label:not([hidden]){grid-template-columns:minmax(0,1fr);font-weight:600}
+.discovery-review p{margin:0;font-size:var(--fs-font-xs);color:var(--fs-text-secondary)}
+.discovery-review select{font-weight:400;text-overflow:ellipsis}
 .discovery-workbook label[hidden],.discovery-workbook[hidden],.discovery-sample:empty{display:none}
 .discovery-workbook select,.discovery-workbook input{width:100%;min-width:0;box-sizing:border-box}
 .discovery-sample{overflow:auto;max-width:100%;border:1px solid var(--fs-stroke-default);border-radius:var(--fs-radius-lg)}

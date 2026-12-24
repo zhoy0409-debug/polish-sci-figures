@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.8.0 — Figure Studio 0.4.0
+
+- Review simple zero-padded Excel identifiers, hidden rows and formula results before importing. The command-line discovery tools also flag workbook issues.
+- Link charts explicitly to the same table, compare changes and recompute the group in one undoable operation.
+- Preview and copy chart styles across panels, align within an existing grid and keep locked positions.
+- Retain image calibration provenance and share a calibration with individually selected compatible images after confirming acquisition conditions.
+- Run a preflight from export controls and locate supported data, annotation, resolution and styling issues.
+- Cache macOS dependency downloads per architecture, allow one-architecture retries and run bounded native library probes in parallel.
+
 ## v1.7.0 — Figure Studio 0.3.0
 
 - Show relevant editing shortcuts for images, linked insets, text, data charts and multiple selections. Apply colour adjustments to selected images together.

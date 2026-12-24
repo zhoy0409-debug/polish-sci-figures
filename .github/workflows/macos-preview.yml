@@ -1,13 +1,21 @@
-name: macOS local preview (manual)
+name: macOS local preview
 
 on:
   workflow_dispatch:
+    inputs:
+      architecture:
+        description: Build both previews or retry one architecture
+        type: choice
+        default: both
+        options: [both, arm64, x86_64]
   push:
-    branches: [release-v1.7.0, codex/macos-local-preview, codex/skill-suite-1.6.0]
+    branches: [release-v1.8.0, codex/macos-local-preview, codex/skill-suite-1.6.0]
     paths:
       - 'desktop/**'
       - 'skills/**'
       - 'requirements.txt'
+      - 'scripts/run_macos_browser_acceptance.py'
+      - 'scripts/macos_window_probe.swift'
       - '.github/workflows/macos-preview.yml'
 
 permissions:
@@ -16,19 +24,21 @@ permissions:
 jobs:
   preview:
     name: Local macOS preview (${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
+    timeout-minutes: 95
+    concurrency:
+      group: mac-preview-${{ github.ref }}-${{ matrix.arch }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Official runner labels: https://docs.github.com/actions/reference/runners/github-hosted-runners
-          - runner: macos-15
-            arch: arm64
-          - runner: macos-15-intel
-            arch: x86_64
+        arch: ${{ fromJSON(inputs.architecture == 'arm64' && '["arm64"]' || inputs.architecture == 'x86_64' && '["x86_64"]' || '["arm64","x86_64"]') }}
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_CACHE: ${{ github.workspace }}/.cache/brew
+      PIP_CACHE_DIR: ${{ github.workspace }}/.cache/pip
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/installed-browsers
       MPLBACKEND: Agg
       OPENBLAS_NUM_THREADS: "1"
       OMP_NUM_THREADS: "1"
@@ -37,9 +47,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Restore downloads for this architecture
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/brew/downloads
+            .cache/pip
+            .cache/mac-npm
+          key: fs-mac15-${{ matrix.arch }}-py312-${{ hashFiles('desktop/requirements-build.txt', 'requirements.txt', '.github/workflows/macos-preview.yml') }}
+          restore-keys: |
+            fs-mac15-${{ matrix.arch }}-py312-
       - name: Install headed browser acceptance runtime
         run: |
-          npm install --prefix .cache/mac-browser --ignore-scripts --no-audit --no-fund --save-exact playwright@1.62.1
+          npm install --prefix .cache/mac-browser --cache .cache/mac-npm --prefer-offline --ignore-scripts --no-audit --no-fund --save-exact playwright@1.62.1
           node .cache/mac-browser/node_modules/playwright/cli.js install chromium webkit
       - name: Install native Python and matching Tk
         shell: bash
@@ -81,6 +101,7 @@ jobs:
       - name: Collect preview only after successful checks
         uses: actions/upload-artifact@v4
         with:
+          overwrite: true
           name: figure-studio-macos-${{ matrix.arch }}-unsigned-preview
           retention-days: 14
           if-no-files-found: error
@@ -92,6 +113,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
+          overwrite: true
           name: figure-studio-macos-${{ matrix.arch }}-diagnostics
           retention-days: 14
           if-no-files-found: ignore

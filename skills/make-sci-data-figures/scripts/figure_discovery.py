@@ -11,11 +11,13 @@ def discover(rows,declarations=None,goal='auto'):
     return json.loads(result.stdout)
 
 def command(args):
-    sys.path.insert(0,str(ROOT));from sci_figures import read_table
+    sys.path.insert(0,str(ROOT));from sci_figures import read_table, excel_warnings
     frame=read_table(Path(args.input),args.sheet,preserve_text=True).fillna('')
     rows=[list(map(str,frame.columns)),*frame.astype(str).values.tolist()]
     declarations=json.loads(Path(args.context).read_text(encoding='utf-8-sig')) if args.context else {}
     result=discover(rows,declarations,args.goal)
+    warnings=excel_warnings(args.input,args.sheet)
+    if warnings:result['workbook_warnings']=warnings
     if args.out:
         dest=Path(args.out)
         if dest.exists():raise ValueError('Output already exists; choose a new output directory')

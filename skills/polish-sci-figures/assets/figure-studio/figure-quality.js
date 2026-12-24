@@ -89,10 +89,117 @@
     });
   }
   const intersection=(a,b)=>Math.max(0,Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x))*Math.max(0,Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y));
+  // Keep source cells, subject identifiers and statistical payloads out of
+  // the measurement worker. Count units only for an explicit independent,
+  // one-complete-row-per-unit design. Other designs require source review.
+  function bindingSummary(analysis,recipe,rows){
+    const order=analysis?.group_order,counts=analysis?.group_n;
+    const primary=analysis?.primary_test?.p_value;
+    const record={invalidP:primary!=null&&(!Number.isFinite(primary)||primary<0||primary>1)};
+    if(!Array.isArray(order)||order.length<2||order.length>100||new Set(order).size!==order.length||!order.every(v=>typeof v==='string'&&v.length&&v.length<=200))return record;
+    record.groups=order.map(name=>({name,n:counts&&Object.hasOwn(counts,name)&&Number.isSafeInteger(counts[name])?counts[name]:null}));
+    if(!Array.isArray(rows)||rows.length<2||rows.length>10001||!Array.isArray(rows[0])||analysis.design!=='independent'||recipe?.design!=='independent'||analysis.rows_dropped_for_missing_group_or_outcome!==0)return record;
+    const cols=[recipe.group,recipe.subject,recipe.value];
+    if(!cols.every(name=>typeof name==='string'&&name&&rows[0].filter(v=>v===name).length===1)||new Set(cols).size!==3)return record;
+    const [g,u,y]=cols.map(name=>rows[0].indexOf(name)),tallies=new Map(order.map(name=>[name,0])),units=new Set();
+    for(const row of rows.slice(1)){
+      if(!Array.isArray(row))return record;
+      const group=row[g],unit=String(row[u]??'').trim(),value=String(row[y]??'').trim();
+      if(!tallies.has(group)||!unit||units.has(unit)||!value||!Number.isFinite(Number(value)))return record;
+      units.add(unit);tallies.set(group,tallies.get(group)+1);
+    }
+    for(const group of record.groups)group.observed=tallies.get(group.name);
+    return record;
+  }
+  // The worst effective resolution is determined by the largest singular
+  // value of the source-pixel to output-point transform, even after rotation.
+  function effectiveDpi(m,scale,sx,sy){
+    const a=m.a*sx*scale,b=m.b*sx*scale,c=m.c*sy*scale,d=m.d*sy*scale;
+    const stretch=(Math.hypot(a+d,b-c)+Math.hypot(a-d,b+c))/2;
+    return stretch>0&&Number.isFinite(stretch)&&Math.abs(a*d-b*c)>1e-16?72/stretch:null;
+  }
+  function scientificChecks(manifest,add,coverage){
+    const panels=manifest.panels||[],colors=new Map(),names=new Map();
+    let groups=0,marks=0,checkedN=0,recordedN=0,annotations=0;
+    const issue=(code,item,zh,en,extra={})=>add(code,item,zh,{english:en,severity:'warning',...extra});
+    const normal=s=>s.trim().replace(/\s+/g,' ');
+    for(const panel of panels){
+      const item={id:panel.id,target:{panel:panel.id}},bound=panel.bound&&!panel.stale;
+      if(panel.reflowPending)issue('pending-layout',item,'排版更新尚未完成，请在图形重排后再次检查。','Layout is still updating. Review again after reflow.');
+      if(panel.draft)issue('data-draft',item,'数据表有未应用的修改。本次检查使用画布上已确认的数据，请先应用或撤销草稿。','The table has pending edits. This review uses committed data. Apply or discard the draft.');
+      if(panel.linkChanged)issue('linked-data',item,'关联小图使用的表格内容不一致，请核对数据来源。','Linked panels have different table content. Check their sources.');
+      if(panel.scaleWarning)issue('scale-unavailable',item,'原图比例尺无法绘制，请检查标定和裁剪范围。','A source bar cannot be rendered. Check calibration and crop bounds.');
+      if(panel.annotationRequested){
+        annotations++;
+        if(!panel.annotationAvailable||!panel.renderedAnnotations)issue('missing-annotation',item,'已设置统计标注，成图中未找到可见的绑定结果。请检查数据和标注位置。','Statistical annotations are enabled but no bound result is visible. Check the data and annotation placement.');
+      }
+      if(!bound)continue;
+      if(panel.binding?.invalidP)issue('invalid-p',item,'绑定的主检验 P 值不在 0 至 1 范围内，请检查分析记录。','The recorded primary test has an invalid P value. Check the analysis record.');
+      for(const group of panel.binding?.groups||[]){
+        groups++;
+        const match=panel.visibleGroups?.find(g=>g.name===group.name);
+        const current=match?.labelTarget?{id:panel.id,target:match.labelTarget}:item;
+        if(group.n!=null){
+          recordedN++;
+          if(group.observed!=null){
+            checkedN++;
+            if(group.n!==group.observed)issue('sample-size',current,'组「'+group.name+'」记录的样本量为 '+group.n+'，绑定表格中有 '+group.observed+' 个不同的实验单位。请核对。','Group “'+group.name+'” has recorded n = '+group.n+' but the bound table contains '+group.observed+' distinct units. Check the analysis.');
+          }
+        }
+        if(!match)continue;
+        const label=match.label&&normal(match.label);
+        if(label){
+          const sample=label.match(/^(.+?)\s*[（(]\s*n\s*=\s*(\d+)\s*[)）]$/i);
+          const display=sample&&normal(sample[1])===normal(group.name)?normal(sample[1]):label;
+          if(display!==normal(group.name)){
+            const key=normal(group.name),prior=names.get(key);
+            issue('group-label',current,'显示名称「'+label+'」与绑定组名「'+group.name+'」不同，请核对是否为有意改名。','The displayed label “'+label+'” differs from the bound group “'+group.name+'”. Confirm the rename.',{severity:'review',related:prior?.target});
+          }else if(sample&&group.n!=null&&Number(sample[2])!==group.n){
+            issue('sample-label',current,'「'+label+'」与绑定记录中的 n = '+group.n+' 不符，请核对图内标注。','“'+label+'” differs from the recorded n = '+group.n+'. Check the sample label.');
+          }
+          if(!names.has(normal(group.name)))names.set(normal(group.name),current);
+        }
+        if(!match.paint)continue;
+        marks++;
+        const prior=colors.get(group.name),target=match.paintTarget||item.target;
+        if(!prior)colors.set(group.name,{paint:match.paint,target,id:panel.id});
+        else if(prior.id!==panel.id&&prior.paint!==match.paint)issue('group-colour',{id:panel.id,target},'同名组「'+group.name+'」使用了 '+prior.paint+' 和 '+match.paint+'。若两处含义相同，请统一颜色。','Group “'+group.name+'” uses '+prior.paint+' and '+match.paint+'. Check whether these groups should share a colour.',{related:prior.target,severity:'review'});
+      }
+    }
+    const cover=(check,title,status,detail,english)=>coverage.push({check,title,status,detail,english});
+    if(panels.length){
+      cover('分组名称与颜色','Group names and colours',marks?'partial':'unverifiable',
+        '绑定分组 '+groups+' 个，其中 '+marks+' 个有明确的成图标记颜色。仅比对有绑定的分类标签和同名组，不推断组别等价。',
+        groups+' bound groups, '+marks+' with identifiable marker colours. Only bound category labels and matching group names are compared. Group equivalence requires review.');
+      cover('样本量与标注','Sample counts and annotations',checkedN||annotations?'partial':'unverifiable',
+        '记录样本量 '+recordedN+' 组，可按独立实验单位核对 '+checkedN+' 组。检查了 '+annotations+' 张小图的统计标注显示状态。未重算检验。',
+        'Recorded counts for '+recordedN+' groups. Checked '+checkedN+' against distinct independent units and annotation visibility on '+annotations+' panels. No tests were recomputed.');
+    }
+    const images=manifest.images||[],dpi=manifest.output?.dpi;
+    let measured=0,calibrated=0,minimum=null;
+    for(const image of images){
+      const effective=image.dpi;
+      if(!Number.isFinite(effective)||effective<=0)continue;
+      measured++;minimum=Math.min(minimum??Infinity,effective);
+      if(Number.isFinite(dpi)&&effective<dpi-1)issue('image-dpi',image,'该图像在成图中约为 '+Math.round(effective)+' dpi，低于目标 '+dpi+' dpi。请检查原图像素或缩小显示尺寸。','Effective resolution is about '+Math.round(effective)+' dpi against a target of '+dpi+' dpi. Check source pixels or reduce display size.',{dpi:effective,threshold:dpi,severity:'review'});
+    }
+    for(const image of images)if(image.widthUm>0)calibrated++;
+    for(const inset of manifest.insetWarnings||[])issue('scale-unavailable',inset,'放大图的原图或比例尺不可用。请检查关联原图、标定和放大窗大小。','The linked image or scale bar is unavailable. Check the source, calibration and inset size.');
+    if(images.length){
+      cover('图像有效分辨率','Effective image resolution',!measured?'unverifiable':measured===images.length?'measured':'partial',
+        '可测 '+measured+' / '+images.length+' 处图像'+(measured?'，最低约 '+Math.round(minimum)+' dpi':'')+'。按嵌入像素和实际输出尺寸计算，不能识别此前的插值放大。',
+        measured+' of '+images.length+' images measured'+(measured?', minimum about '+Math.round(minimum)+' dpi':'')+'. Based on embedded pixels and final size. Prior resampling cannot be detected.');
+      cover('比例尺与原图','Scale and source',calibrated?'partial':'unverifiable',
+        calibrated+' / '+images.length+' 处图像有工程标定记录。放大图沿用原图标定。未验证仪器参数、印在图片中的标尺或图像真实性。',
+        calibrated+' of '+images.length+' images have project calibration. Insets inherit source calibration. Instrument settings, flattened bars and image authenticity are not verified.');
+    }
+    return {groups,marks,checkedN,recordedN,annotations,images:images.length,measured,minimumDpi:minimum,calibrated};
+  }
   function inspect(manifest,settings={}){
     const p=profile(settings),issues=[],items=manifest.items||[],paper=manifest.paper;let findingCount=0;
     if(!paper||!['x','y','width','height'].every(k=>Number.isFinite(paper[k]))||paper.width<=0||paper.height<=0)throw Error('缺少真实画布测量');
     const add=(code,item,message,extra={})=>{findingCount++;if(issues.length<2000)issues.push({id:code+':'+item.id+':'+findingCount,code,severity:'review',target:item.target||null,message,...extra});};
+    const coverage=[],scientific=scientificChecks(manifest,add,coverage);
     const texts=[],buckets=new Map(),pairs=new Set(),cell=36;
     let pairLimit=false,comparisons=0;
     for(const item of items){
@@ -121,15 +228,15 @@
     const vision=colorConflicts(painted.keys()),byVision=new Map();for(const c of vision.conflicts){if(!byVision.has(c.vision))byVision.set(c.vision,[]);byVision.get(c.vision).push(c);}
     const visionNames={protan:'红色盲',deutan:'绿色盲',tritan:'蓝色盲',grayscale:'灰度'};
     for(const [name,hits]of byVision)add('color-merge',painted.get(hits[0].first),`${visionNames[name]}视觉下有 ${hits.length} 对颜色难以区分：${hits.slice(0,4).map(c=>c.first+' / '+c.second).join('，')}。若颜色承担分组含义，请增加形状、线型或直接标注。`,{vision:name,conflicts:hits.slice(0,20),count:hits.length});
-    const coverage=[{check:'最终尺寸、可测文字和线条',status:'measured',detail:`${items.length} 个可测对象；${texts.length} 段文字。`},{check:'文字相交',status:pairLimit?'partial':'measured',detail:pairLimit?'达到空间比较上限；结果不代表完整检查。':'外接框筛查，需人工确认。'},{check:'文字与背景对比',status:items.some(i=>i.kind==='text'&&i.background&&i.opaque)?'partial':'unverifiable',detail:'只检查已测得的均匀不透明背景；图片、渐变及复杂遮挡不作推断。'},{check:'色觉与灰度区分',status:!painted.size?'unverifiable':vision.complete?'measured':'partial',detail:vision.complete?'按声明颜色模拟；不判断颜色是否承担分组含义，也不含图片与渐变。':'颜色较多，按连续色标处理，未逐对比较。'}];
+    coverage.unshift({check:'最终尺寸、可测文字和线条',status:'measured',detail:`${items.length} 个可测对象；${texts.length} 段文字。`},{check:'文字相交',status:pairLimit?'partial':'measured',detail:pairLimit?'达到空间比较上限；结果不代表完整检查。':'外接框筛查，需人工确认。'},{check:'文字与背景对比',status:items.some(i=>i.kind==='text'&&i.background&&i.opaque)?'partial':'unverifiable',detail:'只检查已测得的均匀不透明背景；图片、渐变及复杂遮挡不作推断。'},{check:'色觉与灰度区分',status:!painted.size?'unverifiable':vision.complete?'measured':'partial',detail:vision.complete?'按声明颜色模拟；不判断颜色是否承担分组含义，也不含图片与渐变。':'颜色较多，按连续色标处理，未逐对比较。'});
     for(const panel of manifest.panels||[]){const a=panel.analysis;coverage.push({panel:panel.id,check:'统计与数据设计',status:panel.bound?'recorded':'unverifiable',detail:panel.bound?'存在结构化数据与分析记录；本预检不重新验证模型假设或证明统计正确。':'缺少可核对的结构化数据绑定，无法从图像确认独立性、配对、重复类型或误差含义。'});if(panel.stale)add('stale-statistics',{id:panel.id,target:{panel:panel.id}},'当前统计记录已过期，请按当前数据重新核对或计算。',{severity:'warning'});if(panel.bound&&a?.primary_estimand?.ci95){const ci=a.primary_estimand.ci95;if(!Array.isArray(ci)||ci.length!==2||!ci.every(Number.isFinite)||ci[0]>ci[1])add('invalid-interval',{id:panel.id,target:{panel:panel.id}},'绑定的置信区间无效；请返回数据分析核查。',{severity:'warning'});}}
     if(findingCount>issues.length)coverage.push({check:'报告容量',status:'partial',detail:`已检测 ${findingCount} 项，保留前 2000 项；请分批修正后重新检查。`});
     if(manifest.unmeasured)coverage.push({check:'无法测量的对象',status:'partial',detail:`${manifest.unmeasured} 个对象无法获得可靠几何，不作为通过项目。`});
     if(manifest.unverifiedClips)coverage.push({check:'复杂裁切',status:'partial',detail:`${manifest.unverifiedClips} 个对象的复杂裁切无法可靠核实；保留原始外接框供人工检查。`});
-    return {schema:VERSION,profile:p,paper,issues,coverage,summary:{objects:items.length,texts:texts.length,issues:findingCount,reportedIssues:issues.length,overlapComplete:!pairLimit},limitations:['文字相交为外接框筛查，不是逐像素遮挡认证。','不从文字或图片猜测样本单位、误差棒含义、标定或统计模型。','检查结果对应本次快照；编辑或改变导出尺寸后需要重新检查。']};
+    return {schema:VERSION,profile:p,paper,issues,coverage,scientific,output:manifest.output,images:manifest.images,summary:{objects:items.length,texts:texts.length,issues:findingCount,reportedIssues:issues.length,overlapComplete:!pairLimit},limitations:['文字相交为外接框筛查，不是逐像素遮挡认证。','不从文字或图片猜测样本单位、误差棒含义、标定或统计模型。','检查结果对应本次快照；编辑或改变导出尺寸后需要重新检查。']};
   }
   function rgb(value){const match=/^rgba?\(\s*(\d+)\s*[, ]\s*(\d+)\s*[, ]\s*(\d+)(?:\s*[,/]\s*([\d.]+))?\s*\)$/.exec(value||'');return match&&(!match[4]||+match[4]===1)?'#'+match.slice(1,4).map(n=>Math.min(255,+n).toString(16).padStart(2,'0')).join(''):null;}
-  async function measure(svg,{signal,panels=[],yieldTask=()=>new Promise(r=>setTimeout(r,0))}={}){
+  async function measure(svg,{signal,panels=[],readImage,validateGroups,output,yieldTask=()=>new Promise(r=>setTimeout(r,0))}={}){
     const doc=svg.ownerDocument,view=doc.defaultView,rootMatrix=svg.getScreenCTM();if(!rootMatrix)throw Error('画布尚未渲染');
     const inv=rootMatrix.inverse(),vb=svg.viewBox.baseVal,scale=svg.width.baseVal.value/Math.max(1e-12,vb.width)*72/96,items=[],styles=new WeakMap(),matrices=new WeakMap(),byId=new Map([...svg.querySelectorAll('[id]')].map(n=>[n.id,n]));let unmeasured=0,unverifiedClips=0;
     const styleOf=node=>{if(!styles.has(node))styles.set(node,view.getComputedStyle(node));return styles.get(node);},matrixOf=node=>{if(!matrices.has(node))matrices.set(node,inv.multiply(node.getScreenCTM()));return matrices.get(node);};
@@ -142,6 +249,70 @@
       let m=matrixOf(ancestor);for(const part of [clip,rect]){const transform=part.transform?.baseVal?.consolidate()?.matrix;if(transform)m=m.multiply(transform);}if(Math.abs(m.b)>1e-8||Math.abs(m.c)>1e-8){unknown=true;continue;}
       const bounds=transformedBox(rect.getBBox(),m),x=Math.max(result.x,bounds.x),y=Math.max(result.y,bounds.y),right=Math.min(result.x+result.width,bounds.x+bounds.width),bottom=Math.min(result.y+result.height,bounds.y+bounds.height);result={x,y,width:Math.max(0,right-x),height:Math.max(0,bottom-y)};
     }if(unknown)unverifiedClips++;return {box:result,clipped:result.width<box.width-.05||result.height<box.height-.05};}
+    // Only labelled chart artists with validated category metadata can
+    // participate. Imported artwork and legend swatches alone are ambiguous.
+    const roles=new WeakMap(),panelInfo=new Map(panels.map(panel=>[panel.id,{...panel,renderedAnnotations:0,visibleGroups:[]}]));
+    const images=[],insetWarnings=[];
+    for(const frame of svg.querySelectorAll('svg[data-panel]')){
+      const panel=panelInfo.get(frame.getAttribute('data-panel'));
+      if(!panel)continue;
+      panel.scaleWarning=frame.hasAttribute('data-scale-warning');
+      if(!validateGroups||!panel.binding?.groups?.length)continue;
+      const names=panel.binding.groups.map(g=>g.name);
+      const matches=[];
+      for(const meta of frame.querySelectorAll('metadata[id$="studio-category-groups"]')){
+        if(!validateGroups(meta.textContent))continue;
+        for(const axis of JSON.parse(meta.textContent).axes)if(axis.groups.length===names.length&&axis.groups.every((g,i)=>g.label===names[i]))matches.push(axis);
+      }
+      if(matches.length!==1)continue;
+      for(const g of matches[0].groups){
+        const shown={name:g.label};
+        panel.visibleGroups.push(shown);
+        for(const member of g.members){
+          const node=byId.get(member);
+          if(node&&frame.contains(node)){
+            if(/-label$/.test(member))roles.set(node,{shown,type:'label'});
+            if(/-(?:points|bar)$|(?:^|-)studio-bar-\d+$/.test(member))roles.set(node,{shown,type:'mark'});
+          }
+        }
+      }
+    }
+    for(const el of svg.querySelectorAll('[data-inset-unavailable],[data-inset-scale-unavailable]')){
+      const annotation=el.closest('[data-annotation]')?.getAttribute('data-annotation');
+      if(annotation)insetWarnings.push({id:annotation,target:{annotation}});
+    }
+    function recordArtist(node,target,style,text,box,m,opacity){
+      if(!box.width||!box.height)return;
+      if(node.localName==='image'){
+        const info={id:'image-'+images.length,target};
+        try{
+          const source=readImage?.(node,target);
+          if(source){
+            info.dpi=effectiveDpi(m,scale,source.sx,source.sy);
+            if(Number.isFinite(source.widthUm)&&source.widthUm>0)info.widthUm=source.widthUm;
+            if(source.source)info.source=source.source;
+          }
+        }catch{/* Unknown pixels are reported as unmeasured. */}
+        images.push(info);
+      }
+      if(text&&target?.panel&&panelInfo.has(target.panel)&&node.hasAttribute('data-stat-result'))panelInfo.get(target.panel).renderedAnnotations++;
+      if(!target?.panel||!panelInfo.get(target.panel)?.visibleGroups.length)return;
+      for(let element=node;element&&element!==svg;element=element.parentElement){
+        const role=roles.get(element);
+        if(!role)continue;
+        const {shown,type}=role;
+        if(type==='label'&&text){
+          shown.label=((shown.label||'')+' '+node.textContent.trim()).trim().slice(0,250);
+          shown.labelTarget=target;
+        }else if(type==='mark'&&!text){
+          const fill=Number(style.fillOpacity)*opacity>.01&&rgb(style.fill);
+          if(!fill||shown.multiple||shown.paint&&shown.paint!==fill){
+            shown.multiple=true;delete shown.paint;
+          }else{shown.paint=fill;shown.paintTarget=target;}
+        }
+        break;
+      }
+    }
     const nodes=[...svg.querySelectorAll('text,path,line,polyline,polygon,rect,circle,ellipse,image,use')];
     for(let i=0;i<nodes.length;i++){
       if(i%120===0){if(signal?.aborted)throw Object.assign(Error('检查已取消'),{name:'AbortError'});await yieldTask();}
@@ -149,6 +320,7 @@
       const style=styleOf(node);let opacity=1,hidden=false;for(let parent=node;parent&&parent!==svg.parentElement;parent=parent.parentElement){const s=styleOf(parent);opacity*=Number(s.opacity);if(s.display==='none'||s.visibility==='hidden'||s.visibility==='collapse'){hidden=true;break;}}if(hidden||opacity<.01)continue;
       const transparent=value=>/^rgba\([^)]*[,/]\s*0(?:\.0+)?\s*\)$/.test(value),text=node.localName==='text',stroked=style.stroke!=='none'&&!transparent(style.stroke)&&Number(style.strokeOpacity)>=.01,filled=style.fill!=='none'&&!transparent(style.fill)&&Number(style.fillOpacity)>=.01;if(text&&(!node.textContent.trim()||!filled&&!stroked))continue;if(!text&&!stroked&&!filled&&!['image','use'].includes(node.localName))continue;
       try{const rawBox=boxOf(node),clipped=clipping(node,rawBox),box=text&&clipped.clipped?rawBox:clipped.box,m=matrixOf(node),factor=Math.hypot(m.c,m.d)*scale,pan=node.closest('svg[data-panel]'),label=node.closest('[data-panel-label]'),annotation=node.closest('[data-annotation]'),key=node.getAttribute('data-key'),target=pan&&key?{panel:pan.getAttribute('data-panel'),variant:+pan.getAttribute('data-variant'),key}:label?{panel:label.getAttribute('data-panel-label'),label:true}:annotation?{annotation:annotation.getAttribute('data-annotation')}:pan?{panel:pan.getAttribute('data-panel')}:null;
+        recordArtist(node,target,style,text,box,m,opacity);
         let background=null;
         // Only a containing, opaque, unfiltered, axis-aligned rectangle behind
         // the text can establish its actual background. No assumed white canvas.
@@ -156,7 +328,7 @@
         items.push({id:'object-'+i,kind:text?'text':stroked?'line':'graphic',target,box,paints:text?[]:[filled&&node.localName!=='line'?rgb(style.fill):null,stroked?rgb(style.stroke):null].filter(Boolean),...(text?{text:node.textContent.slice(0,500),plain:plainText(node),family:style.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g,''),sizePt:parseFloat(style.fontSize)*factor,color:rgb(style.fill),background,opaque:opacity===1&&Number(style.fillOpacity)===1,clipped:clipped.clipped}:stroked?{strokePt:parseFloat(style.strokeWidth)*(style.vectorEffect==='non-scaling-stroke'?72/96:factor)}:{})});
       }catch{unmeasured++;}
     }
-    return {paper:{x:vb.x*scale,y:vb.y*scale,width:vb.width*scale,height:vb.height*scale},items,panels,unmeasured,unverifiedClips};
+    return {paper:{x:vb.x*scale,y:vb.y*scale,width:vb.width*scale,height:vb.height*scale},items,panels:[...panelInfo.values()],images,insetWarnings,output,unmeasured,unverifiedClips};
   }
-  return {VERSION,PROFILES,VISION,profile,inspect,measure,contrast,lab,deltaE,colorConflicts,suggestNotation,scriptRuns,plainText};
+  return {VERSION,PROFILES,VISION,profile,bindingSummary,effectiveDpi,inspect,measure,contrast,lab,deltaE,colorConflicts,suggestNotation,scriptRuns,plainText};
 });

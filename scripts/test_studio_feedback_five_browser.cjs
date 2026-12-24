@@ -55,6 +55,9 @@ await run('linked-scale-bar',async(page,r)=>{
  const picker=page.locator('#scaleDock [data-inset-control="scaleLengthUm"]'),review=page.locator('.inset-scale-review[open]');
  await picker.selectOption('10');
  const manual=await H.save(page),label=page.locator('#artboard [data-inset-scale-label]').first();
+ const record=data=>Object.values(data.state.panels[data.state.order[0]].calibrationRecords[0])[0];
+ assert.equal(record(manual).method,'two-point');assert.equal(record(manual).lengthUm,25);
+ assert(Math.abs(record(manual).widthUm-100)<1);
  assert.equal(await label.textContent(),'10 μm');
  await page.locator('#scaleDock summary').click();
  await page.locator('#scaleDock input[type=number]').fill('40');
@@ -78,6 +81,7 @@ await run('linked-scale-bar',async(page,r)=>{
  assert(Math.abs(Object.values(panel.imageCalibrations[0])[0]-100)<1);
  await page.locator('#redo').click();
  const saved=await H.save(page),p=saved.state.panels[saved.state.order[0]];
+ assert.deepEqual(record(saved),{method:'width',widthUm:200});
  assert.equal(Object.values(p.imageCalibrations[0])[0],200);
  assert.equal(await bar.count(),1);
  const origin=await H.screenBox(image);
@@ -111,6 +115,7 @@ await run('linked-scale-bar',async(page,r)=>{
  await page.mouse.click(box.x+box.width*.1,box.y+box.height*.8);
  await scale();await page.locator('#scaleLength').fill('5');await page.locator('#applyScale').click();
  const sourceBar=await H.save(page),widthField=page.locator('#scaleCalibration');
+ assert.deepEqual(record(sourceBar),record(manual),'Adding a source bar must preserve the measured calibration');
  await widthField.fill('40');await widthField.press('Tab');await review.waitFor();
  await page.keyboard.press('Escape');await review.waitFor({state:'hidden'});
  assert.deepEqual((await H.save(page)).state,sourceBar.state);
@@ -118,11 +123,44 @@ await run('linked-scale-bar',async(page,r)=>{
  await widthField.fill('40');await widthField.press('Enter');await review.waitFor();
  await review.locator('select').selectOption('5');await review.locator('.primary').click();
  const confirmed=await H.save(page);assert.equal(confirmed.history.index,sourceBar.history.index+1);
+ assert.deepEqual(record(confirmed),{method:'width',widthUm:40});
  assert.equal(await label.textContent(),'5 μm');assert.equal(confirmed.state.overlays.find(a=>a.type==='inset').scaleLengthUm,5);
  await page.locator('#undo').click();assert.deepEqual((await H.save(page)).state,sourceBar.state);
  await H.loadProject(page,confirmed);assert.equal(await label.textContent(),'5 μm');
  assert((await H.exportBytes(page,'export')).toString().includes('5 μm'));
  r.sourceAndInsetConflictReview=true;
+});
+await run('batch-calibration',async(page,r)=>{
+ await H.loadSvg(page,svg,'SYNTHETIC-second.svg');
+ await H.loadSvg(page,svg,'SYNTHETIC-third.svg');
+ const select=async index=>{
+  await H.clickSvg(page,page.locator('#artboard image[data-key]').nth(index));
+  await page.locator('[data-drawer-category="annotation"]').click();
+  await page.locator('[data-drawer-tool="scale-bar"]').click();
+ };
+ await select(0);
+ await page.locator('#scaleCalibration').fill('100');await page.locator('#scaleLength').fill('10');
+ await page.locator('#applyScale').click();
+ const before=await H.save(page),refs=before.state.order;assert.equal(refs.length,3);
+ const button=page.locator('#scaleDock .inset-batch'),modal=page.locator('.inset-batch-dialog');
+ const boxes=modal.locator('.inset-batch-target'),apply=modal.locator('button.primary');
+ await button.click();await modal.waitFor();assert.equal(await boxes.count(),2);
+ assert.equal(await boxes.evaluateAll(list=>list.filter(n=>n.checked).length),0);
+ await boxes.first().check();assert(await apply.isDisabled());
+ await page.keyboard.press('Escape');await modal.waitFor({state:'hidden'});
+ assert.deepEqual((await H.save(page)).state,before.state);
+ await button.click();await boxes.first().check();await modal.locator('.inset-batch-confirm').check();await apply.click();
+ const after=await H.save(page);assert.equal(after.history.index,before.history.index+1);
+ const targets=refs.filter(id=>after.state.panels[id].imageCalibrations);
+ assert.equal(targets.length,1);
+ const target=after.state.panels[targets[0]],record=Object.values(target.calibrationRecords[0])[0];
+ assert.equal(record.method,'batch');assert.equal(record.widthUm,100);assert.equal(record.fromMethod,'width');
+ assert.equal(Object.values(target.imageCalibrations[0])[0],100);assert(!target.scales);
+ for(const id of refs.filter(id=>!targets.includes(id)))assert.deepEqual(after.state.panels[id],before.state.panels[id]);
+ await button.click();assert.equal(await modal.locator('.inset-batch-target:disabled').count(),1);await page.keyboard.press('Escape');
+ await page.locator('#undo').click();assert.deepEqual((await H.save(page)).state,before.state);
+ await H.loadProject(page,after);assert.deepEqual((await H.save(page)).state,after.state);
+ r.selectedOnlyUndoReload=true;
 });
 await run('calibration',async(page,r)=>{
  const image=page.locator('#artboard image[data-key]');await H.clickSvg(page,image);await H.revealTool(page,'imageInsetsControls');if(await page.locator('#imageToolsDialog[open]').count()){await page.locator('#imageTool-inset').click();await page.keyboard.press('Escape');}await page.locator('#imageInsetsControls .inset-calibrate').click();
