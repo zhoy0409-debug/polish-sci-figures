@@ -100,7 +100,7 @@ def _profile(
 ) -> dict:
     return {
         "source_file": input_path.name,
-        **({"source_sheet": df.attrs["source_sheet"]} if "source_sheet" in df.attrs else {}),
+        **{k: df.attrs[k] for k in ("source_sheet", "source_options") if k in df.attrs},
         "source_sha256": file_sha256(input_path),
         "rows_input": int(len(df)),
         "rows_used": int(len(used)),
@@ -138,7 +138,7 @@ def _save_bundle(
         stem = outdir / name
         save_figure(fig, stem)
         pngs.append(stem.with_suffix(".png"))
-    for key in ("source_sha256", "source_sheet"):
+    for key in ("source_sha256", "source_sheet", "source_options"):
         if key in profile:
             recipe[key] = analysis[key] = profile[key]
     write_json(outdir / "data_profile.json", profile)
@@ -866,7 +866,8 @@ def matrix(
 def recolor(recipe_path: Path, outdir: Path, palette: str, colors: str | None) -> list[Path]:
     recipe = json.loads(recipe_path.read_text(encoding="utf-8"))
     source = checked_recipe_source(recipe_path, recipe)
-    return render_recipe(recipe, source, outdir, palette, colors, sheet=recipe.get("source_sheet", 0))
+    from table_input import recipe_sheet
+    return render_recipe(recipe, source, outdir, palette, colors, sheet=recipe_sheet(recipe))
 
 
 def render_recipe(recipe: dict, source: Path, outdir: Path, palette: str,
@@ -912,7 +913,8 @@ def render_recipe(recipe: dict, source: Path, outdir: Path, palette: str,
 
 def _shared(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("input")
-    parser.add_argument("--sheet", type=sheet_selector, default=0, help="XLSX sheet name or zero-based index")
+    parser.add_argument("--sheet", type=sheet_selector, help="XLSX sheet name or zero-based index")
+    parser.add_argument("--excel-options", help="JSON file with headerRow and reviewed workbook choices")
     parser.add_argument("--palette", default="zhoy_muted")
     parser.add_argument("--colors", help="Comma-separated hex colors; overrides --palette")
     parser.add_argument("--font", default=DEFAULT_FONT)
@@ -1023,6 +1025,8 @@ def parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     args = parser().parse_args()
+    from table_input import apply_options
+    apply_options(args)
     files = args.func(args)
     print(f"Generated {len(files)} validated candidates in {Path(args.outdir).resolve()}")
 

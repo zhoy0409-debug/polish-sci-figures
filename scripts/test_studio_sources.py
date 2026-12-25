@@ -1,0 +1,175 @@
+"""Cross-entry table fidelity, review gates, and read-only replay."""
+from __future__ import annotations
+
+import base64
+import csv
+import hashlib
+import io
+import json
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+
+from openpyxl import Workbook
+from test_studio_workbook import review_workbook
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "skills/make-sci-data-figures/scripts")]
+from figure_workbench import read_table
+from table_input import WorkbookReview, Worksheet, read_rows
+from studio_replay import replay
+import sci_figures
+
+
+def demo():
+    return json.loads((ROOT / "demo/first-figure/first-figure.json").read_text(encoding="utf-8"))
+
+
+def workbook():
+    book = Workbook()
+    book.active.title = "Cover"
+    book.active.append(["Not for import"])
+    sheet = book.create_sheet("Reviewed")
+    sheet.append(["Title"])
+    rows = demo()["project"]["panels"][0]["table"]["rows"]
+    for row in rows:
+        sheet.append(row)
+    sheet["B3"] = 1
+    sheet["B3"].number_format = "000"
+    sheet["B4"] = "1"
+    sheet["B5"] = "NA"
+    sheet["C3"] = 9.72
+    sheet.append(["Control", "001", "91"])
+    sheet.row_dimensions[sheet.max_row].hidden = True
+    buffer = io.BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+
+class TestSources(unittest.TestCase):
+    def test_legacy_xls_explains_conversion_before_reading_the_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "results.XLS"
+            for exists in (False, True):
+                if exists:
+                    path.write_bytes(b"Legacy input must not be parsed as XLSX")
+                with self.assertRaisesRegex(ValueError, r"legacy \.xls.*XLSX or CSV"):
+                    read_rows(path)
+            with self.assertRaisesRegex(ValueError, "does not exist"):
+                read_rows(path.with_suffix(".xlsx"))
+
+    def cli(self, *args):
+        result = subprocess.run([sys.executable, "-B", str(ROOT/"sci_figures.py"), *map(str,args), "--json"],
+                                cwd=ROOT, text=True, encoding="utf-8", capture_output=True, timeout=120)
+        self.assertIn(result.returncode, (0, 2), result.stderr)
+        return result.returncode, json.loads(result.stdout)
+
+    def test_identity_and_missing_measurements(self):
+        rows = [["unit","group","value"], ["NA","N/A","1"], ["001","NULL","NA"],
+                ["1","N/A",""], ["NULL","X","1.20"], ["N/A","X","3"]]
+        with tempfile.TemporaryDirectory() as directory:
+            for suffix in ("csv","tsv","xlsx"):
+                path = Path(directory)/("测量."+suffix)
+                if suffix == "xlsx":
+                    book = Workbook()
+                    for row in rows:
+                        book.active.append(row)
+                    book.save(path)
+                else:
+                    with path.open("w", encoding="utf-8-sig", newline="") as output:
+                        csv.writer(output, delimiter="\t" if suffix=="tsv" else ",").writerows(rows)
+                self.assertEqual(read_rows(path)[0], rows)
+                for reader in (read_table, sci_figures.read_table):
+                    frame = reader(path, text_columns=("unit","group"))
+                    self.assertEqual(frame.unit.tolist(), ["NA","001","1","NULL","N/A"])
+                    self.assertEqual(frame.group.tolist()[:3], ["N/A","NULL","N/A"])
+                    self.assertEqual(frame.value.isna().tolist(), [False,True,True,False,False])
+                    self.assertEqual(frame.attrs["data_source"]["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+                self.assertEqual(sci_figures.read_table(path,preserve_text=True).values.tolist(), rows[1:])
+
+    def test_workbook_gates_and_cli_options(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory)/"table.xlsx"
+            options = Path(directory)/"rules.json"
+            source.write_bytes(base64.b64decode(review_workbook()))
+            with self.assertRaises(WorkbookReview):
+                read_table(source)
+            rc, report = self.cli("inspect",source)
+            self.assertEqual(rc,2)
+            self.assertEqual(report["workbook_review"]["issue"],"formula")
+            rules = {"choices":{"hidden":"exclude","ids":{"1":"display"},"formulas":"cached"}}
+            options.write_text(json.dumps(rules))
+            frame = read_table(source, Worksheet(0, rules), text_columns=("unit",))
+            self.assertEqual(frame.unit.tolist(),["001","1","NA"])
+            self.assertEqual(frame.value.tolist(),[1,77,4])
+            rc, report = self.cli("discover", source, "--excel-options", options)
+            self.assertEqual(rc,0)
+            self.assertEqual(report["source"],frame.attrs["data_source"])
+            source.write_bytes(workbook())
+            rc, report = self.cli("inspect", source)
+            self.assertEqual(rc,2)
+            self.assertEqual(report["workbook_review"]["sheets"],["Cover","Reviewed"])
+            rules = {"headerRow":2,"choices":{"hidden":"exclude","ids":{"2":"display"}}}
+            options.write_text(json.dumps(rules))
+            rc, report = self.cli("route", source, "--sheet","Reviewed","--excel-options",options,
+                                  "--structure","group-comparison","--design","independent","--group","group",
+                                  "--unit","unit","--value","value","--order","Control,Treatment")
+            self.assertEqual(rc,0,report)
+            self.assertIn("--excel-options",report["argv"])
+            self.assertEqual(report["source"]["choices"],rules["choices"])
+            self.assertEqual(report["source"]["headerRow"],2)
+
+    def test_replay_does_not_overwrite_or_follow_paths(self):
+        from studio_statistics import analyze
+        project=demo()
+        first=project["project"]["panels"][0]
+        state=project["state"]["panels"][first["id"]]
+        config={"mode":"raw","group":"group","value":"value","unit":"unit","design":"independent",
+                "method":"welch","family":"all_pairs","design_confirmed":True,"unit_role":"independent_experimental_unit"}
+        record=analyze(first["recipe"],first["table"]["rows"],config)
+        state["statistics"]={**record,"tableKey":first["table"]["sha256"],"binding":"current"}
+        first["recipe"]["input"]="missing___file.csv"
+        before=json.dumps(project)
+        result=replay(project)[0]
+        self.assertEqual(result["status"],"matched",result)
+        self.assertTrue(result["statistics_replayed"])
+        self.assertEqual(json.dumps(project),before)
+        state["statistics"]["stale"]=True
+        self.assertEqual(replay(project)[0]["status"],"blocked")
+        del state["statistics"]["stale"]
+        first["analysis"]["group_n"]["Control"]=101
+        result=replay(project)[0]
+        self.assertEqual(result["status"],"changed",result)
+        self.assertIn("group_n.Control",result["changed_fields"])
+        first["table"]["source"]={"rowsSha256":"0"*64}
+        self.assertEqual(replay(project)[0]["status"],"blocked")
+        project["dataDrafts"][first["id"]]=first["table"]["rows"]
+        self.assertIn("draft",replay(project)[0]["reason"])
+
+
+def browser():
+    from build_starter import build
+    from studio_server import Handler, LoopbackHTTPServer
+    with tempfile.TemporaryDirectory() as tmp, LoopbackHTTPServer(("127.0.0.1",0),Handler) as server:
+        server.page = build(Path(tmp)/"starter.html")
+        server.address = f"127.0.0.1:{server.server_port}"
+        server.token = secrets.token_urlsafe(32)
+        thread = threading.Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        try:
+            subprocess.run(["node",str(ROOT/"scripts/test_studio_sources_browser.cjs"),f"http://{server.address}/"],
+                           check=True,cwd=ROOT,timeout=300,input=base64.b64encode(workbook()))
+        finally:
+            server.shutdown()
+            thread.join(5)
+
+
+if __name__ == "__main__":
+    if "--browser" in sys.argv:
+        browser()
+    else:
+        unittest.main()

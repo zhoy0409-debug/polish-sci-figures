@@ -11,7 +11,7 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "v1.8.0"
+VERSION = "v1.9.0"
 SKILL_NAMES = ("make-sci-data-figures", "standardize-sci-images", "polish-sci-figures")
 EXCLUDED_PARTS = {"examples", "__pycache__"}
 EXCLUDED_FILES = {"make_example_data.py"}
@@ -33,6 +33,7 @@ SUPPORT_FILES = (
     'docs/qa/windows-next-stable/wb-compact-20261031.png',
     'docs/qa/windows-next-stable/wb-workflow-20261031.webm',
 
+    'docs/release-notes-v1.9.0.md',
     'docs/release-notes-v1.8.0.md',
     'docs/release-notes-v1.7.0.md',
     'docs/release-notes-v1.6.9.md',
@@ -60,6 +61,9 @@ SUPPORT_FILES = (
     'docs/qa/panel-label-reference.md',
     'docs/release-notes-v1.5.0.md',
     'docs/figure-studio-submission-profiles.md',
+    'docs/data-sources.md',
+    'docs/fluorescence.md',
+    'docs/paper-tools.md',
     'docs/figure-studio-workspace-and-feedback.md',
     'docs/windows-next-stable-summary.zh-CN.md',
     'docs/figure-studio-native-tiff.md',

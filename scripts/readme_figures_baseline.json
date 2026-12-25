@@ -1,0 +1,109 @@
+{
+  "pages": {
+    "README.md": [
+      "demo/composite_showcase/Figure_1_Bioinformatics.png",
+      "demo/composite_showcase/Figure_2_Basic_research.png",
+      "demo/composite_showcase/Figure_3_Sequencing.png",
+      "demo/first-figure/difference.svg",
+      "demo/first-figure/distribution.svg",
+      "demo/first-figure/points.svg",
+      "docs/media/figure-studio-overview.png",
+      "docs/media/figure-studio-walkthrough.gif",
+      "docs/media/figure-studio-walkthrough.zh-CN.gif"
+    ],
+    "README.zh-CN.md": [
+      "demo/composite_showcase/Figure_1_Bioinformatics.png",
+      "demo/composite_showcase/Figure_2_Basic_research.png",
+      "demo/composite_showcase/Figure_3_Sequencing.png"
+    ],
+    "README.en.md": [
+      "demo/composite_showcase/Figure_1_Bioinformatics.png",
+      "demo/composite_showcase/Figure_2_Basic_research.png",
+      "demo/composite_showcase/Figure_3_Sequencing.png"
+    ]
+  },
+  "images": {
+    "demo/composite_showcase/Figure_1_Bioinformatics.png": {
+      "sha256": "d00620744fbe69807844880e4f5983f30e60be9a133c6c59a0e18d1c841fbf75",
+      "width": 1500,
+      "height": 1320
+    },
+    "demo/composite_showcase/Figure_2_Basic_research.png": {
+      "sha256": "28a10064048bc41d69b9ea171e404a49f209e3745890c79d57013b1f691dd0f2",
+      "width": 1500,
+      "height": 1320
+    },
+    "demo/composite_showcase/Figure_3_Sequencing.png": {
+      "sha256": "639e963f7da1e2602566f99110871e9525e27c1c23f16e566d28e6bc19b709d0",
+      "width": 1500,
+      "height": 1320
+    },
+    "demo/first-figure/difference.svg": {
+      "sha256": "7264e6b441f1ae7a3a469c6c04492f18a989fa0abf8f1144004950faace7d02a",
+      "width": "345.6pt",
+      "height": "259.2pt",
+      "viewBox": "0 0 345.6 259.2"
+    },
+    "demo/first-figure/distribution.svg": {
+      "sha256": "c6eb0db347ba6f287b8a352c8e67ff3d8a875a3e738685825de1c4e15aff4184",
+      "width": "345.6pt",
+      "height": "259.2pt",
+      "viewBox": "0 0 345.6 259.2"
+    },
+    "demo/first-figure/points.svg": {
+      "sha256": "b23526238a61bff8c6c795ce3e9c8f817f3c9bc29e15ab3e224c5f20a0efc83a",
+      "width": "345.6pt",
+      "height": "259.2pt",
+      "viewBox": "0 0 345.6 259.2"
+    },
+    "docs/media/figure-studio-overview.png": {
+      "sha256": "bb1e8ff18a7d586a8baa6ab6b425b821e11d91ea105d1120f3b32935f1fa3415",
+      "width": 1280,
+      "height": 720
+    },
+    "docs/media/figure-studio-walkthrough.gif": {
+      "sha256": "ae7624a87db264adbeec72973951154a47e008d9083b7904a3b4eaa6aa1f4d75",
+      "width": 960,
+      "height": 600,
+      "frames": 87
+    },
+    "docs/media/figure-studio-walkthrough.zh-CN.gif": {
+      "sha256": "4526dddebb1a742667a8a45c32a56ccd7d2d27c71f7267c4e0c48dd94a5fdef1",
+      "width": 960,
+      "height": 600,
+      "frames": 115
+    }
+  },
+  "regions": {
+    "Figure 1 C": {
+      "file": "demo/composite_showcase/Figure_1_Bioinformatics.png",
+      "box": [
+        1010,
+        0,
+        1480,
+        438
+      ],
+      "rgba_sha256": "4b7605ea04a8aea1ffc7497909e91047f8ff4a6e0890b8c90b6f598abb1fe80e"
+    },
+    "Figure 3 C": {
+      "file": "demo/composite_showcase/Figure_3_Sequencing.png",
+      "box": [
+        982,
+        54,
+        1474,
+        453
+      ],
+      "rgba_sha256": "311be25a541a9a1f06f429edb5bb643a4da465c113694f5ab79dac64efe3b799"
+    },
+    "Figure 3 E": {
+      "file": "demo/composite_showcase/Figure_3_Sequencing.png",
+      "box": [
+        516,
+        464,
+        975,
+        858
+      ],
+      "rgba_sha256": "8e175a1cd389c194be293e466c2ad7ac8e577337ffde232a7ef7f25d8aaf0cc1"
+    }
+  }
+}

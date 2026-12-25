@@ -250,6 +250,13 @@ class _AppearanceFallback(Exception):
     pass
 
 
+def _page_matrix(page):
+    """Unrotated PDF coordinates to top-left display coordinates in points."""
+    l, b, r, t = page.get_bbox()
+    return {0: (1, 0, 0, -1, -l, t), 90: (0, 1, 1, 0, -b, -l),
+            180: (-1, 0, 0, 1, r, -b), 270: (0, -1, -1, 0, t, r)}[page.get_rotation()]
+
+
 class _Converter:
     def __init__(self, doc, page, info):
         self.pdfium, self.raw = _engine()
@@ -265,9 +272,7 @@ class _Converter:
         self.root = _node('svg', width=_num(info['widthPt'])+'pt', height=_num(info['heightPt'])+'pt', viewBox=f"0 0 {_num(info['widthPt'])} {_num(info['heightPt'])}", preserveAspectRatio='xMidYMid meet')
         self.defs = _node('defs')
         self.root.append(self.defs)
-        l, b, r, t = page.get_bbox()
-        self.page_matrix = {0: (1, 0, 0, -1, -l, t), 90: (0, 1, 1, 0, -b, -l),
-                            180: (-1, 0, 0, 1, r, -b), 270: (0, -1, -1, 0, t, r)}[page.get_rotation()]
+        self.page_matrix = _page_matrix(page)
         self.textpage = page.get_textpage()
         self.chars = self._characters()
 

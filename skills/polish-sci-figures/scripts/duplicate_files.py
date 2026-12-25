@@ -126,7 +126,7 @@ def collect_files(paths):
                             raise ValueError(f'{path.name}: export multichannel high-bit TIFF frames individually at native depth before checking')
                         add(f'{label_name} · frame {frame+1}', frame_data(im))
         else:
-            raise ValueError(f'{path.name}: use PNG, JPEG, TIFF, WebP, BMP or SVG with embedded images. For PDF, import it into Figure Studio first.')
+            raise ValueError(f'{path.name}: use PNG, JPEG, TIFF, WebP, BMP or SVG with embedded images. For PDF, use check-pdf-images or import it into Figure Studio.')
     if len(images) < 2:
         raise ValueError('At least two raster images are required. ' + ' '.join(warnings))
     return images, warnings
@@ -181,8 +181,19 @@ def write_report(result, out):
     page = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Image check · 图片查重</title>
 <style>body{font:16px/1.6 system-ui,sans-serif;color:#23334a;background:#f3f5f8;margin:0 auto;padding:32px;max-width:1040px}h1{font-size:28px}h2{font-size:18px;overflow-wrap:anywhere}article{background:white;border:1px solid #dbe2ec;border-radius:14px;padding:22px;margin:24px 0}img{max-width:100%;height:auto}.thumb{max-width:46%;margin:1%}small{color:#586b82}</style>
 <h1>Image duplicate check / 图片查重</h1><p>Suspected matches for source review. No match is not proof of uniqueness.<br>结果用于回查原图；未检出不代表一定没有重复。</p>'''
+    if result.get('pdf'):
+        pdf = result['pdf']
+        page += (f'<h2>{html.escape(pdf["name"])}</h2><p>{pdf["pageCount"]} pages / 页 · '
+                 f'{result["pairCount"]} cross-page comparisons / 次跨页比对 · '
+                 f'{pdf["skippedSmall"]} below {pdf["minPixels"]} px or {pdf["minPoints"]:g} pt / 张小图已排除 · '
+                 f'{pdf["skippedOutsideOrInactive"]} outside or inactive / 个页面外或未启用对象</p>'
+                 '<p>Manual review only. Reuse may be intentional. Page positions are in points from the top left.<br>'
+                 '仅供人工复核，不能据此自动判定不当使用。页内位置以左上角为原点，单位为 pt。</p>')
     page += f'<p>{len(images)} images / 张图片 · {len(cards)} pairs to review / 组待核对</p>'
-    page += ''.join(cards) if cards else '<article>No suspected pair found in this batch.<br>本批图片未检出疑似重复。</article>'
+    if result.get('status') == 'not_comparable':
+        page += '<article>No comparable cross-page pair. Check the size filters.<br>没有可跨页比对的图片对，请核对尺寸筛选条件。</article>'
+    else:
+        page += ''.join(cards) if cards else '<article>No suspected pair found in this batch.<br>本批图片未检出疑似重复。</article>'
     page += '<h2>Checked images / 已检查图片</h2><ul>' + inventory + '</ul>'
     if warning_text:
         page += '<h2>Notes / 提示</h2><ul>' + warning_text + '</ul>'

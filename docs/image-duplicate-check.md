@@ -39,7 +39,12 @@ The complete suite also provides a direct command:
 
 ```bash
 python sci_figures.py duplicates image-a.png image-b.tif figure.svg --out image-check
+python sci_figures.py check-pdf-images manuscript.pdf --out pdf-check --json
 ```
+
+The second command checks embedded raster images **across pages** in a local PDF of up to 20 MB and 200 pages. It skips small icons by default. Adjust `--min-pixels 64` and `--min-points 12` to set minimum source and displayed short sides. The same 60-image batch and 40 MB encoded limits apply. Oversized inputs stop the scan without issuing a partial report. `not_comparable` means fewer than two pages contained eligible images.
+
+Review the page numbers and positions against the original PDF. JSON `bboxPt` gives left, top, right and bottom in points from the upper left of the rotated page. This check does not segment a flattened page or compare vector drawings. The decoded images may reveal areas hidden by cropping or masks, so keep reports local. A match can reflect intentional reuse and requires manual review.
 
 Run it from the extracted suite directory with the suite's Python dependencies installed. In the single-entry skill upload package, use `python suite/sci_figures.py ...` from the skill directory instead. Choose a new output folder separate from the original image files; an existing folder is refused to avoid overwriting a previous report.
 
@@ -53,7 +58,7 @@ The desktop/CLI check runs on the machine running the program and does not uploa
 | --- | --- |
 | PNG, JPEG, TIFF, WebP and BMP files | Pairwise image comparison; the CLI extracts supported TIFF frames separately. In the editor, import each frame as a separate image; multipage/animated files are rejected rather than silently reduced to one frame |
 | Raster images embedded in an SVG or an editor panel group | Individual embedded images are compared without dismantling the artwork |
-| PDF input | The CLI does not accept PDFs directly; raster layers already imported into the editor can be checked |
+| PDF input | Use `check-pdf-images` to compare embedded rasters across pages. Raster layers imported into the editor can also be checked. |
 | Exact duplicates | Reported separately from suspected overlap |
 | Rotation, mirroring, resizing and partial crops | Screened for matching structures and geometrically consistent overlap |
 | Vector axes, labels, bars and other chart glyphs | Not treated as image candidates |
@@ -109,7 +114,12 @@ python sci_figures.py studio-serve figure-studio.html
 
 ```bash
 python sci_figures.py duplicates image-a.png image-b.tif figure.svg --out image-check
+python sci_figures.py check-pdf-images manuscript.pdf --out pdf-check --json
 ```
+
+第二条命令在本机**跨页比对**整份 PDF 的嵌入位图，文件限 20 MB、200 页。默认排除原始短边不足 64 像素或页面上短边不足 12 pt 的小图，可用 `--min-pixels 64` 和 `--min-points 12` 调整。保留既有的 60 张图片、编码后 40 MB 上限。超限会停止检查，不出具不完整的报告。`not_comparable` 表示含合格图片的页面不足两页。
+
+请按页码和位置核对 PDF 原文。JSON 中的 `bboxPt` 按左、上、右、下记录位置，原点为旋转后页面左上角，单位为 pt。此命令不拆分整页扫描图，也不比对矢量图。报告可能包含页面裁剪或遮罩隐藏的内容，请留在本机。图片重复可能有合理原因，须结合原始记录人工复核。
 
 在解压后的套件目录中运行，并先安装套件所需 Python 依赖。如果使用单入口技能上传包，则从技能目录运行 `python suite/sci_figures.py ...`。请指定与原图分开的新目录；为避免覆盖之前的报告，程序不写入已存在的输出目录。
 
@@ -123,7 +133,7 @@ python sci_figures.py duplicates image-a.png image-b.tif figure.svg --out image-
 | --- | --- |
 | PNG、JPEG、TIFF、WebP、BMP 图片 | 逐对比较图像；命令行分别提取受支持的 TIFF 各帧。编辑器中请把每帧作为独立图片导入；多页或动画文件会被拒绝，不会静默只检查第一帧 |
 | SVG 或编辑器小图编组中嵌入的图片 | 分别比较嵌入图片，无需拆散图形 |
-| PDF 输入 | 命令行不直接接收 PDF；已导入编辑器的栅格图层可以检查 |
+| PDF 输入 | 使用 `check-pdf-images` 跨页检查嵌入位图，也可检查已导入编辑器的栅格图层。 |
 | 完全重复 | 与疑似重叠分别列出 |
 | 旋转、镜像翻转、缩放、局部裁剪 | 检查匹配结构与几何位置一致的重叠 |
 | 矢量坐标轴、标签、柱形等图形元素 | 不作为图片候选项 |

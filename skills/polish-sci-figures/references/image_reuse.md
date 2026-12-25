@@ -1,5 +1,7 @@
 # Image reuse screening
 
+For cross-page checks, run `python sci_figures.py check-pdf-images manuscript.pdf --out report-new --json` from the suite root with a fresh output directory. Inspect matched embedded rasters in their page context and compare originals before interpreting reuse. This check excludes vector drawings and does not split flattened pages into panels. Keep the report private because embedded pixels can extend beyond visible crops or masks. See [PDF screening](../../../docs/image-duplicate-check.md).
+
 ## Screen image reuse when reviewing image panels
 
 For a figure containing two or more scientific raster images, include local duplicate screening in final image QA when the source images are available. Also accept ordinary requests such as “看看这些图有没有放重” or “Check these images for reuse.” Use the complete suite's CLI from the suite root; paths to user inputs and outputs must remain in the user's workspace:

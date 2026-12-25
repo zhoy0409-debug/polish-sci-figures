@@ -36,7 +36,8 @@ const FigureDiscoveryUI=(()=>{
   const paste=el('textarea');paste.rows=4;paste.id='discoveryData';paste.setAttribute('aria-label',t('粘贴带列名的数据表','Paste a table with column headers'));paste.placeholder=t('拖入数据，或在这里粘贴带列名的 CSV / TSV','Drop data or paste CSV / TSV with headers');
   const use=btn('读取数据','Read data',()=>readText());use.id='discoveryRead';
   const current=btn('使用当前数据工作台','Use current workbench',()=>{const c=api.context();if(c.rows){clearSource('workbench');privateFilename='';rows=copy(c.rows);origin=c.key;upload.value='';paste.value='';updateFields();}else status.textContent=t('当前没有数据表','No current data table');});
-  let workbook=null,sourceRevision=0;
+  let workbook=null,sourceRevision=0,descriptor=null,approve=null;
+  const controlId=id=>api.chooser?id.replace(/^discovery/,'source'):id;
   const workbookPanel=el('div',undefined,'discovery-workbook'),sheet=el('select'),headerRow=el('input');
   const sheetLabel=el('label',t('工作表','Worksheet')),headerLabel=el('label',t('表头行号','Header row'));
   const workbookStatus=el('div'),sample=el('div',undefined,'discovery-sample'),reviewBox=el('div',undefined,'discovery-review');
@@ -89,6 +90,7 @@ const FigureDiscoveryUI=(()=>{
   }
   function invalidate(){cancelPreview('data-or-design-changed');serial++;controller?.abort();controller=null;result=null;decoratedCache=null;assets.clear();entries.clear();cards.replaceChildren();literature?.destroy();literature=null;if(fields.p_threshold)syncVisibility();status.textContent=t('数据或设计已更改，请重新推荐。','Data or design changed. Recompute recommendations.');}
   function clearSource(kind,keepBook=false){
+   descriptor=null;if(approve)approve.disabled=true;
    sourceRevision++;runContext='';rows=null;origin=null;profile=null;sourceKind=kind;confirmed.checked=false;
    showFile();sample.replaceChildren();reviewBox.replaceChildren();workbookStatus.textContent='';
    if(!keepBook){workbook=null;workbookPanel.hidden=true;sheet.replaceChildren();headerRow.value='1';}
@@ -127,11 +129,11 @@ const FigureDiscoveryUI=(()=>{
    const note=message=>reviewBox.append(el('p',message));
    const examples=entry=>entry.examples.join(', ')+(entry.count>entry.examples.length?'…':'');
    function choice(id,label,options,value,change){
-    const field=el('label',label),select=el('select');select.id=id;
+    const field=el('label',label),select=el('select');select.id=controlId(id);
     const prompt=el('option',t('请选择','Choose'));prompt.value='';prompt.disabled=true;select.append(prompt);
     for(const [key,zh,en]of options){const option=el('option',t(zh,en));option.value=key;select.append(option);}
     select.value=value||'';
-    select.onchange=()=>readSheet(change(select.value),id);
+    select.onchange=()=>readSheet(change(select.value),select.id);
     field.append(select);reviewBox.append(field);
    }
    if(review.hiddenHeader)note(t(`表头所在的第 ${review.hiddenHeader} 行已隐藏，请核对行号。`,`Header row ${review.hiddenHeader} is hidden. Check the row number.`));
@@ -205,7 +207,11 @@ const FigureDiscoveryUI=(()=>{
     if(destroyed||ticket!==sourceRevision)return;
     workbook.review=data.review;workbook.previewRows=data.previewRows;
     if(data.issue){workbook.issue=data.issue;workbook.preview=data.preview||[];showSample(workbook.preview,data.issue);return;}
-    const observed=ResearchDiscovery.profile(data.rows);rows=data.rows;showSample(rows);updateFields(observed);
+    const source=await api.snapshotSource?.(data.rows,workbook.file,workbook);
+    if(destroyed||ticket!==sourceRevision)return;
+    descriptor=source||null;
+    const observed=ResearchDiscovery.profile(data.rows);rows=data.rows;showSample(rows);
+    if(approve)approve.disabled=false;else updateFields(observed);
    }catch{
     if(destroyed||ticket!==sourceRevision)return;
     resetSheet();workbook.issue='read';showSample([],workbook.issue);
@@ -217,8 +223,9 @@ const FigureDiscoveryUI=(()=>{
   headerRow.oninput=()=>{resetSheet();workbookStatus.textContent=t('按回车或移开焦点更新预览。','Press Enter or leave this field to refresh the preview.');};
   headerRow.onchange=()=>readSheet();
   headerRow.onkeydown=event=>{if(event.key==='Enter'&&!event.isComposing){event.preventDefault();headerRow.blur();}};
-  upload.onchange=async()=>{
-   const file=upload.files[0];if(!file)return;
+  upload.onchange=()=>loadFile(upload.files[0]);
+  async function loadFile(file){
+   if(!file)return;
    upload.value='';privateFilename=file.name;clearSource('file');const ticket=sourceRevision;
    if(file.size>2000000){status.textContent=t('文件上限 2 MB','File limit: 2 MB');return;}
    const excel=/\.xlsx$/i.test(file.name);
@@ -230,11 +237,20 @@ const FigureDiscoveryUI=(()=>{
      if(destroyed||ticket!==sourceRevision)return;
      if(!sheets?.length)throw Error('No worksheets');
      paste.value='';status.textContent='';sheetLabel.hidden=false;
-     showSheets({file,sheets,selected:sheets.length===1?sheets[0]:'',header:'1'});
-     if(sheet.value)await readSheet();
+     const previous=api.chooser?.previous,known=previous?.kind==='xlsx'&&sheets.includes(previous.sheet);
+     showSheets({file,sheets,selected:known?previous.sheet:previous?.sheet?'':sheets.length===1?sheets[0]:'',header:known?String(previous.headerRow):'1'});
+     if(previous?.sheet&&!known)workbookStatus.textContent=t('未找到上次工作表，请核对并重新选择。','Previous sheet not found. Review and select a sheet.');
+     // Saved column choices are a starting point. Newly cached formulas
+     // must be reviewed again, even if the filename is identical.
+     const choices=known?copy(previous.choices||{}):undefined;
+     if(choices)delete choices.formulas;
+     if(sheet.value)await readSheet(choices);
      return;
     }
-    const data=api.parse(await file.text());if(destroyed||ticket!==sourceRevision)return;
+    const data=api.parse(await (api.decodeFile?api.decodeFile(file):file.text()),file.name);
+    const source=await api.snapshotSource?.(data,file);
+    if(destroyed||ticket!==sourceRevision)return;
+    descriptor=source||null;
     const observed=ResearchDiscovery.profile(data);rows=data;paste.value='';updateFields(observed);
    }catch(error){
     if(destroyed||ticket!==sourceRevision)return;
@@ -246,7 +262,14 @@ const FigureDiscoveryUI=(()=>{
   paste.oninput=()=>clearSource('paste');host.ondragover=e=>e.preventDefault();host.ondrop=e=>{e.preventDefault();if(e.dataTransfer.files.length){upload.files=e.dataTransfer.files;upload.onchange();}};
   function name(id){return api.registry.charts.find(c=>c.chart_id===id)?.names[lang()]||id;}
   function candidate(id){return result?.candidates.find(c=>c.chart_id===id);}
-  function decoratedAsset(id){const asset=assets.get(id),c=candidate(id);if(!asset||!c)return null;const declared=declarations(),signature=JSON.stringify(declared);if(decoratedCache?.source===asset&&decoratedCache.serial===serial&&decoratedCache.signature===signature)return decoratedCache.value;const value={...asset,discovery:{declarations:copy(declared),sourceRows:copy(rows),tableKey:asset.table?.sha256,trace:copy(c.trace)}};decoratedCache={source:asset,serial,signature,value};return value;}
+  function decoratedAsset(id){
+   const asset=assets.get(id),c=candidate(id);if(!asset||!c)return null;
+   const declared=declarations(),signature=JSON.stringify(declared);
+   if(decoratedCache?.source===asset&&decoratedCache.serial===serial&&decoratedCache.signature===signature)return decoratedCache.value;
+   const value={...asset,discovery:{chartId:id,goal:goal.value,declarations:copy(declared),sourceRows:copy(rows),tableKey:asset.table?.sha256,trace:copy(c.trace)}};
+   if(descriptor&&asset.table)value.table={...asset.table,source:copy(descriptor)};
+   decoratedCache={source:asset,serial,signature,value};return value;
+  }
   function currentContext(){return !runContext||runContext===api.context().key;}
   function metaFor(id,revision,signal,selection=id,preserveFailure=false){const generation=serial,asset=assets.get(id);return {revision,signal,isCurrent:()=>!destroyed&&host.open&&generation===serial&&revision===previewRevision&&selectedChartId===selection&&assets.get(id)===asset&&currentContext(),onState:info=>{if(destroyed||generation!==serial||revision!==previewRevision||selectedChartId!==selection)return;if(['cancelled','invalidated','idle'].includes(info.status)){if(!committing){previewRevision++;previewAbort?.abort();previewAbort=null;}activeChartId=null;previewPhase='idle';previewFailed=false;}else if(info.status==='error'){previewFailed=true;previewPhase='error';}else if(info.status==='pending-heavy'){previewPhase=preserveFailure?'error':'pending-heavy';previewFailed=preserveFailure;}paintPreviewState();}};}
   async function previewCandidate(id,options={}){
@@ -284,6 +307,12 @@ const FigureDiscoveryUI=(()=>{
   async function run(){
    invalidate();if(!rows){status.textContent=t('请先读取一份数据。','Read a data table first.');return;}const ticket=serial,context=api.context();runContext=context.key;controller=new AbortController();
    try{result=ResearchDiscovery.discover({rows,declarations:declarations(),goal:goal.value},api.registry);profile=result.profile;updateSummary(profile);drawCards();status.textContent=result.candidates.length?t('正在用您的真实数据绘制预览…','Rendering previews with your actual data…'):t('暂时没有满足条件的方案；请查看待确认项及排除原因。','No eligible views yet. Review confirmations and exclusion reasons.');if(!result.candidates.length)return;
+    if(!descriptor&&sourceKind==='workbench')descriptor=context.source;
+    if(!descriptor&&api.snapshotSource){
+     const snapshot=await api.snapshotSource(rows,null,null,paste.value);
+     if(ticket!==serial||destroyed)return;
+     descriptor=snapshot;
+    }
     for(const c of result.candidates){try{const asset=await api.render(c,controller.signal);if(ticket!==serial||destroyed)return;assets.set(c.chart_id,asset);c.renderer_status='rendered';const entry=entries.get(c.chart_id),variant=asset.variants.find(v=>v.name===c.chart_id)||asset.variants[asset.initialVariant||0];entry.art.replaceChildren(api.preview(variant.svg));paintPreviewState();}catch{if(ticket!==serial||destroyed)return;c.renderer_status='contract_rejected';entries.get(c.chart_id).art.textContent=t('当前数据未通过绘图合同，或本地绘图服务不可用。','The renderer rejected this table, or the local engine is unavailable.');}}
     if(ticket!==serial||destroyed)return;controller=null;filter.onchange();const usable=result.candidates.filter(c=>assets.has(c.chart_id));status.textContent=t(`已生成 ${usable.length} 个真实数据方案；可先在画布对照，再应用。`,`Generated ${usable.length} actual-data views. Compare on canvas, then apply.`);mountLiterature();
    }catch{if(ticket===serial&&!destroyed)status.textContent=t('无法推荐，请检查数据及设计。','Cannot recommend. Check the data and design.');}
@@ -292,12 +321,14 @@ const FigureDiscoveryUI=(()=>{
   function snapshot(){
    const saved=copy({version:1,contextKey:api.context().key,rows,paste:paste.value,privateFilename,origin,runContext,sourceKind,declarations:declarations(),goal:goal.value,filter:filter.value,profile,result,assets:[...assets],selectedChartId,activeChartId,previewPhase,previewFailed,roleOpen:roleSection.open,backgroundOpen:background.open,overviewOpen:overview.open,rejectedOpen:rejected.open,literature:literatureDraft(),scrollTop:host.scrollTop});
    if(workbook)workbookDrafts.set(saved,{...workbook});
+   if(descriptor)saved.tableSource=copy(descriptor);
    return saved;
   }
   function restore(saved){
    if(!saved||saved.version!==1)return false;cancelPreview('restoring-ui');serial++;controller?.abort();controller=null;decoratedCache=null;rows=copy(saved.rows);paste.value=typeof saved.paste==='string'?saved.paste:'';privateFilename=typeof saved.privateFilename==='string'?saved.privateFilename:'';upload.value='';origin=saved.origin;sourceKind=['file','paste','workbench'].includes(saved.sourceKind)?saved.sourceKind:saved.privateFilename?'file':saved.rows||saved.paste?'paste':null;profile=copy(saved.profile);const same=saved.contextKey===api.context().key;
    sourceRevision++;showFile();workbook=null;workbookPanel.hidden=true;sample.replaceChildren();
    const book=workbookDrafts.get(saved);
+   descriptor=copy(saved.tableSource)||null;
    if(book){
     showSheets(book);
     if(rows||book.issue)showSample(rows||book.preview||[],book.issue);
@@ -309,6 +340,21 @@ const FigureDiscoveryUI=(()=>{
   function onClose(){decoratedCache=null;serial++;controller?.abort();controller=null;cancelPreview('closed');literature?.destroy();literature=null;if(lastFocus?.isConnected)lastFocus.focus({preventScroll:true});lastFocus=null;}
   const textTarget=target=>!!target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]');const onKeyDown=event=>{if(event.key==='Escape'&&!event.isComposing){event.preventDefault();event.stopPropagation();if(!committing)cancelPreview('escape');}else if(textTarget(event.target))event.stopPropagation();},onKeyUp=event=>{if(textTarget(event.target)||event.key==='Escape'&&!event.isComposing)event.stopPropagation();};host.addEventListener('close',onClose);host.addEventListener('keydown',onKeyDown);host.addEventListener('keyup',onKeyUp);
   syncVisibility();paintPreviewState();
+  if(api.chooser){
+   // Data refresh uses the very same worksheet picker and risk controls,
+   // independently of any open draft in Figure Discovery.
+   const {file,done}=api.chooser;
+   host.classList.remove('discovery-docked');host.setAttribute('aria-modal','true');
+   title.textContent=t('核对 Excel 导入设置','Review Excel import settings');
+   intro.textContent=file.name;
+   for(const node of [sheet,headerRow,reviewBox,workbookStatus,status])node.id=controlId(node.id);
+   approve=btn('预览变更','Preview changes',()=>{if(rows&&descriptor)done({rows,source:descriptor});});
+   approve.id='sourceApprove';approve.className='primary';approve.disabled=true;
+   const actions=el('footer');actions.append(btn('取消','Cancel',()=>done(null)),approve);
+   host.replaceChildren(title,intro,workbookPanel,status,actions);
+   host.ondrop=null;host.ondragover=null;
+   loadFile(file);
+  }
   return {snapshot,restore,
    destroy(){if(destroyed)return;onClose();destroyed=true;host.removeEventListener('close',onClose);host.removeEventListener('keydown',onKeyDown);host.removeEventListener('keyup',onKeyUp);host.ondragover=host.ondrop=null;host.replaceChildren();},
    cancel:cancelPreview,

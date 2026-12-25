@@ -185,6 +185,8 @@ def regenerate(recipe,rows,statistics=None,axes=None):
                 panel['recipe']['studio_view']=requested
             # Gallery dimensions are newly rendered axes, not affine-stretched artwork.
             panel['recipe']['input']='data.csv';panel['name']='Updated data';panel['provenance']='local-recomputed'
+            # A temporary rendering CSV is never an external data source.
+            panel['table'].pop('source', None)
             panel['analysis']['data_revision']={'source_sha256':panel['table']['sha256'],'engine':'existing-workbench','updated_at':time.strftime('%Y-%m-%dT%H:%M:%S')}
             if statistics_result is not None:
                 if statistics_result['data_sha256']!=panel['table']['sha256']:

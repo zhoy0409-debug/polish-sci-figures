@@ -1,0 +1,81 @@
+'use strict';
+// Real Chrome, local loopback only. No application state mutation hooks.
+const {chromium}=require('playwright'),H=require('./test_studio_carbon_helpers.cjs');
+const {assert,path,fs}=H,crypto=require('node:crypto');
+const original=JSON.parse(fs.readFileSync(path.join(__dirname,'../demo/first-figure/first-figure.json'),'utf8'));
+const file={name:'observations.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(fs.readFileSync(0,'utf8'),'base64')};
+const sha=value=>crypto.createHash('sha256').update(value).digest('hex');
+const tables=x=>x.state.order.map(k=>x.project.panels.find(p=>p.id===k).table);
+(async()=>{
+ const browser=await chromium.launch({headless:true,channel:process.env.STUDIO_TIFF_BROWSER||'chrome'});
+ const {page,context,errors,remote}=await H.browserPage(browser,{viewport:{width:1280,height:720}});
+ const links=page.locator('#dataLinks'),box=page.locator('#dataLinkDialog'),apply=page.locator('#confirmLinkedUpdate');
+ const approve=page.locator('#sourceApprove'),sheet=page.locator('#sourceSheet'),header=page.locator('#sourceHeaderRow');
+ const data=async()=>{
+  if(!await links.isVisible())await page.locator('#selectionActions [data-selection-action="data-table"]').click();
+  await page.locator('#refreshDataSource').waitFor();
+ };
+ const pick=async source=>{
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.click('#refreshDataSource')]);
+  await chooser.setFiles(source);
+ };
+ try{
+  page.setDefaultTimeout(30000);
+  await page.goto(H.localUrl(process.argv[2]));await page.waitForFunction(()=>!document.body.inert);
+  await page.locator('#language').selectOption('zh-CN');
+  await H.loadProject(page,original);await data();
+  await links.click();await page.selectOption('#linkedChartType','1');
+  await page.click('#addLinkedChart');await box.waitFor({state:'hidden'});
+  const linked=await H.save(page);
+  assert.equal(tables(linked).length,2);
+  await data();await pick(file);await sheet.waitFor();
+  assert.equal(await sheet.inputValue(),'');assert(await approve.isDisabled());
+  await sheet.selectOption('Reviewed');await header.fill('2');await header.press('Enter');
+  await page.selectOption('#sourceHiddenRows','exclude');
+  await page.selectOption('#sourcePadding2','display');
+  await approve.click();await apply.waitFor();
+  assert.match(await box.innerText(),/observations.xlsx/);assert.equal(await box.locator('.linked-row').count(),2);
+  await page.keyboard.press('Escape');await box.waitFor({state:'hidden'});
+  assert.deepEqual(tables(await H.save(page)),tables(linked));
+  await pick(file);await sheet.selectOption('Reviewed');await header.fill('2');await header.press('Enter');
+  await page.selectOption('#sourceHiddenRows','exclude');await page.selectOption('#sourcePadding2','display');
+  await approve.click();await apply.click();
+  await box.getByText('确认替换',{exact:true}).waitFor({timeout:125000});
+  assert.match(await box.innerText(),/变更项/);
+  await apply.click();await box.waitFor({state:'hidden'});
+  const saved=await H.save(page);
+  for(const table of tables(saved)){
+   assert.equal(table.source.sha256,sha(file.buffer));
+   assert.equal(table.source.rowsSha256,sha(JSON.stringify(table.rows)));
+   assert.deepEqual(table.source.choices,{hidden:'exclude',ids:{'2':'display'}});
+   assert.equal(table.source.sheet,'Reviewed');assert.equal(table.source.headerRow,2);
+   assert.deepEqual(table.rows.slice(1,4).map(r=>r[1]),['001','1','NA']);
+   assert.equal(table.rows[1][2],'9.72');assert.equal(table.rows.length,25);
+   assert.deepEqual(table.original.rows,tables(linked)[0].rows);
+   assert.equal(table.previous.count,24);
+  }
+  await page.click('#undo');assert.deepEqual(tables(await H.save(page)),tables(linked));
+  await page.click('#redo');assert.deepEqual(tables(await H.save(page)),tables(saved));
+  await H.loadProject(page,saved);await data();await pick(file);
+  await page.locator('#sourceWorkbookStatus').getByText(/已读取 24 行/).waitFor();
+  assert.equal(await sheet.inputValue(),'Reviewed');assert.equal(await header.inputValue(),'2');
+  assert.equal(await page.locator('#sourcePadding2').inputValue(),'display');
+  assert.equal(await page.locator('#sourceHiddenRows').inputValue(),'exclude');
+  await approve.click();await apply.waitFor();assert.match(await box.innerText(),/文件指纹一致/);
+  await page.keyboard.press('Escape');await box.waitFor({state:'hidden'});
+  await page.locator('#language').selectOption('en');await data();
+  await pick({name:'revised.tsv',mimeType:'text/tab-separated-values',buffer:Buffer.from(tables(saved)[0].rows.map(row=>row.join('\t')).join('\n').replace('9.72','9.73'))});
+  await apply.waitFor();assert.match(await box.innerText(),/9\.72.*9\.73/);
+  await page.keyboard.press('Escape');await box.waitFor({state:'hidden'});
+  await page.click('#rerunAnalysis');await apply.click();
+  await box.getByText('Confirm replacement',{exact:true}).waitFor({timeout:125000});
+  assert.match(await box.innerText(),/Analysis records match/);
+  await page.keyboard.press('Escape');await box.waitFor({state:'hidden'});
+  assert.deepEqual(tables(await H.save(page)),tables(saved));
+  assert.deepEqual(errors,[]);assert.deepEqual(remote,[]);
+  console.log('PASS Chrome: workbook review, exact IDs, linked refresh, analysis comparison, undo/redo, saved rule reuse, TSV preview, rerun and cancel.');
+ }catch(e){
+  console.error(errors,await box.innerText({timeout:500}).catch(()=>''),await page.locator('#status').textContent());
+  throw e;
+ }finally{await context.close();await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

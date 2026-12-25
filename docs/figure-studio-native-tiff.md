@@ -40,7 +40,7 @@ created: 2026-10-28
 
 ## English workflow
 
-This is an unreleased Windows source candidate. Import a `.tif` or `.tiff` using **Import files** or a canvas drop while the local engine is running. In **Native TIFF display**, select a real page, inspect verified OME C/Z/T coordinates where available, and adjust the native-unit window, gamma and display LUT. **Suggest display window** reads the actual global minimum and maximum of the selected plane. Use the same settings for comparable images; individually suggested ranges do not establish relative signal strength.
+Import a `.tif` or `.tiff` using **Import files** or a canvas drop while the local engine is running. In **Native TIFF display**, select a real page, inspect verified OME C/Z/T coordinates where available, and adjust the native-unit window, gamma and display LUT. **Suggest display window** reads the actual global minimum and maximum of the selected plane. Use the same settings for comparable images; individually suggested ranges do not establish relative signal strength.
 
 Adjustments preview on the real canvas at a 1024-pixel maximum edge. **Keep & import** generates the chosen native-size or explicitly resampled 2048-edge display and creates one undo record. **Cancel** preserves the existing project, including its history. Saving during preview excludes the draft. Download the exact original TIFF from the source information section after importing. The project stores each original once, with per-display provenance and SHA-256 checks; reopening verifies retained file and display bytes.
 

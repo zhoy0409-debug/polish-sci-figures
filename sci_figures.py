@@ -40,36 +40,20 @@ def emit(items: list[dict[str, Any]], json_mode: bool, extra: dict[str, Any] | N
     return code
 
 def parse_sheet(value: str | int) -> str | int:
+    if value is None: return 0
     if isinstance(value, int): return value
     value = value.strip()
     return int(value) if re.fullmatch(r"[+-]?\d+", value) else value
 
 def read_table(path: Path, sheet: str | int = 0, *, preserve_text: bool = False,
-               text_columns: tuple[str, ...] = ()):
-    import pandas as pd
-    if not path.is_file(): raise ValueError(f"Input file does not exist: {path}")
-    suffix = path.suffix.lower()
-    options = {'header':None,'dtype':str,'keep_default_na':False} if preserve_text else {}
-    if text_columns and not preserve_text:
-        options["dtype"] = {column: str for column in text_columns}
-    def prepared(frame):
-        if preserve_text:
-            if len(frame)<2:raise ValueError('Expected column headers and observations')
-            header=frame.iloc[0].tolist()
-            if any(not isinstance(v,str) or not v.strip() for v in header) or len(set(header))!=len(header):raise ValueError('Column names must be nonempty and unique')
-            frame=frame.iloc[1:].copy();frame.columns=header
-        return frame
+               text_columns: tuple[str, ...] = (), excel_options_file=None):
+    sys.path.insert(0, str(MAKE / "scripts"))
     try:
-        if suffix == ".csv": return prepared(pd.read_csv(path,**options))
-        if suffix in {".tsv", ".txt"}: return prepared(pd.read_csv(path, sep="\t",**options))
-        if suffix == ".xlsx": return prepared(pd.read_excel(path, sheet_name=parse_sheet(sheet),**options))
-        if suffix == ".xls": raise ValueError("Legacy .xls is not a tested v1.3.3 input. Convert it to .xlsx, CSV, or TSV.")
-        raise ValueError(f"Unsupported input type {suffix!r}. Use CSV, TSV, or XLSX.")
-    except ValueError as exc:
-        if suffix == ".xlsx" and ("worksheet" in str(exc).lower() or "sheet" in str(exc).lower()):
-            raise ValueError(f"Worksheet {sheet!r} was not found in {path.name}. Use a zero-based index or exact sheet name.") from None
-        raise
-    except Exception as exc: raise ValueError(f"Could not read {path.name}: {exc}") from None
+        from table_input import read_frame, Worksheet, excel_options
+    finally:
+        sys.path.pop(0)
+    selection = Worksheet(None if sheet is None else parse_sheet(sheet), excel_options(excel_options_file))
+    return read_frame(path, selection, preserve_text=preserve_text, text_columns=text_columns)
 
 def ensure_mpl_config() -> tuple[bool, str]:
     requested = Path(os.environ.get("MPLCONFIGDIR", ROOT / ".cache" / "matplotlib"))
@@ -199,14 +183,14 @@ def questions_for(structure=None, candidate_count=0):
     if candidate_count!=1: questions.append("Confirm which scientific structure matches the intended claim.")
     return questions
 
-def excel_warnings(path, sheet):
+def excel_warnings(path, sheet, rules=None):
     source = Path(path)
     if source.suffix.lower() != '.xlsx':
         return []
     sys.path.insert(0, str(POLISH / 'scripts'))
     try:
         from studio_discovery import workbook_warnings
-        return workbook_warnings(source, parse_sheet(sheet))
+        return workbook_warnings(source, parse_sheet(sheet), rules=rules)
     finally:
         sys.path.pop(0)
 
@@ -221,8 +205,10 @@ def inspect_payload(path, sheet, frame):
             "next_step":"Run route with explicit --structure and required field/design declarations."}
 
 def inspect_data(args):
-    payload=inspect_payload(args.input,args.sheet,read_table(Path(args.input),args.sheet))
-    warnings = excel_warnings(args.input, args.sheet)
+    frame=read_table(Path(args.input),args.sheet,excel_options_file=args.excel_options)
+    payload=inspect_payload(args.input,args.sheet,frame)
+    payload["source"] = frame.attrs["data_source"]
+    warnings = excel_warnings(args.input, args.sheet, payload["source"])
     payload['risks'].extend(warnings)
     if args.json: print(json.dumps(payload,indent=2,ensure_ascii=False))
     else:
@@ -419,7 +405,7 @@ def preflight_route(frame, structure, fields):
 
 def route_text_columns(structure, fields):
     """Preserve identity strings such as 001 and 1 in the same roles as the renderer."""
-    roles = ("unit", "group", "sample", "category", "row", "column")
+    roles = ("unit", "group", "sample", "category", "row", "column", "term", "feature", "outcome")
     return tuple(fields[k] for k in roles if k in REQUIRED.get(structure, ()) and k in fields)
 
 
@@ -428,7 +414,7 @@ def route(args):
     selected = args.structure
     fields = {k: v for k, v in vars(args).items() if isinstance(v, str) and v}
     declared = route_text_columns(selected, fields)
-    frame = read_table(path, args.sheet, text_columns=declared)
+    frame = read_table(path, args.sheet, text_columns=declared, excel_options_file=args.excel_options)
     payload = inspect_payload(args.input, args.sheet, frame)
     routes = payload["candidate_routes"]
     if not selected and len(routes) == 1 and not routes[0]["ambiguous"]:
@@ -451,7 +437,7 @@ def route(args):
         # number to text after parsing cannot restore its original leading zeros.
         labels = route_text_columns(selected, fields)
         if labels != declared:
-            frame = read_table(path, args.sheet, text_columns=labels)
+            frame = read_table(path, args.sheet, text_columns=labels, excel_options_file=args.excel_options)
         items = preflight_route(frame, selected, fields)
         if any(item["code"] == "ROUTE_ORDER_REQUIRED" for item in items):
             missing.append("order")
@@ -461,13 +447,16 @@ def route(args):
             argv = route_argv(selected, args.input, fields, args.outdir)
             if path.suffix.lower() == ".xlsx":
                 argv.extend(["--sheet", str(parse_sheet(args.sheet))])
+                if args.excel_options:
+                    argv.extend(["--excel-options", args.excel_options])
             if args.font:
                 argv.extend(["--font", args.font])
             command = format_command(argv, args.command_platform)
             items=[finding("CONFIRMED","ROUTE_CONFIRMED",f"Route {selected}","Required declarations, columns, role separation, data preflight, and design checks passed.")]
-    for warning in excel_warnings(path, args.sheet):
+    for warning in excel_warnings(path, args.sheet, frame.attrs["data_source"]):
         items.append(finding("MANUAL_REVIEW", "WORKBOOK_REVIEW", "Excel", warning, manual_review=True))
     extra={"candidate_routes":payload["candidate_routes"],"selected_structure":selected,"missing_declarations":missing,"questions":questions_for(selected,len(payload["candidate_routes"])),"effective_positive_class":fields.get("positive") if selected=="roc-pr" else None,"command":command,"argv":argv}
+    extra["source"] = frame.attrs["data_source"]
     code=emit(items,args.json,extra)
     if not args.json: print(command or "Command template withheld until the missing declarations are confirmed.")
     return code
@@ -563,6 +552,17 @@ def parser():
         from duplicate_files import run_cli
         return run_cli(args)
     p.set_defaults(func=image_duplicates)
+    p=sub.add_parser("check-pdf-images", help="Screen embedded raster images across PDF pages for manual review, locally")
+    p.add_argument("input", help="Local PDF (up to 20 MB and 200 pages)")
+    p.add_argument("--out", required=True, help="New local report folder, including image previews")
+    p.add_argument("--min-pixels", type=int, default=64, help="Minimum shorter source side in pixels (default 64)")
+    p.add_argument("--min-points", type=float, default=12, help="Minimum shorter placed side in points (default 12)")
+    p.add_argument("--json", action="store_true")
+    def pdf_image_duplicates(args):
+        sys.path.insert(0, str(POLISH / 'scripts'))
+        from pdf_duplicates import run_cli
+        return run_cli(args)
+    p.set_defaults(func=pdf_image_duplicates)
     p=sub.add_parser('project-ops',help='Inspect a local Studio project or apply revision-checked operations to a new file (Node.js 18+)')
     p.add_argument('operation',choices=['inspect','apply','plan']);p.add_argument('project');p.add_argument('--patch');p.add_argument('--assignments');p.add_argument('--out');p.add_argument('--confirm-scientific-change',action='store_true')
     def project_operations(args):
@@ -578,6 +578,14 @@ def parser():
             if args.confirm_scientific_change:command.append('--confirm-scientific-change')
         return subprocess.call(command)
     p.set_defaults(func=project_operations)
+    p=sub.add_parser("replay", help="Rerun active embedded data recipes and compare saved analyses without rewriting the project")
+    p.add_argument("project")
+    p.add_argument("--json", action="store_true")
+    def project_replay(args):
+        sys.path.insert(0, str(POLISH / "scripts"))
+        from studio_replay import run
+        return run(args, emit, finding)
+    p.set_defaults(func=project_replay)
     p=sub.add_parser("studio", help="Build an offline visual editor from existing SVG candidate bundles")
     p.add_argument("panels", nargs="+"); p.add_argument("--out"); p.add_argument("--project-out")
     p.add_argument("--title", default="Figure Studio"); p.add_argument("--columns", type=int, help="Grid columns: default 1 for one panel, otherwise 2")
@@ -588,9 +596,16 @@ def parser():
     p=sub.add_parser("studio-serve", help="Open a loopback-only data editing engine for an existing Studio HTML")
     p.add_argument("html"); p.add_argument("--port",type=int,default=8767)
     p.set_defaults(func=lambda args: subprocess.call([sys.executable,str(POLISH/"scripts"/"studio_server.py"),args.html,"--port",str(args.port)]))
+    for name in ("inspect", "route", "discover"):
+        sub.choices[name].set_defaults(sheet=None)
+        sub.choices[name].add_argument("--excel-options", help="JSON file with headerRow and reviewed workbook choices")
     return root
 def main():
     args=parser().parse_args()
     try: return args.func(args)
-    except (ValueError,OSError) as exc: return emit([finding("FAIL","INPUT_ERROR","Input",str(exc))],bool(getattr(args,"json",False)))
+    except (ValueError,OSError) as exc:
+        if hasattr(exc, "review"):
+            return emit([finding("NEEDS_CONFIRMATION","WORKBOOK_REVIEW","Excel",str(exc),blocking=True)],
+                        args.json, {"workbook_review": exc.review, "argv": None, "command": None})
+        return emit([finding("FAIL","INPUT_ERROR","Input",str(exc))],bool(getattr(args,"json",False)))
 if __name__=="__main__": raise SystemExit(main())

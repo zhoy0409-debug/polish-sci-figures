@@ -207,6 +207,12 @@
       if(b.x<paper.x-.6||b.y<paper.y-.6||b.x+b.width>paper.x+paper.width+.6||b.y+b.height>paper.y+paper.height+.6)add('outside-canvas',item,'内容超出最终画布，请检查是否会被裁切。',{severity:'warning'});
       if(item.kind==='text'&&item.clipped)add('text-clipped',item,'文字被内部裁切边界截断，请定位检查。',{severity:'warning'});
       if(item.kind==='text'){
+        if(p.maxTextPt&&item.sizePt>p.maxTextPt+.05)add('large-text',item,'最终字号 '+item.sizePt.toFixed(1)+' pt，超过设置上限 '+p.maxTextPt+' pt。',{english:'Final text size '+item.sizePt.toFixed(1)+' pt exceeds the '+p.maxTextPt+' pt limit.'});
+        const g=p.guide;
+        if(g?.fonts&&item.family&&!g.fonts.some(f=>f.toLowerCase()===item.family.toLowerCase()))
+          add('journal-font',item,'声明字体为 '+item.family+'，请核对指南列出的 '+g.fonts.join(' / ')+'。',{english:'Declared font '+item.family+'. Check against '+g.fonts.join(' / ')+'.'});
+        if(g&&((item.sizePt>=p.minTextPt-.05&&item.sizePt<g.minText-.05)||(!(item.sizePt>p.maxTextPt+.05&&p.maxTextPt)&&item.sizePt>g.maxText+.05)))
+          add('journal-text',item,'字号不在所选指南范围，请复核。',{english:'Text size is outside the selected guidance.'});
         if(Number.isFinite(item.sizePt)&&item.sizePt<p.minTextPt-.05)add('small-text',item,`最终字号 ${item.sizePt.toFixed(1)} pt，小于当前阈值 ${p.minTextPt} pt。`,{sizePt:item.sizePt,thresholdPt:p.minTextPt});
         // Contrast is evaluated only on a measured, opaque uniform background.
         if(item.background&&item.opaque){const ratio=contrast(item.color,item.background);if(ratio!==null&&ratio<p.minContrast)add('text-contrast',item,`文字与已确认背景的对比度 ${ratio.toFixed(2)}，低于 ${p.minContrast}。`,{contrast:ratio,threshold:p.minContrast});}
@@ -220,6 +226,8 @@
         const notation=suggestNotation(item.text||'',item.plain!==false);
         if(notation.codes.length)add('notation',item,`“${(item.text||'').slice(0,60)}” 建议写作 “${notation.text.slice(0,60)}”。`,{text:item.text,suggestion:notation.text,rules:notation.codes,plain:item.plain!==false});
         texts.push(item);
+      }else if(item.kind==='line'&&item.strokePt>=p.minLinePt-.005&&item.strokePt<p.guide?.minLine-.005){
+        add('journal-line',item,'线宽低于指南的 '+p.guide.minLine+' pt。',{english:'Line is thinner than the recommended '+p.guide.minLine+' pt.'});
       }else if(item.kind==='line'&&Number.isFinite(item.strokePt)&&item.strokePt>0&&item.strokePt<p.minLinePt-.005)add('thin-line',item,`最终线宽 ${item.strokePt.toFixed(2)} pt，小于当前阈值 ${p.minLinePt} pt。`,{strokePt:item.strokePt,thresholdPt:p.minLinePt});
     }
     const families=new Map();for(const item of texts)if(item.family)families.set(item.family.toLowerCase(),item.family);

@@ -137,5 +137,5 @@
   function nativeRecord(owner,panel){const record=panel?.analysis?.scientificImage;if(record)return record;const id=panel?.analysis?.scientificOrigin?.sourcePanelId;return typeof id==='string'?(owner.panels||[]).find(p=>p.id===id)?.analysis?.scientificImage||null:null;}
   function originFor(owner,panel){const record=panel?.analysis?.scientificImage;if(record)return {schema:ORIGIN_SCHEMA,sourcePanelId:panel.id,sourceSha256:record.sourceSha256,displaySha256:record.display.sha256};return panel?.analysis?.scientificOrigin?{...panel.analysis.scientificOrigin}:null;}
   function original(owner,panel){const record=nativeRecord(owner,panel);return record?owner.scientificSources?.[record.sourceSha256]||null:null;}
-  return Object.freeze({SCHEMA,ORIGIN_SCHEMA,MAX_BYTES,MAX_TOTAL,localEndpoint,validateSources,verifySources,digest,decodeBase64,sourceRecord,asset,nativeRecord,originFor,original,scaleSuggestion});
+  return Object.freeze({SCHEMA,ORIGIN_SCHEMA,MAX_BYTES,MAX_TOTAL,localEndpoint,validateSources,verifySources,digest,decodeBase64,sourceRecord,asset,nativeRecord,originFor,original,scaleSuggestion,omeScale});
 });

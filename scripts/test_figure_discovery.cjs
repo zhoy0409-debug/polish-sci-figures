@@ -4,6 +4,25 @@ const assets=path.join(__dirname,'../skills/polish-sci-figures/assets/figure-stu
 const base={design:'independent',data_level:'raw',outcome_type:'continuous',unit_confirmed:true,technical_replicates:'no',nesting:'none'};
 const independent=[['unit','group','value'],['a','Control','1.1'],['b','Control','1.4'],['c','Control','1.3'],['d','Treatment','1.8'],['e','Treatment','2.1'],['f','Treatment','2.2']];
 const paired=[['unit','group','value'],...['a','b','c'].flatMap((u,i)=>[[u,'Before',String(1+i*.3)],[u,'After',String(2+i*.2)]])];
+{
+ const sources=require(path.join(assets,'data-sources.js'));
+ const declarations={...base,design:'paired',pair_order:['Before','After']};
+ const first=api.discover({rows:paired,declarations},registry).candidates[0];
+ const asset={table:{sha256:'k',rows:first.rendering.rows},discovery:{tableKey:'k',sourceRows:paired,declarations,chartId:first.chart_id}};
+ const updated=paired.map(r=>r.slice());
+ updated[1][0]=updated[2][0]='NA';updated[2][2]='8.25';
+ const refreshed=sources.mapSource(asset,updated,registry,api);
+ assert.equal(refreshed.rows[1][refreshed.rows[0].indexOf('after')],'8.25');
+ assert.equal(refreshed.rows[1][refreshed.rows[0].indexOf('unit')],'NA');
+ assert.equal(refreshed.rows.length,4);
+ assert.equal(paired[2][2],'2');
+ updated[2][2]='NA';
+ assert.throws(()=>sources.mapSource(asset,updated,registry,api));
+ assert.equal(api.profile(updated).columns.value.missing,1);
+ assert.equal(api.profile(updated).columns.unit.missing,0);
+ assert.equal(sources.delimiter('unit,"note\ttext",value\n1,x,2'),',');
+ assert.equal(sources.delimiter('unit\tlabel\tvalue\n1\tx\t2'),'\t');
+}
 const technical=[['group','experiment','value'],...['Control','Treatment'].flatMap((g,j)=>[1,2,3].flatMap(e=>[1,2,3].map(r=>[g,'E'+e,String(1+j+.1*e+.02*r)])))];
 const longitudinal=[['unit','group','time','value'],...['a','b','c','d'].flatMap((u,i)=>[0,1,3].map(day=>[u,i<2?'Control':'Treatment',String(day),String(1+i*.2+day*.3)]))];
 const omics=[['feature','log2fc','adjusted_p'],['G1','1.5','.01'],['G2','-.4','.2'],['G3','-2.1','.001']];

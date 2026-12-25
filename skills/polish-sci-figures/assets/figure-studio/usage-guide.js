@@ -3,6 +3,10 @@
 const StudioUsageGuide=(()=>{
   const entries={};
   function add(ids,zh,en){for(const id of ids.split(' '))entries[id]={zh,en};}
+  add('fluorescence',['选择同视野的各通道原图，核对样本、通道与像素尺寸。','检查单通道与合并图的映射和显示范围。','预览后确认，保留原始信号用于定量。'],['Choose matching channel images from the same field.','Verify sample names, channel mappings, dimensions and display ranges.','Review the merge and keep the originals for quantitation.']);
+  add('panel-templates',['先把小图导入画布。','选择模板，核对每个位置对应的小图。','查看预览，确认后整组可撤销。'],['Import the panels to your canvas.','Choose a template and assign each panel to a slot.','Preview and apply the layout in one undo step.']);
+  add('paper-figures',['选择当前工程或已保存的工程。','排好主图与补图的顺序，检查图间差异。','逐一核对预检提示，再导出独立文件。'],['Choose the current or saved figures.','Order main and supplementary figures. Check differences.','Review preflight results and export separate files.']);
+  add('local-edits',['选定目标小图或指定整图。','输入修改要求，核对识别的指令和预览。','确认或取消，未识别的要求不会直接执行。'],['Select targets or the entire figure.','Enter editing commands and review the preview.','Apply or cancel. Unknown commands are never executed.']);
   // Each task states its starting point, the actual operation and how to check it.
   add('discovery', ['桌面版可直接打开 XLSX，选择工作表和表头行，核对预览。CSV 和 TSV 首行应为列名。','在「数据与智能选图」导入数据，核对设计与实验单位，再寻找方案。','在画布对照后应用或取消；应用后可撤销。'], ['In the desktop app, select the XLSX sheet and header row and verify the preview. CSV and TSV need headers in the first row.','In Data & discovery, import the table, verify design and experimental units, then find a chart.','Compare on canvas, then apply or cancel. Applied changes can be undone.']);
   add('edit fonts', ['先点选画布中的可编辑文字；图片内部文字需源 SVG。','在「字体与字号」修改字体或字号；字符格式在展开组中。','Enter 或移开焦点保留，Esc 取消；检查实际文字是否改变。'], ['Select editable canvas text; text inside an image needs the source SVG.','Use Fonts & text size; expand character formatting for individual characters.','Enter or blur keeps the edit; Esc cancels. Check the actual text.']);

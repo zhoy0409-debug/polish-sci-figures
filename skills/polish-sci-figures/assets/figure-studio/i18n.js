@@ -189,6 +189,7 @@ const StudioI18n = (() => {
 "校正前显示图（保留原生 TIFF）":"Display before correction (native TIFF retained)",
 " 当前为显示图的裁剪／校正衍生版本；未继承标定。":" This is a crop/correction of the display image; calibration was not inherited.",
 "当前版本无法核实原生 TIFF 源文件，请更新编辑器。":"This editor cannot verify native TIFF sources. Use a current editor version.",
+"荧光组图已更新。选中任一通道可重新编辑整组。":"Fluorescence panels updated. Select a channel to edit this group.",
 "松开打开工程；确认后替换整个工作区":"Drop to open this project. The workspace is replaced only after confirmation.",
 "松开导入数据表；确认目标图形后应用":"Drop to import data. Choose a destination chart before applying.",
 "保留现有小图；导入第 {0} 行、第 {1} 列":"Existing panel kept. Import into row {0}, column {1}.",
@@ -996,6 +997,9 @@ const StudioI18n = (() => {
     'WB 组图预览':'WB composition preview',
     'WB 组图已保留；可撤销':'WB composition kept; undo is available'
   });
+  Object.assign(en,{'多通道荧光组图':'Fluorescence panels','科研组图模板':'Figure templates','论文图集':'Paper figures','批量修改指令':'Batch commands',
+    '仅按分组名称套用颜色。未匹配的分组、旧预设颜色及锁定对象已保留原样。':'Only exact group names share colours. Unmatched groups, legacy colours and locked objects are unchanged.'});
+  Object.assign(en,{  '工程已变化，请重新读取':'The project changed. Read it again.','字号无效':'Invalid text size'});
   // Table links and multi-chart review.
   Object.assign(en,{
     "联动数据没有待应用的更改。": "No pending changes to linked charts.",

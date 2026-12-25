@@ -12,11 +12,12 @@ def discover(rows,declarations=None,goal='auto'):
 
 def command(args):
     sys.path.insert(0,str(ROOT));from sci_figures import read_table, excel_warnings
-    frame=read_table(Path(args.input),args.sheet,preserve_text=True).fillna('')
+    frame=read_table(Path(args.input),args.sheet,preserve_text=True,excel_options_file=getattr(args,'excel_options',None)).fillna('')
     rows=[list(map(str,frame.columns)),*frame.astype(str).values.tolist()]
     declarations=json.loads(Path(args.context).read_text(encoding='utf-8-sig')) if args.context else {}
     result=discover(rows,declarations,args.goal)
-    warnings=excel_warnings(args.input,args.sheet)
+    result['source']=frame.attrs['data_source']
+    warnings=excel_warnings(args.input,args.sheet,result['source'])
     if warnings:result['workbook_warnings']=warnings
     if args.out:
         dest=Path(args.out)
@@ -30,6 +31,8 @@ def command(args):
             try:
                 rendering=candidate['rendering'];panel=regenerate(rendering['recipe'],rendering['rows'])
                 panel['id']='panel-'+str(len(panels));panel['name']=candidate['chart_id'];panel['discovery']={'declarations':declarations,'sourceRows':rows,'tableKey':panel['table']['sha256'],'trace':candidate['trace']}
+                panel['table']['source']=result['source']
+                panel['discovery']['chartId']=candidate['chart_id']
                 candidate['renderer_status']='rendered';panels.append(panel)
             except (ValueError,KeyError,TypeError):candidate['renderer_status']='contract_rejected'
         if panels:
