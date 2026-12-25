@@ -19,8 +19,9 @@ Keep this file's rules active throughout. Load a reference when its row applies;
 | Several standalone panels, a composite, PPT slots | [canvas profiles](references/canvas_profiles.md) |
 | Visual editing, Studio project, templates, editor image or axis tools, install links | [Studio handoff](references/studio_handoff.md), then [Figure Studio](references/figure_studio.md) for the exact contract |
 | Resume or patch a saved project, match panel labels | [project operations](references/project_operations.md) and [human/AI handoff](references/human_ai_figure_workflow.md) |
-| Two or more scientific raster images in one figure, or a reuse question | [image reuse](references/image_reuse.md) |
-| Journal submission | [journal specs](references/journal_specs.md); verify the current official instructions |
+| Image reuse in a figure or across manuscript PDF pages | [image reuse](references/image_reuse.md). For PDFs, run `python sci_figures.py check-pdf-images manuscript.pdf --out report-new --json` locally |
+| Refresh a source table, assemble fluorescence channels, use a scientific template or organise a manuscript figure set | [Studio workflows](references/studio_handoff.md#source-updates-and-manuscript-figures) |
+| Check legends, reviewer comments, journal requirements or encoded exports | [submission checks](references/journal_specs.md) and current official instructions |
 | Expand or curate the candidate library | [chart curation](references/chart_discovery_curation.md) |
 | Missing package, font or renderer | [dependencies](references/dependencies.md) |
 

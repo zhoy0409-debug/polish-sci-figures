@@ -144,7 +144,8 @@ def render(frame,view,colors=None,max_fpr=.2,prevalence=None,cost_fn=None,cost_f
     return fig
 
 def generate(input_path,outdir,view,method,palette='zhoy_muted',colors_text=None,font='Arial',max_fpr=.2,prevalence=None,cost_fn=None,cost_fp=None):
-    data=pd.read_csv(input_path)
+    from table_input import read_frame
+    data=read_frame(input_path,text_columns=('series','role'))
     if not method.strip():raise ValueError('A documented analysis method is required for supplied ROC results')
     style(font);fig=render(data,view,resolve_palette(palette,colors_text,6),max_fpr,prevalence,cost_fn,cost_fp)
     recipe={'family':'roc_results','input':_relative_input(input_path,outdir),'palette':palette,'colors':colors_text,'font':font,'parameters':{'view':view,'method':method,'max_fpr':max_fpr,'prevalence':prevalence,'cost_fn':cost_fn,'cost_fp':cost_fp}}

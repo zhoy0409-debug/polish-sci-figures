@@ -5,6 +5,7 @@ const ResearchDiscovery=(()=>{
  const VERSION='1.0.0';
  const field=(value,source='unknown')=>({value,source});
  const empty=v=>v===null||v===undefined||String(v).trim()==='';
+ const missingNumber=v=>empty(v)||['NA','N/A','NULL','null','NaN','nan','#N/A','<NA>'].includes(v);
  const numeric=v=>!empty(v)&&Number.isFinite(Number(v));
  const aliases={group:['group','condition','组别','分组'],unit:['unit','subject_id','sample_id','patient_id','对象'],value:['value','response','测量值'],before:['before','pre','术前'],after:['after','post','术后'],time:['time','day','时间'],experiment:['experiment','实验'],x:['x','dose'],y:['y'],feature:['feature','gene'],log2fc:['log2fc','log2FC'],adjusted_p:['adjusted_p','padj','fdr'],mean:['mean','均值'],sd:['sd','SD'],n:['n','N'],outcome:['outcome','truth'],score:['score','prediction'],sample:['sample'],category:['category'],row:['row'],column:['column']};
  function validateInput(rows){
@@ -22,6 +23,17 @@ const ResearchDiscovery=(()=>{
    const declared=declarations.roles?.[role];const matches=h.filter(n=>names.some(a=>a.toLowerCase()===n.toLowerCase()));
    roles[role]=declared?(h.includes(declared)?declared:null):matches.length===1?matches[0]:null;
    sources[role]=roles[role]?declared?'declared':'inferred_unverified':'unknown';
+  }
+  const measures=['value','before','after','time','x','y','log2fc','adjusted_p','mean','sd','n','score'];
+  const labels=Object.entries(roles).filter(([k])=>!measures.includes(k)).map(([,value])=>value);
+  for(const key of measures){
+   const name=roles[key];
+   if(!name||labels.includes(name))continue;
+   const values=body.map(r=>r[h.indexOf(name)]),valid=values.filter(v=>!missingNumber(v));
+   if(valid.length===values.length||!valid.every(numeric))continue;
+   const numbers=valid.map(Number);
+   columns[name]={type:'numeric',missing:values.length-valid.length,unique:new Set(valid.map(String)).size,
+    ...(numbers.length?{min:Math.min(...numbers),max:Math.max(...numbers)}:{})};
   }
   const get=(r,k)=>r[h.indexOf(roles[k])],groups=Object.create(null);
   if(roles.group)for(const r of body){if(empty(get(r,'group')))continue;const name=String(get(r,'group'));groups[name]||={observations:0,valid:0,units:new Set()};groups[name].observations++;if(roles.value&&numeric(get(r,'value')))groups[name].valid++;if(roles.unit&&!empty(get(r,'unit')))groups[name].units.add(String(get(r,'unit')));}
@@ -73,7 +85,10 @@ const ResearchDiscovery=(()=>{
    const assigned=mapped.map(k=>p.roles[k]).filter(Boolean);need(new Set(assigned).size===assigned.length,'multiple_roles');
    if(!data.error){
     const h=data.rows[0],b=data.rows.slice(1),col=k=>b.map(r=>r[h.indexOf(k)]),keys=cols=>b.map(r=>JSON.stringify(cols.map(k=>r[h.indexOf(k)])));
-    for(const k of fieldsOf(entry,'numeric'))need(col(k).every(numeric),'numeric');
+    for(const k of fieldsOf(entry,'numeric')){
+     need(!col(k).some(missingNumber),'missing_values');
+     need(col(k).every(v=>missingNumber(v)||numeric(v)),'numeric');
+    }
     need(b.every(r=>r.every(v=>!empty(v))),'missing_values');
     need(entry.required.filter(k=>!entry.numeric.includes(k)).every(k=>col(k).every(v=>String(v).length<=48)),'label_length');
     if(entry.unique?.length){const key=keys(entry.unique);need(new Set(key).size===key.length,'duplicate_cells');}

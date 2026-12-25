@@ -214,6 +214,11 @@ jobs:
           node scripts/test_figure_quality.cjs
           node scripts/test_studio_preflight.cjs
           node scripts/test_studio_chart_painter.cjs
+          node scripts/test_studio_export_proof.cjs
+          node scripts/test_studio_paper_tools.cjs
+          node scripts/test_studio_fluorescence.cjs
+          python scripts/test_studio_sources.py
+          python scripts/check_readme_figures.py
           node scripts/test_figure_lens.cjs
           node scripts/test_submission_profiles.cjs
           node scripts/test_project_operations.cjs
@@ -278,6 +283,7 @@ jobs:
           python scripts/test_studio_mark_styles.py
           python scripts/test_grouped_stat_metadata.py
           python scripts/test_studio_pdf.py
+          python scripts/test_pdf_duplicates.py
           python scripts/test_studio_pdf_endpoint.py
           python scripts/test_studio_reflow.py
           python scripts/test_studio_axes_regression.py
@@ -462,10 +468,14 @@ jobs:
           STUDIO_TIFF_BROWSER: chromium
         run: |
           python scripts/test_studio_workbook.py --browser
+          python scripts/test_studio_sources.py --browser
           python scripts/test_studio_data_links.py .cache/selection-checks/linked
           python desktop/build_starter.py --out .cache/selection-checks/starter.html
           node scripts/test_studio_preflight_browser.cjs .cache/selection-checks/starter.html .cache/selection-checks/preflight
           node scripts/test_studio_chart_painter_browser.cjs "file://$GITHUB_WORKSPACE/.cache/selection-checks/starter.html" .cache/selection-checks/painter
+          node scripts/test_studio_export_proof_browser.cjs "file://$GITHUB_WORKSPACE/.cache/selection-checks/starter.html" .cache/selection-checks/encoded
+          node scripts/test_studio_paper_tools_browser.cjs "file://$GITHUB_WORKSPACE/.cache/selection-checks/starter.html" .cache/selection-checks/paper
+          node scripts/test_studio_fluorescence_browser.cjs "file://$GITHUB_WORKSPACE/.cache/selection-checks/starter.html" .cache/selection-checks/fluorescence
           node scripts/test_studio_selection_actions_browser.cjs .cache/selection-checks/starter.html
           node scripts/test_studio_feedback_five_browser.cjs "file://$GITHUB_WORKSPACE/.cache/selection-checks/starter.html" .cache/selection-checks/feedback
       - name: Native TIFF display, retained sources, project Worker and submission profiles in real browser

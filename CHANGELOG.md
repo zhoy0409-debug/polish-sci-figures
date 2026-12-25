@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.9.0 — Figure Studio 0.5.0
+
+- Review spreadsheet import decisions, select updated local sources, refresh linked charts and replay supported analyses from saved project data.
+- Assemble single-channel and merged fluorescence panels with shared crops, intensity controls and scale calibration.
+- Apply scientific layouts and local batch edits with explicit targets, preview and undo. Match transferable colours by group name across presets and rerenders.
+- Review main and supplementary figures together. Compare named colours, identical embedded images and caption references.
+- Expand journal guidance and inspect encoded SVG, PNG and TIFF exports. Add homepage image regression checks.
+
+[Release notes](docs/release-notes-v1.9.0.md)
+
 ## v1.8.0 — Figure Studio 0.4.0
 
 - Review simple zero-padded Excel identifiers, hidden rows and formula results before importing. The command-line discovery tools also flag workbook issues.

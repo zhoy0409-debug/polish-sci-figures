@@ -126,7 +126,7 @@ def forest(
     sheet: str | int = 0,
 ) -> list[Path]:
     columns = [term, estimate, low, high] + ([group] if group else [])
-    frame, data = _prepare(input_path, columns, [estimate, low, high], sheet=sheet, text_columns=(group,))
+    frame, data = _prepare(input_path, columns, [estimate, low, high], sheet=sheet, text_columns=(term, group))
     data[term] = data[term].astype(str)
     if ((data[low] > data[estimate]) | (data[estimate] > data[high])).any():
         raise ValueError("Every interval must satisfy lower <= estimate <= upper.")
@@ -485,7 +485,7 @@ def enrichment(
     sheet: str | int = 0,
 ) -> list[Path]:
     columns = [term, effect, adjusted_p, count] + ([category] if category else [])
-    frame, data = _prepare(input_path, columns, [effect, adjusted_p, count], sheet=sheet)
+    frame, data = _prepare(input_path, columns, [effect, adjusted_p, count], sheet=sheet, text_columns=(term, category))
     data[term] = data[term].astype(str)
     if ((data[adjusted_p] <= 0) | (data[adjusted_p] > 1)).any():
         raise ValueError("Adjusted P values must be in (0, 1].")
@@ -925,7 +925,7 @@ def roc(
     sheet: str | int = 0,
 ) -> list[Path]:
     columns = [outcome, score, unit] + ([cohort] if cohort else [])
-    frame, data = _prepare(input_path, columns, [score], sheet=sheet, text_columns=(unit,))
+    frame, data = _prepare(input_path, columns, [score], sheet=sheet, text_columns=(unit, outcome, cohort))
     if data[unit].duplicated().any():
         raise ValueError("ROC input must contain one prediction per experimental unit.")
     def class_label(value: object) -> str:
@@ -1686,10 +1686,11 @@ def recolor(
     if family not in FAMILY_FUNCTIONS:
         raise ValueError(f"Unsupported advanced recipe family: {family}")
     parameters = dict(recipe.get("parameters", {}))
+    from table_input import recipe_sheet
     parameters.update(
         {
             "input_path": source,
-            "sheet": recipe.get("source_sheet", 0),
+            "sheet": recipe_sheet(recipe),
             "outdir": outdir,
             "palette": palette,
             "colors_text": colors,
@@ -1701,7 +1702,8 @@ def recolor(
 
 def _shared(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("input")
-    parser.add_argument("--sheet", type=sheet_selector, default=0, help="XLSX sheet name or zero-based index")
+    parser.add_argument("--sheet", type=sheet_selector, help="XLSX sheet name or zero-based index")
+    parser.add_argument("--excel-options", help="JSON file with headerRow and reviewed workbook choices")
     parser.add_argument("--palette", default="zhoy_muted")
     parser.add_argument(
         "--colors", help="Comma-separated hex colors; overrides --palette"
@@ -1836,6 +1838,8 @@ def parser() -> argparse.ArgumentParser:
 def main() -> None:
     global _ALLOW_FONT_FALLBACK
     args = parser().parse_args()
+    from table_input import apply_options
+    apply_options(args)
     _ALLOW_FONT_FALLBACK = bool(getattr(args, "allow_font_fallback", False))
     if args.command == "recolor":
         recipe = json.loads(Path(args.recipe).read_text(encoding="utf-8"))

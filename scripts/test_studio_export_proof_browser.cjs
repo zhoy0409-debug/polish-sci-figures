@@ -1,0 +1,78 @@
+'use strict';
+const {chromium}=require('playwright'),H=require('./test_studio_carbon_helpers.cjs');
+const {fs,path,assert}=H,[,,url,dest]=process.argv;
+assert(url&&dest);const out=path.resolve(dest);assert(!fs.existsSync(out));fs.mkdirSync(out,{recursive:true});
+(async()=>{
+  const browser=await chromium.launch({channel:process.env.STUDIO_TIFF_BROWSER||'chrome',headless:true});
+  try{
+    const {page,errors,remote}=await H.browserPage(browser,{viewport:{width:1280,height:720}});
+    page.on('pageerror',error=>console.error(error.message));
+    const $=selector=>page.locator(selector),save=async(click)=>{
+      const wait=page.waitForEvent('download');await click();
+      const d=await wait;return fs.readFileSync(await d.path());
+    };
+    page.setDefaultTimeout(26000);await page.goto(url);
+    await page.waitForFunction(()=>!document.body.inert&&document.querySelector('#artboard svg'));
+    await H.loadProject(page,JSON.parse(fs.readFileSync(path.join(H.ROOT,'demo/first-figure/first-figure.json'),'utf8')));
+    await $('#language').selectOption('zh-CN');
+    const before=await H.save(page);
+    await $('#openQualityWorkspace').click();await $('#figureCaption summary').click();
+    console.log('Caption and revision controls visible');
+    await $('#captionZh').click();await $('#captionDraft').waitFor();
+    assert.match(await $('#captionDraft').inputValue(),/n = \d+/);
+    await $('#captionInput').fill('Fig. 2Z 修订图注\nPanel X: review figure legend');
+    await $('#captionNumber').fill('2');await $('#captionCheck').click();
+    await $('#captionResults li').nth(1).waitFor();
+    assert.match(await $('#captionResults').innerText(),/未找到面板 Z/);
+    const check=$('#captionResults input[type=checkbox]').first();
+    await check.click();await page.waitForFunction(()=>document.querySelector('#captionResults input').checked);
+    const log=JSON.parse(await save(()=>$('#captionSave').click()));
+    assert(log.entries[0].confirmedAt);assert(!log.entries[1].confirmedAt);
+    await $('#qualityWorkspace').getByRole('button',{name:'关闭质检'}).click();
+    assert.deepEqual((await H.save(page)).state,before.state);
+    await $('#commandSearch').click();await $('#commandQuery').fill('投稿配置');
+    await $(await $('.studio-drawers').count()?'#command-export':'#command-submission-profile').click();
+    console.log('Journal settings opened');
+    await $('#submissionGuide').selectOption('nature-main-89-20261225');
+    assert.equal(await $('#submission-widthMm').inputValue(),'89');
+    assert.equal(await $('#submission-maxTextPt').inputValue(),'7');
+    await $('#submissionGuide').selectOption('frontiers-85-20261225');
+    await page.screenshot({path:path.join(out,'guide.png')});
+    const box=$('#submissionProfiles');
+    await box.getByRole('button',{name:'预览此配置'}).click();
+    await box.getByRole('button',{name:'保留配置'}).click();
+    await box.getByRole('button',{name:'关闭投稿配置'}).click();
+    assert.equal((await H.save(page)).state.exportSettings.dpi,300);
+    await $('#language').selectOption('en');
+    for(const [id,format]of [['export','svg'],['png','png'],['tiff','tif']]){
+      console.log('Checking encoded '+format);
+      if(!await $('#'+id).isVisible())await $('#exportMenu summary').click();
+      let result;
+      if(id==='tiff'){
+        await $('#tiff').click();await $('#imageExportDpi').selectOption('300');
+        result=await save(()=>$('#downloadImageExport').click());await $('#imageExportCheck').click();
+      }else{
+        result=await H.exportBytes(page,id);
+        if(!await $('#lastExportCheck').isVisible())await $('#exportMenu summary').click();
+        await $('#lastExportCheck').click();
+      }
+      const dlg=$('#exportProof');
+      await dlg.waitFor();
+      const read=async()=>JSON.parse(await save(()=>dlg.getByRole('button',{name:'Save check report'}).click()));
+      let proof=await read();
+      assert.equal(proof.ok,true,JSON.stringify(proof));assert.equal(proof.format,format);assert(!proof.diskVerified);
+      assert.equal(proof.bytes,result.length);assert.equal(proof.actual.content,'varied');
+      if(format==='svg')assert(proof.actual.textCount>0);
+      else assert(Math.abs(proof.actual.dpi-300)<.05);
+      assert.equal(proof.guidance.some(x=>x.code==='journal-format'),format!=='tif');
+      const selected=path.join(out,'check.'+format);fs.writeFileSync(selected,result);
+      await dlg.locator('input[type=file]').setInputFiles(selected);
+      await dlg.getByText(/matches the export by SHA-256/).waitFor();
+      assert((await read()).diskVerified);
+      await page.screenshot({path:path.join(out,format+'.png')});
+      await dlg.getByRole('button',{name:'Close',exact:true}).click();
+    }
+    assert.deepEqual(errors,[]);assert.deepEqual(remote,[]);
+    console.log('PASS journal selection, bilingual legends and revision records, actual SVG/PNG/TIFF bytes and user-selected file comparison');
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

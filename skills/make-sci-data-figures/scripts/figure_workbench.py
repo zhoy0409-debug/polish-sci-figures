@@ -74,26 +74,8 @@ def sheet_selector(value: str | int) -> str | int:
 
 def read_table(path: Path, sheet: str | int = 0, *,
                text_columns: tuple[str | None, ...] = ()) -> pd.DataFrame:
-    # Identity is lexical: 001 and 1 can represent different experimental units.
-    types = {name: str for name in text_columns if name} or None
-    suffix = path.suffix.lower()
-    if suffix != ".xlsx" and sheet != 0:
-        raise ValueError("--sheet applies only to XLSX workbooks.")
-    if suffix == ".csv":
-        return pd.read_csv(path, dtype=types)
-    if suffix in {".tsv", ".txt"}:
-        return pd.read_csv(path, sep="\t", dtype=types)
-    if suffix == ".xlsx":
-        frame = pd.read_excel(path, sheet_name=sheet, dtype=types)
-        frame.attrs["source_sheet"] = sheet
-        return frame
-    if suffix == ".xls":
-        raise ValueError(
-            "Legacy .xls workbooks are not officially supported in v1.3.3 because the required "
-            "engine path is not part of the tested core dependency set. Convert the file to .xlsx, "
-            "CSV, or TSV before running the workbench."
-        )
-    raise ValueError(f"Unsupported input type: {suffix}. Use CSV, TSV, or XLSX.")
+    from table_input import read_frame
+    return read_frame(path, sheet, text_columns=text_columns)
 
 
 def json_ready(value):
@@ -136,6 +118,9 @@ def checked_recipe_source(recipe_path: Path, recipe: dict) -> Path:
     if any(r.get("source_sheet", 0) != recipe.get("source_sheet", 0)
            for r in records if "source_sheet" in r or "source_sha256" in r):
         raise ValueError("Worksheet changed. Regenerate the analysis before recoloring.")
+    if any(r.get("source_options", {}) != recipe.get("source_options", {})
+           for r in records if "source_sha256" in r):
+        raise ValueError("Import rules changed. Regenerate the analysis before recoloring.")
     return source
 
 
@@ -883,6 +868,7 @@ def generate(input_path: Path, group: str, value: str, design: str, outdir: Path
     analysis["source_sha256"] = file_sha256(input_path)
     if "source_sheet" in df.attrs:
         profile["source_sheet"] = analysis["source_sheet"] = df.attrs["source_sheet"]
+        profile["source_options"] = analysis["source_options"] = df.attrs["source_options"]
     analysis["synthetic_example"] = "synthetic" in input_path.name.lower()
     colors = resolve_palette(palette_name, colors_text, len(order))
     ylabel = value if not unit_label else f"{value} ({unit_label})"
@@ -953,6 +939,7 @@ def generate(input_path: Path, group: str, value: str, design: str, outdir: Path
     recipe["source_sha256"] = analysis["source_sha256"]
     if "source_sheet" in analysis:
         recipe["source_sheet"] = analysis["source_sheet"]
+        recipe["source_options"] = analysis["source_options"]
     write_json(outdir / "figure_recipe.json", recipe)
     make_gallery(figures, outdir / "candidate_gallery.png")
     return figures
@@ -975,6 +962,7 @@ def run_generate(args) -> None:
 
 
 def run_recolor(args) -> None:
+    from table_input import recipe_sheet
     recipe_path = Path(args.recipe).resolve()
     recipe = json.loads(recipe_path.read_text(encoding="utf-8"))
     source = checked_recipe_source(recipe_path, recipe)
@@ -984,7 +972,7 @@ def run_recolor(args) -> None:
              recipe.get("outcome_type", "continuous"), recipe.get("scope", "exploratory"),
              recipe.get("show_p_value", False),
              args.allow_font_fallback or recipe.get("allow_font_fallback", False),
-             sheet=recipe.get("source_sheet", 0))
+             sheet=recipe_sheet(recipe))
     print(f"Recolored figures written to {Path(args.outdir).resolve()}")
 
 
@@ -993,7 +981,8 @@ def parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     profile = sub.add_parser("profile", help="Inspect structure and missingness before inference")
     profile.add_argument("input")
-    profile.add_argument("--sheet", type=sheet_selector, default=0, help="XLSX sheet name or zero-based index")
+    profile.add_argument("--sheet", type=sheet_selector, help="XLSX sheet name or zero-based index")
+    profile.add_argument("--excel-options", help="JSON file with headerRow and reviewed workbook choices")
     profile.add_argument("--group")
     profile.add_argument("--value")
     profile.add_argument("--unit", dest="subject")
@@ -1001,7 +990,8 @@ def parser() -> argparse.ArgumentParser:
     profile.set_defaults(func=run_profile)
     gen = sub.add_parser("generate", help="Generate fixed-canvas figure candidates")
     gen.add_argument("input")
-    gen.add_argument("--sheet", type=sheet_selector, default=0, help="XLSX sheet name or zero-based index")
+    gen.add_argument("--sheet", type=sheet_selector, help="XLSX sheet name or zero-based index")
+    gen.add_argument("--excel-options", help="JSON file with headerRow and reviewed workbook choices")
     gen.add_argument("--group", required=True)
     gen.add_argument("--value", required=True)
     gen.add_argument("--design", required=True, choices=["independent", "paired"])
@@ -1033,6 +1023,8 @@ def parser() -> argparse.ArgumentParser:
 def main() -> None:
     warnings.filterwarnings("once", category=UserWarning)
     args = parser().parse_args()
+    from table_input import apply_options
+    apply_options(args)
     args.func(args)
 
 

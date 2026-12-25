@@ -46,3 +46,10 @@
 .discovery-docked .literature-semantics{grid-template-columns:minmax(0,1fr)}
 .figure-discovery-dialog .discovery-preview-actions[hidden]{display:none}
 @media(min-width:751px){.studio-drawers .discovery-docked>.discovery-preview-actions{top:60px}}
+#sourceWorkbookDialog{width:min(620px,92vw);max-height:88vh;overflow:auto;padding:var(--fs-space-5);border:1px solid var(--fs-stroke-subtle);border-radius:var(--fs-radius-lg);background:var(--fs-surface-1);color:inherit}
+#sourceWorkbookDialog::backdrop{background:var(--fs-backdrop)}
+#sourceWorkbookDialog footer,#dataSourceActions{display:flex;flex-wrap:wrap;gap:var(--fs-space-2);align-items:center}
+#sourceWorkbookDialog footer{justify-content:flex-end}
+#sourceWorkbookDialog p,#dataSourceSummary,#dataLinkDialog .linked-diff{overflow-wrap:anywhere}
+#dataSourceActions{flex:1 1 100%;min-width:0}
+#dataSourceSummary{color:var(--fs-text-secondary);flex:1 1 100%}

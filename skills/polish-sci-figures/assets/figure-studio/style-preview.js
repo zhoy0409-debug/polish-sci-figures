@@ -414,6 +414,6 @@ const StudioChartPainter=(()=>{
       document.body.append(dlg);rebuild();dlg.showModal();
     }
   }
-  return {read,matchGroups,marks,plan,mount};
+  return {groupChannels,read,matchGroups,marks,plan,mount};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports.chartPainter=StudioChartPainter;

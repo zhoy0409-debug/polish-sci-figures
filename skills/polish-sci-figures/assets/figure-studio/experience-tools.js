@@ -169,11 +169,17 @@ const StudioExperienceTools=(()=>{
     if(typeof host.westernBlot==='function')actions.push({id:'western-blot',zh:'WB 条带处理与组图',en:'WB processing & composition',terms:'WB western blot 蛋白 条带 剪膜 整膜 曝光 裁切 拉正 marker kDa PPT PowerPoint',run:()=>host.westernBlot()});
     if(typeof host.guideCalibration==='function')actions.push({id:'calibrate',zh:'两点标定（任意角度）',en:'Two-point calibration (any angle)',terms:'标定 斜线 垂直 比例尺 calibration diagonal vertical scale bar',run:()=>host.selectedImage?.()?host.guideCalibration():openImages('calibrate')});
     actions.push({id:'usage-guide',zh:'使用向导',en:'Usage guide',terms:'帮助 怎么用 找不到 入门 教程 开始 用法 walkthrough help how to onboarding start',run:()=>openGuide()});
+    for(const [id,target,zh,eng,terms] of [
+      ['fluorescence','openFluorescence','多通道荧光组图','Fluorescence panels','免疫荧光 共聚焦 合并通道 多通道 IF DAPI merge channels microscopy'],
+      ['panel-templates','openPanelTemplates','科研组图模板','Figure templates','模板 测序 组图 病理 布局 组图排版 科研模板 template grid panels'],
+      ['paper-figures','openPaperFigures','论文图集','Paper figures','论文 多画板 补图 主图 批量导出 核对 配色 图集 manuscript paper figures'],
+      ['local-edits','openLocalEdits','批量修改指令','Batch commands','自然语言 指令 修改 字体 配色 行 列 保护 undo batch edits commands']
+    ])if(doc.getElementById(target))actions.push({id,zh,en:eng,terms,dialogOnly:true,run:()=>doc.getElementById(target).click()});
     const categories=[
       ['data','数据与图表','Data & charts'],['style','文字与对象样式','Text & object style'],['image','图片处理','Image processing'],
       ['layout','排版与画布','Layout & canvas'],['annotation','标注与测量','Annotations & measurement'],['export','检查与导出','Review & export'],['project','工程与界面','Project & interface']
     ];
-    const categoryIds={data:['discovery','axes','statistics','data-table','category-spacing','chart-variants','marks','bars','heatmap','legend-style'],style:['edit','text-color','label-color','typography','border','fonts','paragraph','colour-lines','palette'],image:['images','rectify','color','western-blot'],layout:['layout','layers','canvas-tools','group','lock','clipboard','aspect','guides','object-align','panel-geometry'],annotation:['links','inset','scale-bar','calibrate','panel-label','annotations','stat-annotation'],export:['export','review','submission-profile','duplicates'],project:['appearance','checkpoints','open-project','save-project','history-undo','history-redo','feedback','download-metrics','preferences']};
+    const categoryIds={data:['discovery','axes','statistics','data-table','category-spacing','chart-variants','marks','bars','heatmap','legend-style'],style:['edit','text-color','label-color','typography','border','fonts','paragraph','colour-lines','palette','local-edits'],image:['images','fluorescence','rectify','color','western-blot'],layout:['layout','panel-templates','paper-figures','layers','canvas-tools','group','lock','clipboard','aspect','guides','object-align','panel-geometry'],annotation:['links','inset','scale-bar','calibrate','panel-label','annotations','stat-annotation'],export:['export','review','submission-profile','duplicates'],project:['appearance','checkpoints','open-project','save-project','history-undo','history-redo','feedback','download-metrics','preferences']};
     for(const action of actions)action.category=categories.find(([id])=>categoryIds[id].includes(action.id))?.[0]||'project';
     const nav=doc.createElement('nav');nav.id='workflowNavigation';nav.className='workflow-navigation';nav.setAttribute('aria-label','Figure Studio workflows');
     doc.querySelector('.workspace')?.before(nav);

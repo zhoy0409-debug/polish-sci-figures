@@ -68,6 +68,8 @@
     collaboration.append(requestLabel,copyTask,pasteEdits,collabActions);
     const scientificReview=node('label'),scientificConfirmed=node('input');scientificReview.className='quality-scientific-review';scientificReview.hidden=true;scientificConfirmed.type='checkbox';scientificReview.append(scientificConfirmed,localText(t('已核对研究设计、图例、数据绑定和展示重点；同意本次修改。','I verified the design, legend, data binding and display purpose and agree to these edits.')));previewBar.prepend(scientificReview);scientificConfirmed.onchange=()=>keep.disabled=!scientificConfirmed.checked;
     section.append(heading,note,form,actions,handoff,status,firstFigureActions,previewBar,results,layouts,collaboration);doc.body.append(section);
+    const captions=host.captionPanels&&typeof StudioFigureCaption!=='undefined'?StudioFigureCaption.mount(host):null;
+    if(captions)status.after(captions.element);
     if(host.planning){
       const planner=node('details'),summary=node('summary',t('把已有结果组织成组图','Plan a figure from existing results')),description=node('p',t('逐项说明已有小图要回答的问题。系统只安排已确认的结果，不补造实验或推断因果链。','Declare each existing panel’s question. Only confirmed results are arranged; no experiments or causal chain are invented.')),fields=node('div'),prepare=node('button',t('读取当前小图','Read current panels')),build=node('button',t('生成组图建议','Plan figure')),downloadPlan=node('button',t('保存结果规划','Save figure plan')),plans=node('div');build.disabled=true;downloadPlan.disabled=true;
       planner.append(summary,description,prepare,fields,build,downloadPlan,plans);section.append(planner);let inspection=null,bindings=null,inputs=[],planned=null;
@@ -140,16 +142,23 @@
         intro.append(node('strong',scope+' · '+dim(output.widthMm)+' × '+dim(output.heightMm)+' mm · '+output.dpi+' dpi'));
       }
       const limited=report.coverage.filter(c=>['partial','unverifiable'].includes(c.status)).length;
-      const mismatches=report.submission?.checks.filter(c=>!c.ok).length||0;
+      const mismatches=(report.submission?.checks.filter(c=>!c.ok).length||0)+(report.submission?.guidance?.length||0);
       const totals=report.summary.issues+t(' 项待检查',' findings')+(mismatches?' · '+mismatches+t(' 项配置不符',' profile mismatches'):'')+' · '+limited+t(' 项需人工核实',' checks with limited evidence');
       intro.append(node('p',totals));
       if(output?.custom)intro.append(node('p',t('此报告按导出窗口中的尺寸检查。点击「检查当前图形」可按工程尺寸重新检查整图并预览修改。','This report uses the export dialog dimensions. Review the current figure at project size to preview changes.')));
       results.append(intro);
       const canFix=!output?.custom&&!report.issues.some(i=>['data-draft','pending-layout'].includes(i.code));
-      if(report.submission){const summary=node('div',null,'submission-assessment'),p=report.submission.profile;summary.append(node('strong',t('已保留的投稿配置：','Kept submission profile: ')+p.name));if(p.source)summary.append(node('p',t('用户填写来源：','Researcher-declared source: ')+p.source));if(p.checkedOn)summary.append(node('p',t('人工核对日期：','Date checked by researcher: ')+p.checkedOn));for(const check of report.submission.checks){const names={width:t('成图宽度','Final width'),dpi:t('栅格分辨率','Raster resolution'),height:t('最大高度','Maximum height'),'review-thresholds':t('本次预检阈值','Review thresholds')};const display=value=>check.id==='review-thresholds'?t('字号 '+value.minTextPt+' pt、线宽 '+value.minLinePt+' pt','Text '+value.minTextPt+' pt, line '+value.minLinePt+' pt'):Number(value).toLocaleString(en()?'en':'zh-CN',{maximumFractionDigits:2})+(check.unit?' '+check.unit:'');summary.append(node('p',(check.ok?'✓ ':'! ')+names[check.id]+': '+display(check.actual)+' / '+t('要求 ','required ')+display(check.required??check.maximum)));}summary.append(node('p',t('以上为配置匹配检查；实际内容问题见下方。没有核实外部期刊要求，也不构成投稿认证。','These checks compare settings. See content findings below. External journal requirements are not verified; this is not submission certification.')));results.append(summary);}
+      if(report.submission){const summary=node('div',null,'submission-assessment'),p=report.submission.profile;summary.append(node('strong',t('已保留的投稿配置：','Kept submission profile: ')+p.name));if(report.submission.rule){
+        const rule=report.submission.rule;
+        summary.append(node('p',rule.title+' · '+host.describeRule(rule,en())));
+        for(const issue of report.submission.guidance)summary.append(node('p','! '+t(issue.zh,issue.en)));
+      }
+      if(p.source)summary.append(node('p',t('来源 · ','Source · ')+p.source));if(p.checkedOn)summary.append(node('p',t('核对日期 · ','Checked · ')+p.checkedOn));for(const check of report.submission.checks){const names={width:t('成图宽度','Final width'),dpi:t('栅格分辨率','Raster resolution'),height:t('最大高度','Maximum height'),'review-thresholds':t('本次预检阈值','Review thresholds')};const display=value=>check.id==='review-thresholds'?t('字号 '+value.minTextPt+' pt、线宽 '+value.minLinePt+' pt','Text '+value.minTextPt+' pt, line '+value.minLinePt+' pt'):Number(value).toLocaleString(en()?'en':'zh-CN',{maximumFractionDigits:2})+(check.unit?' '+check.unit:'');summary.append(node('p',(check.ok?'✓ ':'! ')+names[check.id]+': '+display(check.actual)+' / '+t('要求 ','required ')+display(check.required??check.maximum)));}summary.append(node('p',t('以上为配置匹配检查；实际内容问题见下方。没有核实外部期刊要求，也不构成投稿认证。','These checks compare settings. See content findings below. External journal requirements are not verified; this is not submission certification.')));results.append(summary);}
       const small=report.issues.filter(i=>i.code==='small-text'&&i.target?.key);if(canFix&&small.length){const fix=node('button',t('批量预览字号调整','Preview text size adjustments'));fix.onclick=()=>attempt(()=>{if(!current(reportIdentity))throw Error(t('图形已变化，请重新检查','Figure changed. Run review again.'));const planned=host.fixPlan(small,report.profile);if(planned.skipped>=small.length)throw Error(t('没有可安全调整的字号。','No text sizes can be adjusted safely.'));preview(planned.next,t(`字号预览（跳过 ${planned.skipped} 项锁定或不支持对象）`,`Text preview (${planned.skipped} locked or unsupported items skipped)`));});results.append(fix);}
       const notation=report.issues.filter(i=>i.code==='notation'&&i.plain&&(i.target?.key||i.target?.annotation));if(canFix&&host.textPlan&&notation.length){const fix=node('button',t('批量预览记号修正','Preview notation fixes'));fix.id='qualityFixNotation';fix.onclick=()=>attempt(()=>{if(!current(reportIdentity))throw Error(t('图形已变化，请重新检查','Figure changed. Run review again.'));previewText(host.textPlan(notation.map(i=>({target:i.target,from:i.text,to:i.suggestion})),{scripts:true}));});results.append(fix);}
       const labelsByCode={
+        'large-text':['字号偏大','Large text'],'journal-font':['指南字体','Font guidance'],
+        'journal-text':['指南字号','Text guidance'],'journal-line':['指南线宽','Line guidance'],
         'small-text':['字号偏小','Small text'],'outside-canvas':['超出画布','Outside canvas'],'text-overlap':['文字可能重叠','Possible text overlap'],
         'text-contrast':['文字对比度偏低','Low contrast'],'thin-line':['线条偏细','Thin line'],'notation':['科学记号','Scientific notation'],
         'mixed-fonts':['字体不统一','Mixed fonts'],'color-merge':['颜色难以区分','Colour separation'],'text-clipped':['文字被裁切','Clipped text'],
@@ -227,7 +236,8 @@
         capture.cleanup();capture=null;
         if(signal.aborted)return null;
         progress?.();
-        const result=await host.quality.inspectAsync(measured,settings,{signal});
+        const kept=host.keptProfile?.();
+        const result=await host.quality.inspectAsync(measured,{...settings,maxTextPt:kept?.maxTextPt,guide:host.guideFor?.(kept?.ruleId)},{signal});
         if(host.submissionAssessment)result.submission=host.submissionAssessment(settings,output);
         return result;
       }finally{capture?.cleanup();}
@@ -266,7 +276,7 @@
       let timer,running,cache=null;
       const enabled=entry=>entry.owner.open&&entry.button.getClientRects().length;
       const currentScope=entry=>entry.owner===dialog?host.dialogScope():null;
-      const valid=(entry,scope)=>entry.owner!==dialog||!!scope&&scope.widthMm>=1&&scope.widthMm<=2000&&[600,900,1200].includes(scope.dpi);
+      const valid=(entry,scope)=>entry.owner!==dialog||!!scope&&scope.widthMm>=1&&scope.widthMm<=2000&&[300,600,900,1200].includes(scope.dpi);
       const settings=()=>{const p=host.keptProfile?.();return p?host.quality.profile({minTextPt:p.minTextPt,minLinePt:p.minLinePt}):host.quality.profile();};
       const show=(entry,phase,zh,en)=>{
         entry.button.dataset.phase=phase;
@@ -274,7 +284,7 @@
         entry.label.textContent=t(zh,en);
       };
       function display(entry,result){
-        const n=result.summary.issues+(result.submission?.checks.filter(c=>!c.ok).length||0);
+        const n=result.summary.issues+(result.submission?.checks.filter(c=>!c.ok).length||0)+(result.submission?.guidance?.length||0);
         const limited=result.coverage.some(c=>['partial','unverifiable'].includes(c.status));
         show(entry,'ready',n?n+' 项待检查 ›':limited?'查看需核实项 ›':'查看范围 ›',n?n+' to review ›':limited?'Check limits ›':'See scope ›');
       }
@@ -330,6 +340,7 @@
       for(const entry of controls)entry.owner.addEventListener('toggle',schedule,{signal});
       dialog.addEventListener('input',schedule,{signal});
       const observed=new MutationObserver(()=>{
+        captions?.refresh();
         if(report&&!current(reportIdentity)&&!previewSession){
           report=null;exportReport.disabled=true;results.replaceChildren();
           if(!section.hidden)say(t('图形已变化，请重新检查。','Figure changed. Run review again.'));
@@ -485,6 +496,7 @@
     close.onclick=closePanel; // Draft Escape handling stays with the editor's IME-aware transaction manager.
     host.trigger.onclick=()=>{
       if(!section.hidden)return closePanel();
+      captions?.refresh();
       section.hidden=false;triggerText();
       (previewSession?(keep.disabled?scientificConfirmed:keep):scan).focus();
     };

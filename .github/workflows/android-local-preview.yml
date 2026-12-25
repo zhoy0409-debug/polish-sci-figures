@@ -47,6 +47,7 @@ jobs:
           npm install --prefix .cache/mobile-local-spike --cache .cache/mobile-local-spike/npm-cache --ignore-scripts --no-audit --no-fund pyodide@0.29.3
           node web/prepare-runtime.mjs
           node web/prepare-runtime.mjs --offline
+          python -m pip install openpyxl==3.1.5 et_xmlfile==2.0.0
           python mobile/android/prepare_assets.py
       - name: Bridge and public asset regressions
         run: |

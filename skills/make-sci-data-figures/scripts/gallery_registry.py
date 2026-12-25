@@ -91,8 +91,8 @@ def svg_at_size(data,view,colors,font,dimensions,axes=None):
 
 def read_gallery_table(input_path,view):
     # Use the same lexical IDs for the initial plot, size variants and redraws.
-    types={'feature':str} if view in {'volcano_plain','volcano_labels'} else None
-    return pd.read_csv(input_path,keep_default_na=False,dtype=types)
+    from table_input import gallery_frame
+    return gallery_frame(input_path,CONTRACTS[view])
 
 
 def generate(input_path,outdir,view,palette='zhoy_muted',colors_text=None,font='Arial',axes=None):

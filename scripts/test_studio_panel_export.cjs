@@ -90,8 +90,8 @@ async function testHandlers(){
     else{const canvas=canvases.at(-1),expected=helpers.exportGeometry(id?350:800,id?390:620,{widthMm:30,dpi:600});eq(canvas.calls[0],['fill','#fff',0,0,expected.widthPx,expected.heightPx],'Raster output gets a white background at the requested actual pixel dimensions');eq(canvas.calls[1],['draw',0,0,expected.widthPx,expected.heightPx]);eq(canvas.width,0);eq(canvas.height,0,'Large backing stores are released');}
     if(format==='png'){const bytes=Buffer.from(await downloads.at(-1).blob.arrayBuffer()),index=bytes.indexOf(Buffer.from('pHYs'));assert.ok(index>0);eq(bytes.readUInt32BE(index+4),Math.round(600/.0254));}
   }
-  for(const dpi of [600,900,1200]){await ctx.exportFigure('tif','b',{widthMm:25.4,dpi});const call=encoded.at(-1);eq(call.dpi,dpi);eq(call.width,dpi);eq(call.height,Math.round(dpi*390/350));eq(downloads.at(-1).name,`figure-studio-panel-B-${dpi}dpi.tif`);}
-  await expectReject(()=>ctx.exportFigure('tif','b',{widthMm:2000,dpi:1200}),/画布容量/);await expectReject(()=>ctx.exportFigure('tif','b',{widthMm:20,dpi:300}),/分辨率/);
+  for(const dpi of [300,600,900,1200]){await ctx.exportFigure('tif','b',{widthMm:25.4,dpi});const call=encoded.at(-1);eq(call.dpi,dpi);eq(call.width,dpi);eq(call.height,Math.round(dpi*390/350));eq(downloads.at(-1).name,`figure-studio-panel-B-${dpi}dpi.tif`);}
+  await expectReject(()=>ctx.exportFigure('tif','b',{widthMm:2000,dpi:1200}),/画布容量/);await expectReject(()=>ctx.exportFigure('tif','b',{widthMm:20,dpi:299}),/分辨率/);
   // A data edit introduced during decode cannot produce a stale image; button
   // disabled states must continue to reflect those unsaved draft values.
   hook=()=>{ctx.dataDrafts={b:[['new draft']]};};await expectReject(()=>ctx.exportFigure('tif','b',{widthMm:20,dpi:600}),/数据修改/);eq(control('export').disabled,true);eq(control('png').disabled,true);eq(control('tiff').disabled,true);ctx.dataDrafts={};

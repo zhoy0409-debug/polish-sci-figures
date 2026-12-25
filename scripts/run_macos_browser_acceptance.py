@@ -64,7 +64,9 @@ def main():
                       'test_studio_wb_browser.cjs', 'test_studio_statistics_report_browser.cjs',
                       'test_submission_profiles_browser.cjs', 'test_studio_move_geometry_browser.cjs',
                       'test_studio_core_workbench_browser.cjs', 'test_studio_data_links_browser.cjs',
-                      'test_studio_chart_painter_browser.cjs', 'test_studio_preflight_browser.cjs']
+                      'test_studio_chart_painter_browser.cjs', 'test_studio_preflight_browser.cjs',
+                      'test_studio_paper_tools_browser.cjs', 'test_studio_fluorescence_browser.cjs',
+                      'test_studio_export_proof_browser.cjs']
         for name in names:
             dest = out/Path(name).stem
             result = subprocess.run(['node', str(ROOT/'scripts'/name), url, str(dest)], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)

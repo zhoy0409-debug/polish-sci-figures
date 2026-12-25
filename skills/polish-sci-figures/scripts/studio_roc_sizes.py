@@ -77,7 +77,9 @@ def render_reflow(data,recipe,dimensions):
 def render_sizes(source,recipe,analysis):
     family=recipe.get('family');params=recipe.get('parameters',{})
     if family not in ('roc','roc_results'):return
-    style(recipe.get('font','Arial'));d=pd.read_csv(source,keep_default_na=False)
+    from table_input import read_frame
+    labels=('series','role') if family=='roc_results' else tuple(params.get(k) for k in ('unit','outcome','cohort'))
+    style(recipe.get('font','Arial'));d=read_frame(source,text_columns=labels)
     colors=resolve_palette(recipe.get('palette','zhoy_muted'),recipe.get('colors'),8)
     if family=='roc_results':
         from roc_contract_workbench import render

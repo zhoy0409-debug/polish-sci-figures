@@ -5,9 +5,13 @@ created: 2026-10-28
 
 # 投稿配置：按真实输出尺寸预览与检查
 
-本文对应尚未发布的 Windows 集成候选。正式安装版以发布页为准。
+适用于 Figure Studio 0.5.0。请在导出前核对期刊规则的适用范围和原始链接。
 
 点击画布上方的尺寸按钮，或左侧 **投稿尺寸与导出 → 投稿配置…**。填写配置名称、要求来源和核对日期，再填写成图宽度、栅格分辨率、可选的最大高度、最小字号和最小线宽。单栏、双栏、Poster 或会议展示均可按实际要求命名；系统不为这些名称猜测尺寸。
+
+配置界面可选 [Nature](https://research-figure-guide.nature.com/figures/building-and-exporting-figure-panels/)、[PLOS ONE](https://journals.plos.org/plosone/s/figures)、[PLOS Medicine](https://journals.plos.org/plosmedicine/s/figures)、[Frontiers](https://www.frontiersin.org/guidelines/author-guidelines) 和 [BMJ](https://authors.bmj.com/writing-and-formatting/formatting-your-paper/) 的适用规则。核对期刊、主图或扩展数据图、文章类别及作者指南日期后再使用。规则快照会保留来源，无法自动确认的项目需要另查。
+
+常规导出可复核实际生成的 SVG、PNG 或 TIFF 文件。文件字节检查和保存位置检查是两件事。用户重新选择已保存的小文件时，可用文件摘要比对是否与本次导出相同。在[论文图集](paper-tools.md)中，还可以分别检查多个工程并逐个保存 SVG。
 
 也可点击 **查找功能**（Ctrl + K），输入“投稿配置”或“图形质检”直接进入相应工具。工具已经打开时会回到原面板，正在调整的预览不会因重复查找而关闭。
 

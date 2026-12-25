@@ -518,7 +518,7 @@ def _evidence(a, b, result):
     return _png_url(out)
 
 
-def scan_images(images, progress=None, cancelled=None, cache=None):
+def scan_images(images, progress=None, cancelled=None, cache=None, *, different_pages=None):
     """Screen embedded image pairs; return JSON-safe review records and evidence.
 
     ``coverageA/B`` are convex-hull coverage of supporting features, not a
@@ -532,6 +532,8 @@ def scan_images(images, progress=None, cancelled=None, cache=None):
     thread. No files are written and no network operations are performed.
     """
     _validate(images)
+    if different_pages is not None:
+        groups = [different_pages[item['id']] for item in images]
     _check_cancel(cancelled)
     cv = _engine()
     sift = cv.SIFT_create(nfeatures=MAX_FEATURES, contrastThreshold=.025, edgeThreshold=12)
@@ -574,10 +576,14 @@ def scan_images(images, progress=None, cancelled=None, cache=None):
         _emit(progress, 'images', index + 1, len(images))
     matches = []
     total = len(prepared) * (len(prepared) - 1) // 2
+    if different_pages is not None:
+        total = sum(a != b for i, a in enumerate(groups) for b in groups[i+1:])
     completed = omitted = evidence_bytes = 0
     _emit(progress, 'pairs', 0, total)
     for ai, a in enumerate(prepared):
-        for b in prepared[ai + 1:]:
+        for bi, b in enumerate(prepared[ai + 1:], ai + 1):
+            if different_pages is not None and groups[ai] == groups[bi]:
+                continue
             _check_cancel(cancelled)
             if a.info['sha256'] == b.info['sha256']:
                 result = {'kind': 'exact', 'inliers': 0, 'coverageA': 1., 'coverageB': 1.,

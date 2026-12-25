@@ -207,26 +207,29 @@ def import_table(payload):
         raise ValueError('Cannot read workbook; use a bounded XLSX sheet or export CSV / 无法读取工作表，请使用 XLSX 或导出 CSV') from None
 
 
-def workbook_warnings(path, sheet):
+def workbook_warnings(path, sheet, *, rules=None):
     """CLI companion to Studio's interactive review. Do not expose cell values."""
     if path.suffix.lower() != '.xlsx':
         return []
     unavailable = ['Workbook review unavailable. Check hidden rows, ID formats and formula results manually.']
+    rules = rules or {}
+    choices = rules.get('choices', {})
     try:
         if path.stat().st_size > 2000000:
             return unavailable
-        review = _inspect(path.read_bytes(), sheet, 1, {}, 'warnings')
+        review = _inspect(path.read_bytes(), sheet, rules.get('headerRow', 1), choices, 'warnings')
     except (ValueError, OSError, KeyError, IndexError, OverflowError, zipfile.BadZipFile):
         return unavailable
     warnings = []
     if review.get('hiddenHeader'):
         warnings.append('The header row is hidden.')
     if review.get('hidden'):
-        warnings.append(f"{review['hidden']['count']} hidden rows are included. Verify the intended observations.")
+        mode = 'excluded' if choices.get('hidden') == 'exclude' else 'included'
+        warnings.append(f"{review['hidden']['count']} hidden rows are {mode}. Verify the intended observations.")
     for col in review.get('padded', []):
-        warnings.append(f"{col['cell']} and its column use zero padding. The CLI reads stored values. "
-                        f"Repeated entries: {col['rawDuplicates']} stored, {col['displayDuplicates']} displayed. "
-                        "If the displayed IDs are intended, save them as text before analysis.")
+        mode = choices.get('ids', {}).get(str(col['column']), 'unconfirmed')
+        warnings.append(f"{col['cell']} and its column use zero padding. Chosen mode: {mode}. "
+                        f"Repeated entries: {col['rawDuplicates']} stored, {col['displayDuplicates']} displayed.")
     for flag, message in [('ambiguous', 'Complex ID format, verify the stored values'),
                           ('cached', 'Saved formula results may be stale. The CLI does not recalculate them'),
                           ('missing', 'Missing formula results. Recalculate in a trusted workbook before analysis'),

@@ -378,7 +378,8 @@ def render(data,view,colors=None,figsize=(4.8,3.6)):
     return _finalize(fig)
 
 def generate(input_path,outdir,view,palette='zhoy_muted',colors_text=None,font='Arial'):
-    style(font);d=pd.read_csv(input_path);colors=resolve_palette(palette,colors_text,8)
+    from table_input import gallery_frame
+    style(font);d=gallery_frame(input_path,CONTRACTS[view]);colors=resolve_palette(palette,colors_text,8)
     compatible=[view]+[k for k in CONTRACTS if k!=view and CONTRACTS[k][3]==CONTRACTS[view][3]]
     figures=[(key,render(d,key,colors)) for key in compatible]
     recipe={'family':'gallery','input':_relative_input(Path(input_path),Path(outdir)),'palette':palette,'colors':colors_text,'font':font,'parameters':{'view':view}}

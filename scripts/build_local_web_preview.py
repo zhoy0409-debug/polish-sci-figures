@@ -7,7 +7,9 @@ Serve the generated directory with a local static HTTP server for browser tests.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
+from importlib import metadata
 import json
 from pathlib import Path, PurePosixPath
 import shutil
@@ -51,8 +53,40 @@ def checked_output(output):
     return resolved
 
 
+def workbook_dependencies():
+    """Only the recorded pure Python sources and notices from installed distributions."""
+    dependencies = {}
+    for name in ('openpyxl', 'et_xmlfile'):
+        distribution = metadata.distribution(name)
+        records = {}
+        for entry in distribution.files or ():
+            path = PurePosixPath(str(entry).replace('\\', '/'))
+            if path.is_absolute() or '..' in path.parts or not path.parts:
+                continue
+            if path.parts[0] == name and path.suffix == '.py':
+                relative = 'python/vendor/' + path.as_posix()
+            elif (path.parts[0].endswith('.dist-info') and
+                  path.name.lower().startswith(('licence', 'license', 'authors', 'notice'))):
+                relative = 'licenses/' + name + '/' + path.name
+            else:
+                continue
+            raw = entry.read_binary()
+            digest = base64.urlsafe_b64encode(hashlib.sha256(raw).digest()).decode().rstrip('=')
+            if not entry.hash or entry.hash.mode != 'sha256' or digest != entry.hash.value:
+                raise ValueError(f'Installed distribution checksum mismatch: {entry}')
+            records[relative] = raw
+        if (f'python/vendor/{name}/__init__.py' not in records or
+                not any('licen' in Path(k).name.lower() for k in records if k.startswith('licenses/'))):
+            raise ValueError(f'Missing recorded Python sources or license for {name}')
+        dependencies[name] = (distribution.version, records)
+    return dependencies
+
+
 def build(output=DEFAULT_OUTPUT, runtime_cache=RUNTIME_CACHE):
     output = checked_output(Path(output))
+    marker = output / '.local-web-preview'
+    if output.exists() and not marker.is_file():
+        raise ValueError('Refusing to replace a directory without the local web preview marker')
     runtime_cache = Path(runtime_cache).resolve()
     package = json.loads((runtime_cache / 'package.json').read_text(encoding='utf-8'))
     if package.get('name') != 'pyodide' or package.get('version') != '0.29.3':
@@ -65,7 +99,7 @@ def build(output=DEFAULT_OUTPUT, runtime_cache=RUNTIME_CACHE):
         source = runtime_cache / entry['file_name']
         if source.parent != runtime_cache or sha256(source.read_bytes()) != entry['sha256']:
             raise ValueError(f'Cached package checksum mismatch: {name}')
-    marker = output / '.local-web-preview'
+    workbook = workbook_dependencies()
     if output.exists():
         if not marker.is_file():
             raise ValueError('Refusing to replace a directory without the local web preview marker')
@@ -100,6 +134,14 @@ def build(output=DEFAULT_OUTPUT, runtime_cache=RUNTIME_CACHE):
     licenses = output / 'licenses'
     shutil.copytree(ROOT / 'web/licenses', licenses)
     shutil.copyfile(ROOT / 'LICENSE', licenses / 'Figure-Studio-LICENSE')
+    for name, (_, records) in workbook.items():
+        for relative, raw in sorted(records.items()):
+            target = output / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+            if relative.startswith('python/vendor/'):
+                destination = '/suite/skills/make-sci-data-figures/scripts/' + relative.removeprefix('python/vendor/')
+                python_sources.append({'path': relative, 'destination': destination})
     for name in selected:
         entry = lock['packages'][name]
         with zipfile.ZipFile(runtime_cache / entry['file_name']) as archive:
@@ -115,6 +157,8 @@ def build(output=DEFAULT_OUTPUT, runtime_cache=RUNTIME_CACHE):
     write_json(output / 'THIRD-PARTY-NOTICES.json', {
         'runtime': {'name': 'Pyodide', 'version': '0.29.3', 'license': 'MPL-2.0', 'source': 'https://github.com/pyodide/pyodide/tree/0.29.3'},
         'python': {'version': '3.13.2', 'source': 'https://github.com/python/cpython/tree/v3.13.2'},
+        'workbook': {name: {'version': version, 'notices': 'licenses/' + name + '/'}
+                     for name, (version, _) in workbook.items()},
         'packages': {name: {'version': lock['packages'][name]['version'], 'file': lock['packages'][name]['file_name'], 'sha256': lock['packages'][name]['sha256']} for name in selected},
         'notice': 'Original license texts are under licenses/ and retained inside their wheels. Public asset copies only; no research data included.',
     })
@@ -122,7 +166,9 @@ def build(output=DEFAULT_OUTPUT, runtime_cache=RUNTIME_CACHE):
     from build_starter import build as build_starter
     page = build_starter(output / 'starter.html')
     html = page.read_text(encoding='utf-8')
-    html = html.replace("script-src 'unsafe-inline'", "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self'; manifest-src 'self'")
+    html = html.replace("script-src 'unsafe-inline'", "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; manifest-src 'self'", 1)
+    # A duplicate worker-src directive would suppress the existing blob workers.
+    html = html.replace("worker-src blob:", "worker-src 'self' blob:", 1)
     html = html.replace("connect-src 'none'", "connect-src 'self'").replace("connect-src https://www.ebi.ac.uk", "connect-src 'self' https://www.ebi.ac.uk")
     html = html.replace("img-src data: blob:", "img-src 'self' data: blob:")
     config = {'mode': 'browser', 'prototype': True, 'endpoint': '/api/render', 'reflowEndpoint': '/api/reflow', 'analyzeEndpoint': '/api/analyze', 'splitFacetsEndpoint': '/api/split-facets', 'pdfEndpoint': '/api/import-pdf', 'duplicateEndpoint': '/api/image-duplicates', 'imageLinksEndpoint': '/api/image-links'}

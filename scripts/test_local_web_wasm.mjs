@@ -34,6 +34,35 @@ async function dispatch(endpoint, body) {
   py.globals.delete('_test_endpoint'); py.globals.delete('_test_payload');
   return result;
 }
+const workbook = await py.runPythonAsync(`
+import base64, io
+from openpyxl import Workbook
+_wb = Workbook()
+_wb.active.title = 'Cover'
+_ws = _wb.create_sheet('Results')
+_ws.append(['Title'])
+_ws.append(['unit','group','value'])
+_ws.append([1,'A',3])
+_ws['A3'].number_format = '000'
+_ws.append(['1','A',4])
+_ws.append(['NA','B',5])
+_ws.append(['001','B','=1+2'])
+_ws.row_dimensions[6].hidden = True
+_stream = io.BytesIO()
+_wb.save(_stream)
+base64.b64encode(_stream.getvalue()).decode()
+`);
+const book = {data:workbook, action:'inspect', sheet:'Results', headerRow:2};
+const sheets = await dispatch('/api/import-table',{data:workbook, action:'sheets'});
+assert.equal(sheets.status,200,JSON.stringify(sheets.body));
+assert.deepEqual(sheets.body.sheets,['Cover','Results']);
+const pending = await dispatch('/api/import-table',book);
+assert.equal(pending.body.issue,'formula');
+assert.equal(pending.body.rows,undefined);
+const reviewed = await dispatch('/api/import-table',{...book, choices:{hidden:'exclude',ids:{'1':'display'}}});
+assert.equal(reviewed.status,200,JSON.stringify(reviewed.body));
+assert.deepEqual(reviewed.body.rows.slice(1).map(row=>row[0]),['001','1','NA']);
+checks.push({name:'Offline Excel review, hidden formulas and lexical IDs',passed:true});
 const rows = [['group', 'unit', 'value'], ...[1, 2, 4, 5, 8].map((v, i) => ['A', 'A' + i, String(v)]), ...[2, 4, 6, 9, 11, 14].map((v, i) => ['B', 'B' + i, String(v)])];
 const config = {mode: 'raw', group: 'group', value: 'value', unit: 'unit', design: 'independent', method: 'welch', family: 'all_pairs', design_confirmed: true, unit_role: 'independent_experimental_unit'};
 let t = performance.now();

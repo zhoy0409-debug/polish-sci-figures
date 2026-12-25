@@ -107,6 +107,12 @@
       let value;if(action==='upload')value=await inspect(payload.buffer);
       else if(action==='ome'){metadata.ome=payload.ome;for(const page of metadata.pages)if(payload.ome){page.omePosition=payload.ome.planePositions[String(page.index)]||null;if(!page.omePosition){page.supported=false;page.unsupportedReason='This TIFF page is not declared in the OME plane mapping';}}value={metadata};}
       else if(!raw)fail('TIFF session expired');
+      else if(action==='fluorescence-plane'){
+        // The worker retains its decoded plane for further requests. Only the
+        // copy crosses the thread boundary; no display conversion is involved.
+        const d=await plane(payload.page??0),values=d.values.slice();
+        self.postMessage({id,value:{native:d.native,values}},[values.buffer]);return;
+      }
       else if(action==='display')value=await display(payload);
       else if(action==='suggest'){const d=await plane(payload.page??0);let lo=Infinity,hi=-Infinity;for(const v of d.values){lo=Math.min(lo,v);hi=Math.max(hi,v);}const high=metadata.pages[d.index].bitsPerSample[0]===16?65535:255;value={metadata,native:d.native,suggestedWindow:lo<hi?[lo,hi]:[0,high],method:'global-native-min-max',forDisplayOnly:true};}
       else if(action==='inspect')value={metadata};else fail('Unsupported offline TIFF operation');
