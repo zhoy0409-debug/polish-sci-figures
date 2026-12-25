@@ -30,12 +30,12 @@ class BackendPackageBoundaryTests(unittest.TestCase):
 
     def test_all_sources_and_only_production_objects_are_distinguished(self):
         result = backend_package_boundary(self.freeze, self.compiled, self.allow)
-        self.assertEqual(result['count'], 29)
-        self.assertEqual(result['packagedProductionCount'], 25)
+        self.assertEqual(result['count'], 31)
+        self.assertEqual(result['packagedProductionCount'], 27)
         self.assertEqual(len(result['notPackagedTests']), 4)
         self.assertEqual({v['file'] for v in result['notPackagedTests']}, NOT_PACKAGED_BACKEND_TESTS)
-        self.assertEqual(len(result['files']), 29)
-        self.assertEqual(sum(v['packaged'] for v in result['files']), 25)
+        self.assertEqual(len(result['files']), 31)
+        self.assertEqual(sum(v['packaged'] for v in result['files']), 27)
         self.assertEqual({v['file']: v['sha256'] for v in result['files']}, self.freeze)
         self.assertTrue(all(v['compiledCodeObjectVerified'] is v['packaged'] for v in result['files']))
         self.assertNotIn('allPackagedCodeObjectsVerified', result)
@@ -44,6 +44,22 @@ class BackendPackageBoundaryTests(unittest.TestCase):
         del self.compiled[self.dynamic]
         with self.assertRaisesRegex(ValueError, 'production backend code'):
             backend_package_boundary(self.freeze, self.compiled, self.allow)
+
+    def test_analysis_replay_and_pdf_image_sources_are_required(self):
+        for name in ('studio_replay.py', 'pdf_duplicates.py'):
+            with self.subTest(name=name):
+                relative = BACKEND_PREFIX + name
+                self.assertIn(relative, self.allow)
+                compiled = self.compiled.copy()
+                del compiled[relative]
+                with self.assertRaisesRegex(ValueError, 'production backend code'):
+                    backend_package_boundary(self.freeze, compiled, self.allow)
+
+    def test_unknown_production_module_cannot_replace_an_approved_module(self):
+        freeze = self.freeze.copy()
+        freeze['unexpected.py'] = freeze.pop('studio_replay.py')
+        with self.assertRaisesRegex(ValueError, 'approved production backend sources'):
+            backend_package_boundary(freeze, self.compiled, self.allow)
 
     def test_native_tiff_backend_is_required_and_verified(self):
         relative = BACKEND_PREFIX + 'studio_tiff.py'
@@ -88,7 +104,7 @@ class BackendPackageBoundaryTests(unittest.TestCase):
     def test_incomplete_freeze_is_rejected(self):
         value = copy.copy(self.freeze)
         value.pop('test_font_policy.py')
-        with self.assertRaisesRegex(ValueError, '29 backend sources'):
+        with self.assertRaisesRegex(ValueError, '31 backend sources'):
             backend_package_boundary(value, self.compiled, self.allow)
 
     def test_old_stage_identity_and_bounded_new_stage(self):

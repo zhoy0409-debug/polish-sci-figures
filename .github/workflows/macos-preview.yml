@@ -13,6 +13,9 @@ on:
     paths:
       - 'desktop/**'
       - 'skills/**'
+      - 'sci_figures.py'
+      - 'scripts/build_release.py'
+      - 'docs/release-notes-v1.9.0.md'
       - 'requirements.txt'
       - 'scripts/run_macos_browser_acceptance.py'
       - 'scripts/macos_window_probe.swift'

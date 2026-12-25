@@ -90,13 +90,44 @@ def approved_ui_freeze(freeze_bytes, expected_freeze_sha256, expected_ui_assets)
     return freeze
 
 
+APPROVED_PRODUCTION = frozenset({
+    'check_source_portability.py',
+    'check_svg_canvas.py',
+    'check_svg_editability.py',
+    'duplicate_files.py',
+    'figure_accessibility_qa.py',
+    'figure_studio.py',
+    'figure_text_qa.py',
+    'make_montage.py',
+    'panel_labels.py',
+    'pdf_duplicates.py',
+    'render_doc_pages.py',
+    'studio_discovery.py',
+    'studio_duplicate_jobs.py',
+    'studio_duplicates.py',
+    'studio_facets.py',
+    'studio_image_links.py',
+    'studio_pdf.py',
+    'studio_render_statistics.py',
+    'studio_replay.py',
+    'studio_roc_sizes.py',
+    'studio_server.py',
+    'studio_sizes.py',
+    'studio_statistics.py',
+    'studio_tiff.py',
+    'studio_updates.py',
+    'svg_final_size_qa.py',
+    'template_router.py',
+})
+
+
 def backend_package_boundary(frozen_backend, compiled_by_source, release_included):
-    """Distinguish the 29-source freeze from the 25-module release boundary."""
-    require(len(frozen_backend) == 29, 'The source freeze must contain 29 backend sources')
+    """Distinguish the 31-source freeze from the 27-module release boundary."""
+    require(len(frozen_backend) == 31, 'The source freeze must contain 31 backend sources')
     tests = {name for name in frozen_backend if name.startswith('test_')}
     require(tests == NOT_PACKAGED_BACKEND_TESTS, 'Unexpected non-packaged backend test-source boundary')
     production = set(frozen_backend) - tests
-    require(len(production) == 25, 'Expected 25 production backend sources')
+    require(production == APPROVED_PRODUCTION, 'Expected 27 approved production backend sources')
     files, not_packaged = [], []
     for name, expected_sha in sorted(frozen_backend.items()):
         relative = BACKEND_PREFIX + name
@@ -111,7 +142,7 @@ def backend_package_boundary(frozen_backend, compiled_by_source, release_include
                     'A declared non-packaged test backend source was unexpectedly packaged: ' + name)
             not_packaged.append({'file': name, 'sha256': expected_sha})
             files.append({'file': name, 'sha256': expected_sha, 'packaged': False, 'compiledCodeObjectVerified': False})
-    return {'status': 'PASS', 'count': 29, 'packagedProductionCount': 25,
+    return {'status': 'PASS', 'count': 31, 'packagedProductionCount': 27,
             'allPackagedProductionCodeObjectsVerified': True, 'notPackagedTests': not_packaged,
             'notPackagedTestReason': 'The release builder excludes these four test_*.py sources. Their current source hashes are checked against the freeze, but no packaged code-object claim is made for them.',
             'files': files}
@@ -127,7 +158,7 @@ def verify(package, freeze_path, preflight_path, expected_doc_snapshots=(), *, s
     app = package / 'Figure Studio'
     suite = app / '_internal' / 'suite'
     frozen_backend = freeze['backend']
-    require(len(frozen_backend) == 29, 'The source freeze must contain 29 backend modules')
+    require(len(frozen_backend) == 31, 'The source freeze must contain 31 backend modules')
     backend_root = ROOT / 'skills/polish-sci-figures/scripts'
     for name, expected_sha in sorted(frozen_backend.items()):
         require(Path(name).name == name and name.endswith('.py'), 'Invalid backend relative name')
