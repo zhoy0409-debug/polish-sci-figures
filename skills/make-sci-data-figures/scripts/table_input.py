@@ -91,10 +91,12 @@ def _workbook(raw, selection):
 def read_rows(path, sheet=0, *, raw=None):
     """Return original cell strings and portable, path-free source metadata."""
     path = Path(path)
+    suffix = path.suffix.lower()
+    if suffix == ".xls":
+        raise ValueError("Unsupported legacy .xls workbook. Save a copy as XLSX or CSV before importing.")
     if not path.is_file():
         raise ValueError(f"Input file does not exist: {path}")
     selection = sheet if isinstance(sheet, Worksheet) else Worksheet(sheet, {})
-    suffix = path.suffix.lower()
     if suffix not in (".csv", ".tsv", ".txt", ".xlsx"):
         raise ValueError(f"Unsupported input type {suffix!r}. Use CSV, TSV, or XLSX.")
     if raw is None:

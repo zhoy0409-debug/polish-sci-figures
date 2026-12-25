@@ -51,6 +51,17 @@ def workbook():
 
 
 class TestSources(unittest.TestCase):
+    def test_legacy_xls_explains_conversion_before_reading_the_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "results.XLS"
+            for exists in (False, True):
+                if exists:
+                    path.write_bytes(b"Legacy input must not be parsed as XLSX")
+                with self.assertRaisesRegex(ValueError, r"legacy \.xls.*XLSX or CSV"):
+                    read_rows(path)
+            with self.assertRaisesRegex(ValueError, "does not exist"):
+                read_rows(path.with_suffix(".xlsx"))
+
     def cli(self, *args):
         result = subprocess.run([sys.executable, "-B", str(ROOT/"sci_figures.py"), *map(str,args), "--json"],
                                 cwd=ROOT, text=True, encoding="utf-8", capture_output=True, timeout=120)
