@@ -12,6 +12,7 @@ import hashlib
 import io
 import json
 import math
+import os
 from pathlib import Path
 import re
 import sys
@@ -82,6 +83,10 @@ def panel_from_path(path: Path, index: int, with_layouts: bool = False, view: st
         source_name = recipe.get("input")
         if isinstance(source_name, str):
             source = path / source_name.replace("\\", "/")
+            # A long temporary bundle path plus ../ components may exceed
+            # MAX_PATH on Windows even when the actual table path is short.
+            if os.name == "nt":
+                source = Path(os.path.normpath(source))
             if source.is_file() and source.suffix.lower() in (".csv", ".tsv", ".txt", ".xlsx") and source.stat().st_size <= 2_000_000:
                 raw = source.read_bytes()
                 expected = analysis.get("source_sha256")

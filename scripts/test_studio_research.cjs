@@ -1,5 +1,5 @@
 'use strict';
-const H=require('./test_studio_carbon_helpers.cjs'),{chromium}=require('playwright'),{path,fs,assert}=H;
+const assert=require('node:assert/strict');
 const R=require('../skills/polish-sci-figures/assets/figure-studio/research-workspace.js');
 const C=require('../skills/polish-sci-figures/assets/figure-studio/figure-caption.js');
 const demo=require('../demo/first-figure/first-figure.json');
@@ -20,6 +20,7 @@ assert.throws(()=>R.importPlan(log,refs,'foreign'));
 assert.ok(!JSON.stringify(log).includes('original.tif'));
 if(!process.argv[2]){console.log('Research contract OK');process.exit(0);}
 (async()=>{
+ const H=require('./test_studio_carbon_helpers.cjs'),{chromium}=require('playwright'),{path,fs}=H;
  const url=/^http:/.test(process.argv[2])?H.localUrl(process.argv[2]):require('node:url').pathToFileURL(path.resolve(process.argv[2])).href;
  const b=await chromium.launch({headless:true,...(process.env.STUDIO_TIFF_BROWSER==='chromium'?{}:{channel:'chrome'})});
  const {page:p,errors,remote}=await H.browserPage(b,{viewport:{width:1280,height:720}});

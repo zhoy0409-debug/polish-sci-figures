@@ -80,6 +80,21 @@ class StudioTests(unittest.TestCase):
         with self.assertRaises(ValueError):write_html(project,out)
         self.assertEqual(self.svg.read_text(encoding='utf-8'),SIMPLE)
 
+    def test_long_relative_source_keeps_table_and_integrity_checks(self):
+        self.bundle()
+        (self.root / 'nested').mkdir()
+        recipe = {'input': 'nested/../' * 30 + 'data.csv'}
+        (self.root / 'figure_recipe.json').write_text(json.dumps(recipe), encoding='utf-8')
+        panel = build_project([self.root], 'Long relative path')['panels'][0]
+        self.assertEqual(panel['table']['sha256'], panel['analysis']['source_sha256'])
+        self.assertEqual(panel['recipe'], recipe)
+        (self.root / 'data.csv').write_bytes(b'group,value\nControl,9\n')
+        with self.assertRaisesRegex(ValueError, 'source data hash changed'):
+            build_project([self.root], 'Changed')
+        from studio_sizes import render_sizes
+        with self.assertRaisesRegex(ValueError, 'unchanged source data'):
+            render_sizes(self.root, recipe, panel['analysis'], [])
+
     def test_bundle_original_data_and_hash(self):
         self.bundle();p=build_project([self.root],'Test')
         self.assertEqual(p['panels'][0]['table']['rows'][1],['Control','1'])
@@ -183,6 +198,7 @@ class StudioTests(unittest.TestCase):
         project=build_project([bundle],'Layout',with_layouts=True)
         pan=project['panels'][0]
         self.assertEqual(pan['analysis'],original)
+        self.assertEqual(pan['table']['sha256'], original['source_sha256'])
         self.assertEqual(before,{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in bundle.iterdir() if p.is_file()})
         points=[v for v in pan['variants'] if v['name']=='raw_points_estimate_ci']
         self.assertEqual({v['size'] for v in points},{'original','portrait','wide','spanWide','spanThree','spanTall','large'})

@@ -2,12 +2,15 @@
 from __future__ import annotations
 import importlib.util
 import io
+import os
 from pathlib import Path
 import textwrap
 
 
 def render_sizes(path, recipe, analysis, variants, allowed_sizes=None):
     source = path / str(recipe.get('input', '')).replace('\\', '/')
+    if os.name == 'nt':
+        source = Path(os.path.normpath(source))
     if not source.is_file() or not analysis.get('source_sha256'):
         return []
     import hashlib
