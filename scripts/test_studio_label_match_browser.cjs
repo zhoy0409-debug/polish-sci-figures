@@ -49,7 +49,7 @@ async function main() {
   }
   const save = (page, name) => download(page, page.locator('#save'), name + '.json');
   const shot = (page, name) => page.locator('#artboard').screenshot({path: path.join(out, name + '.png')});
-  const importPatch = (page, patch) => review(page).locator('input[type=file]').setInputFiles(jsonFile('operations.json', patch));
+  const importPatch = (page, patch) => review(page).locator('#qualityPatchFile').setInputFiles(jsonFile('operations.json', patch));
   async function renderLabels(page) {
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     return page.locator('#artboard text[data-panel-label]').evaluateAll(nodes => nodes.map(node => {
