@@ -6949,6 +6949,7 @@ if (typeof document !== 'undefined') (async () => {
     if(typeof StudioPaperTools==='undefined')return;
     StudioPaperTools.mount(document,{
       en:()=>StudioI18n.language==='en',say,download,
+      issueMessage:StudioQualityWorkspace.issueMessage,issueLabels:StudioQualityWorkspace.labelsByCode,
       load:async file=>validatePayload(await parseProjectFile(file)),
       library:async()=>{await libraryQueue;return StudioLibrary.list('figures');},
       session(){
@@ -7008,7 +7009,7 @@ if (typeof document !== 'undefined') (async () => {
             await document.fonts.ready;verify();signal.throwIfAborted();
             if(payload)validatePayload(payload);
             // The renderer is synchronous. Restore every binding before awaiting a decoder or a worker.
-            const saved=axisDraftBindings(),drafts=dataDrafts,colors=[],sources=[];
+            const saved=axisDraftBindings(),drafts=dataDrafts,colors=[],sources=[],panelLabels=new Map();
             let capture,xml,profile,blocked=false;
             try{
               if(payload){
@@ -7020,6 +7021,7 @@ if (typeof document !== 'undefined') (async () => {
               xml=new XMLSerializer().serializeToString(svg);
               for(const id of s.order){
                 const p=s.panels[id],vi=p.variant,live=editableSource(id,vi,s),label=displayedPanelLabel(s,id)?.text||id;
+                panelLabels.set(id,label);
                 for(const [name,g]of namedGroups(baseSvg(id,vi,s,false),live,p))colors.push([name,g.current,label]);
                 for(const image of live.querySelectorAll('image')){
                   const href=image.getAttribute('href')||image.getAttributeNS('http://www.w3.org/1999/xlink','href');
@@ -7046,7 +7048,7 @@ if (typeof document !== 'undefined') (async () => {
               const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(src));
               images.push([Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join(''),label]);
             }
-            verify();return {quality,proof,colors,images,output,blob,blocked};
+            verify();return {quality,proof,colors,images,output,blob,blocked,panelLabels};
           }
         };
       }

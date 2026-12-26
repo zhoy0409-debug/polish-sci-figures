@@ -7,7 +7,7 @@
 - **刷新 Excel、CSV 和 TSV**。表头调序时按原列名匹配。改名列可手动指定，预览样例与未使用的列后，再一起更新联动图。缺列或重复指派时暂停更新。
 - **荧光组图**。查看当前裁剪区域的原始强度直方图和显示范围外的像素比例。蓝橙提示只用于预览。单通道可显示为灰度，合并图保留通道色。
 - **图形质检**。并排查看原图与灰度或三种色觉模拟效果。两侧可同步放大滚动，模拟结果不写入导出文件。
-- **论文图集**。可批量检查及分别保存 SVG、PNG 或 TIFF。每张图使用自己的输出设置，未载入的工程会列出原因。
+- **论文图集**。可批量检查及分别保存 SVG、PNG 或 TIFF。每张图使用自己的输出设置，未载入的工程会列出原因。问题按小图和类型折叠，警告优先。
 - **Skill**。用 `python sci_figures.py replay figure.json --source results.xlsx --json` 对照工程数据与指定源文件。不会自动访问工程中记录的路径。
 
 Windows 支持从上一稳定版升级。两个架构的 macOS 版本仍为预览版，未经 Apple 公证。
@@ -17,7 +17,7 @@ Windows 支持从上一稳定版升级。两个架构的 macOS 版本仍为预�
 - Review column mappings and sample values before refreshing linked charts. Missing columns and duplicate assignments block the update.
 - Inspect fluorescence histograms and out-of-window pixels in the selected crop. Show individual channels in grayscale while retaining the colour merge.
 - Compare the original figure with a synchronized grayscale or colour vision preview. Diagnostic overlays stay out of exports.
-- Review and save separate SVG, PNG or TIFF files across a manuscript. Check skipped projects before exporting.
+- Review and save separate SVG, PNG or TIFF files across a manuscript. Review warnings by panel and category and check skipped projects before exporting.
 - Use the optional repeatable `replay --source` flag to compare project rows with local source files.
 
 Both macOS previews are unnotarized.

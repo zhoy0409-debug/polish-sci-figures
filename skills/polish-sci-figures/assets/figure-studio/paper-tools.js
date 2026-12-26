@@ -78,6 +78,34 @@ const StudioPaperTools=(()=>{
   function mount(doc,host){
     const t=(zh,en)=>host.en()?en:zh;
     const el=(tag,text='',cls='')=>{const node=doc.createElement(tag);if(cls)node.className=cls;node.textContent=text;return node;};
+    // Keep the original findings in the report. Group only the on-screen list.
+    function renderFindings(details,quality,labels){
+      const groups=new Map();
+      for(const issue of quality.issues){
+        const panel=issue.target?.panel||'',key=JSON.stringify([panel,issue.code,issue.severity]);
+        if(!groups.has(key))groups.set(key,{panel,code:issue.code,warning:issue.severity==='warning',rows:[]});
+        groups.get(key).rows.push(issue);
+      }
+      if(quality.summary.issues>quality.issues.length){
+        details.append(el('p',t('仅列出前 ','Showing the first ')+quality.issues.length+t(' 项，请修正后复查。',' findings. Correct and review again.')));
+      }
+      const ordered=[...groups.values()].sort((a,b)=>Number(b.warning)-Number(a.warning));
+      for(const {panel,code,warning,rows} of ordered){
+        const place=panel?(labels.get(panel)||panel):t('整图','Figure');
+        const title=t(...(host.issueLabels[code]||[code,code]));
+        const group=el('details','','paper-finding-group');
+        const heading=el('summary',(warning?t('警告 · ','Warning · '):'')+place+' · '+title+' × '+rows.length);
+        group.append(heading);
+        // Large figures can have thousands of findings. Defer the detail list until opened.
+        group.ontoggle=()=>{
+          if(!group.open||group.childElementCount>1)return;
+          const list=el('ol');
+          for(const issue of rows)list.append(el('li',host.issueMessage(issue,t)));
+          group.append(list);
+        };
+        details.append(group);
+      }
+    }
     function button(text,action,id=''){
       const node=el('button',text);node.type='button';node.onclick=action;if(id)node.id=id;return node;
     }
@@ -315,7 +343,7 @@ const StudioPaperTools=(()=>{
                   for(const c of mismatched)details.append(el('p',c.id+' · '+c.actual+' / '+(c.required??c.maximum)+' '+c.unit));
                   for(const issue of guidance)details.append(el('p',t(issue.zh,issue.en)));
                 }
-                for(const issue of quality.issues)details.append(el('p',issue.code+' · '+t(issue.message,issue.english||issue.message)));
+                renderFindings(details,quality,result.panelLabels);
                 for(const issue of [...proof.issues,...proof.limits])details.append(el('p',t(issue.zh,issue.en)));
                 card.append(details);
                 if(blocked)card.append(el('p',t('数据草稿、过期统计或联动差异需先在原工程处理。','Resolve pending data, stale statistics or inconsistent links in the original project first.')));

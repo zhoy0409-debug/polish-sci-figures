@@ -80,6 +80,16 @@ function fixture(){
     assert(!record.figures.some(r=>r.error),record.figures.map(r=>r.error));
     assert(record.figures.every(r=>r.proof.ok),JSON.stringify(record.figures.map(r=>r.proof.issues)));
     assert(record.figures.some(r=>r.label==='Fig_S1'));assert(record.comparisons.some(r=>r.kind==='colour'));
+    const groups=dialog.locator('.paper-finding-group');
+    const findings=record.figures.flatMap(f=>f.issues);
+    assert(await groups.count()>0 && await groups.count()<findings.length);
+    const counts=await groups.locator('summary').allTextContents();
+    assert.equal(counts.reduce((n,text)=>n+Number(text.split(' × ').at(-1)),0),findings.length);
+    const group=groups.last();
+    await group.locator('..').locator(':scope > summary').click();
+    await group.locator('summary').click();await group.locator('li').first().waitFor();
+    assert.equal(await group.locator('li').count(),Number(counts.at(-1).split(' × ').at(-1)));
+    await group.locator('..').locator(':scope > summary').click();
     const save=dialog.getByRole('button',{name:'Save Fig_S1.svg'});assert(await save.isVisible());
     const pendingSvg=page.waitForEvent('download');await save.click();const file=await pendingSvg;
     assert(fs.readFileSync(await file.path(),'utf8').includes('<svg'));
