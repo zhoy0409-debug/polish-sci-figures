@@ -6,6 +6,7 @@ not a claim of human testing on a personally owned Mac or native IME coverage.
 """
 from __future__ import annotations
 import argparse
+import http.client
 import json
 import os
 from pathlib import Path
@@ -55,6 +56,23 @@ def main():
         report['nativeWindow'] = json.loads(window.stdout)
         report['desktopCaptureAvailable'] = capture.returncode == 0
         url = f"http://127.0.0.1:{instance['port']}/"
+        # A native window and a PID do not prove the local editor is available.
+        # Check the complete response before launching any browser or recorder.
+        started = time.monotonic()
+        probe = http.client.HTTPConnection('127.0.0.1', instance['port'], timeout=12)
+        try:
+            probe.request('GET', '/')
+            response = probe.getresponse()
+            assert response.status == 200 and response.headers.get_content_type() == 'text/html'
+            page = response.read()
+            assert b'id="local-engine"' in page and b'</html>' in page[-512:], 'Incomplete editor HTML'
+            elapsed = time.monotonic() - started
+            assert elapsed <= 12, 'Local editor response exceeded 12 s'
+            report['localResponse'] = {'bytes': len(page), 'elapsedMs': round(elapsed * 1000)}
+            print('Editor response', report['localResponse'], flush=True)
+            del page
+        finally:
+            probe.close()
         names = ['test_studio_guided_tasks_browser.cjs', 'test_studio_feedback_five_browser.cjs']
         if not args.probe:
             names += ['test_project_codec_browser.cjs', 'test_scientific_tiff_browser.cjs',
