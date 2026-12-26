@@ -58,6 +58,8 @@ function sourceFixture(){
   assert.match(await p.getAttribute('#dataFile','accept'),/\.xlsx/);
   assert(await paste('a\tb\n1\t2','#projectTitle')===false);
   await wait('tableIntentDialog');await p.keyboard.press('Escape');
+  // Native dialog close events remove the old picker after the key event.
+  await p.locator('#tableIntentDialog').waitFor({state:'detached'});
   assert(await paste('group\tunit\tvalue\nA\t1\t3','#dataPasteText'));
   assert.equal(await p.locator('#tableIntentDialog').count(),0);
   await p.locator('#viewport').evaluate((node,base64)=>{
