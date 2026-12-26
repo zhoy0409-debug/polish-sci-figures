@@ -53,3 +53,19 @@
 #sourceWorkbookDialog p,#dataSourceSummary,#dataLinkDialog .linked-diff{overflow-wrap:anywhere}
 #dataSourceActions{flex:1 1 100%;min-width:0}
 #dataSourceSummary{color:var(--fs-text-secondary);flex:1 1 100%}
+dialog.source-picker{width:min(660px,94vw);max-height:88vh;overflow:auto;padding:var(--fs-space-5);border:1px solid var(--fs-stroke-subtle);border-radius:var(--fs-radius-lg);background:var(--fs-surface-1);color:inherit;overflow-wrap:anywhere}
+dialog.source-picker::backdrop{background:var(--fs-backdrop)}
+.source-picker header,.source-heading,.table-targets{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}
+.source-picker header h2,.source-heading strong{flex:1;min-width:140px;margin:0}
+.source-picker small{display:block;color:var(--fs-text-secondary);line-height:1.55}
+.source-picker .table-targets label{flex:1 1 235px;min-width:0;margin:0}
+.source-picker .table-targets small{flex:1 1 100%}
+.source-picker .table-targets select{width:100%;min-width:0}
+.table-intent-preview{overflow:auto;max-height:23vh}
+.table-intent-preview table{width:100%;border-collapse:collapse;text-align:left}
+.table-intent-preview :is(th,td){min-width:5em;max-width:14em;padding:5px 8px;border:1px solid var(--fs-stroke-subtle)}
+.source-branch,.table-targets{margin:12px 0;padding:12px;border:1px solid var(--fs-stroke-subtle);border-radius:var(--fs-radius-lg)}
+.source-branch h3{font-size:14px;margin:14px 0 4px}
+.source-branch .source-chart{display:block;width:100%;margin:6px 0 0;text-align:left;white-space:normal;height:auto;min-height:44px;padding:8px 10px;overflow-wrap:anywhere}
+.source-chart[aria-current=true]{border-color:currentColor}
+#dataLinkDialog .source-unchanged{color:var(--fs-text-secondary);overflow-wrap:anywhere}

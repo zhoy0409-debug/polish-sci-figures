@@ -14,6 +14,20 @@ const StudioPaperTools=(()=>{
   const copy=value=>JSON.parse(JSON.stringify(value));
   function slots(spec,count){
     if(!Number.isInteger(count)||count<1||count>24||!Number.isInteger(spec.cols)||spec.cols<1||spec.cols>6||!Array.isArray(spec.roles)||!spec.roles.length)throw Error('Invalid layout');
+    if(spec.cells){
+      const used=new Set();
+      if(!Number.isInteger(spec.rows)||spec.rows<1||spec.rows>24||!Array.isArray(spec.cells)||count!==spec.cells.length||spec.roles.length!==count)throw Error('Invalid saved grid');
+      const items=spec.cells.map(({row,col,rs,cs},i)=>{
+        if(![row,col,rs,cs].every(Number.isInteger)||row<0||col<0||rs<1||cs<1||row+rs>spec.rows||col+cs>spec.cols)throw Error('Invalid saved position');
+        for(let y=row;y<row+rs;y++)for(let x=col;x<col+cs;x++){
+          const key=y*spec.cols+x;
+          if(used.has(key))throw Error('Overlapping saved positions');
+          used.add(key);
+        }
+        return {role:spec.roles[i],cycle:1,place:{row,col,rs,cs}};
+      });
+      return {items,rows:spec.rows};
+    }
     let col=0,row=0;
     const items=Array.from({length:count},(_,i)=>{
       const k=i%spec.roles.length,cs=spec.widths?.[k]??1;
@@ -26,12 +40,51 @@ const StudioPaperTools=(()=>{
     return {items,rows:row+1};
   }
   function layout(base,spec,order){
-    if(new Set(order).size!==base.order.length||order.length!==base.order.length||base.order.some(id=>!order.includes(id)))throw Error('Panel mismatch');
+    const filled=order.filter(id=>id!==null);
+    if(new Set(filled).size!==base.order.length||filled.length!==base.order.length||base.order.some(id=>!filled.includes(id)))throw Error('Panel mismatch');
     const {items,rows}=slots(spec,order.length),next=copy(base);
-    next.order=[...order];next.columns=spec.cols;
-    next.grid={rows,places:Object.fromEntries(order.map((id,i)=>[id,items[i].place]))};
-    for(const id of order)delete next.panels[id].frameOffset;
+    next.order=filled;next.columns=spec.cols;
+    next.grid={rows,places:Object.fromEntries(order.map((id,i)=>[id,items[i].place]).filter(([id])=>id!==null))};
+    if(spec.cells){
+      if(Number.isFinite(spec.gap)){
+        next.gap=spec.gap;
+        for(const k of ['gapX','gapY'])if(Number.isFinite(spec[k]))next[k]=spec[k];else delete next[k];
+      }
+      if(spec.tracks){
+        for(const [key,n]of [['widths',spec.cols],['heights',rows]]){
+          const values=spec.tracks[key];
+          if(!Array.isArray(values)||values.length!==n||!values.every(v=>Number.isFinite(v)&&v>=72&&v<=14400))throw Error('Invalid grid dimensions');
+          next.grid[key]=values.slice();
+        }
+        next.grid.manualTracks=true;
+      }
+      order.forEach((id,i)=>{
+        if(id===null)return;
+        const anchor=spec.anchors?.[i],label=next.panels[id].label;
+        if(label&&!label.locked&&anchor&&[anchor.x,anchor.y].every(Number.isFinite)){
+          label.x=anchor.x;label.y=anchor.y;
+        }
+      });
+    }
+    for(const id of filled)delete next.panels[id].frameOffset;
     return next;
+  }
+  // Save only whitelisted layout values. Panel IDs, images, statistics,
+  // annotations, data and calibration never enter a reusable layout.
+  function template(base,title,names=[],anchors=false){
+    const cols=base.columns;
+    const visual=base.order.map((id,i)=>({id,p:base.grid?.places?.[id]||{row:Math.floor(i/cols),col:i%cols,rs:1,cs:1}}))
+      .sort((a,b)=>a.p.row-b.p.row||a.p.col-b.p.col);
+    const entry={id:'custom-'+Date.now(),zh:title,en:title,cols,
+      rows:base.grid?.rows||Math.ceil(visual.length/cols),gap:base.gap,gapX:base.gapX,gapY:base.gapY,
+      roles:visual.map((_,i)=>names[i]?.replaceAll('|',' ').trim().slice(0,40)||'位置 '+(i+1)+'|Slot '+(i+1)),
+      cells:visual.map(({p:{row,col,rs,cs}})=>({row,col,rs,cs}))};
+    if(base.grid?.manualTracks)entry.tracks={widths:base.grid.widths.slice(),heights:base.grid.heights.slice()};
+    if(anchors)entry.anchors=visual.map(({id})=>{
+      const label=base.panels[id]?.label;return label?{x:label.x,y:label.y}:null;
+    });
+    slots(entry,visual.length);
+    return entry;
   }
   const colours={'蓝':'#2563eb','红':'#dc2626','绿':'#15803d','紫':'#7e22ce','橙':'#ea580c','黑':'#000000',blue:'#2563eb',red:'#dc2626',green:'#15803d',purple:'#7e22ce',orange:'#ea580c',black:'#000000'};
   const corners={'左上':'tl','右上':'tr','左下':'bl','右下':'br','top left':'tl','top right':'tr','bottom left':'bl','bottom right':'br'};
@@ -75,11 +128,23 @@ const StudioPaperTools=(()=>{
     }
     return mismatches;
   }
+  function collectionSummary(rows){
+    const totals={checked:0,notChecked:0,automatic:0,blocking:0,profile:0,
+      manual:{total:0,pending:0,confirmed:0},files:{verified:0,failed:0,unchecked:0}};
+    for(const row of rows){
+      const r=row.review;
+      if(!r){totals.notChecked++;totals.files.unchecked++;continue;}
+      totals.checked++;totals.files[r.file]++;
+      for(const k of ['automatic','blocking','profile'])totals[k]+=r[k];
+      for(const k of ['total','pending','confirmed'])totals.manual[k]+=r.manual[k];
+    }
+    return totals;
+  }
   function mount(doc,host){
     const t=(zh,en)=>host.en()?en:zh;
     const el=(tag,text='',cls='')=>{const node=doc.createElement(tag);if(cls)node.className=cls;node.textContent=text;return node;};
     // Keep the original findings in the report. Group only the on-screen list.
-    function renderFindings(details,quality,labels){
+    function renderFindings(details,quality,labels,locate){
       const groups=new Map();
       for(const issue of quality.issues){
         const panel=issue.target?.panel||'',key=JSON.stringify([panel,issue.code,issue.severity]);
@@ -94,13 +159,28 @@ const StudioPaperTools=(()=>{
         const place=panel?(labels.get(panel)||panel):t('整图','Figure');
         const title=t(...(host.issueLabels[code]||[code,code]));
         const group=el('details','','paper-finding-group');
+        group.dataset.issueKey=JSON.stringify([panel,code,warning]);
         const heading=el('summary',(warning?t('警告 · ','Warning · '):'')+place+' · '+title+' × '+rows.length);
         group.append(heading);
         // Large figures can have thousands of findings. Defer the detail list until opened.
         group.ontoggle=()=>{
           if(!group.open||group.childElementCount>1)return;
           const list=el('ol');
-          for(const issue of rows)list.append(el('li',host.issueMessage(issue,t)));
+          for(const issue of rows){
+            const row=el('li',host.issueMessage(issue,t));
+            if(locate&&issue.target){
+              const jump=button(t('定位编辑','Locate & edit'),()=>locate(issue.target));
+              jump.dataset.locate=issue.code;row.append(jump);
+              if((issue.code==='small-text'&&issue.target.key||
+                  issue.code==='notation'&&issue.plain&&(issue.target.key||issue.target.annotation))&&
+                  !quality.issues.some(i=>['data-draft','pending-layout'].includes(i.code))){
+                const fix=button(t('预览修复','Preview fix'),()=>locate(issue.target,issue,quality.profile));
+                fix.dataset.fix=issue.code;row.append(fix);
+              }
+              if(issue.related)row.append(button(t('定位另一处','Locate other'),()=>locate(issue.related)));
+            }
+            list.append(row);
+          }
           group.append(list);
         };
         details.append(group);
@@ -117,8 +197,10 @@ const StudioPaperTools=(()=>{
     }
     const read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem('studio-paper-'+key))??fallback;}catch{return fallback;}};
     const save=(key,v)=>{try{localStorage.setItem('studio-paper-'+key,JSON.stringify(v));return true;}catch{return false;}};
+    let returnToReview=null;
     function open(mode){
-      const session=host.session();
+      if(mode==='paper'&&returnToReview)return returnToReview();
+      let session=host.session();
       if(!session)return host.say(t('请先结束原图对照、编辑或计算。','Finish comparing, editing or computing first.'));
       const {base}=session,ids=base.order,dialog=el('dialog','','studio-paper');
       dialog.id='paperDialog';dialog.setAttribute('aria-labelledby','paperHeading');
@@ -129,7 +211,12 @@ const StudioPaperTools=(()=>{
       const cancel=button(t('关闭','Close'),()=>dialog.close(),'paperCancel');
       head.append(title,cancel);body.append(side,main);foot.append(status);dialog.append(head,body,foot);
       doc.body.append(dialog);const controller=new AbortController();
-      dialog.onclose=()=>{controller.abort();dialog.remove();};
+      let suspended=false;
+      dialog.onclose=()=>{
+        if(suspended||dialog.open)return;
+        controller.abort();dialog.remove();
+        if(mode==='paper')host.refresh();
+      };
       dialog.showModal();
       let pending=null;
       const preview=el('div','','paper-view'),summary=el('div','','paper-summary');
@@ -169,50 +256,86 @@ const StudioPaperTools=(()=>{
         foot.append(apply);
         const menu=el('select');menu.id='paperTemplate';
         const custom=read('templates',[]);
-        const specs=[...catalog,...(Array.isArray(custom)?custom.filter(s=>s&&typeof s.id==='string'&&Array.isArray(s.roles)&&s.roles.every(r=>typeof r==='string')).slice(0,24):[])];
+        const specs=[...catalog,...(Array.isArray(custom)?custom.filter(s=>s&&typeof s.id==='string'&&s.id.startsWith('custom-')&&Array.isArray(s.roles)&&s.roles.length>0&&s.roles.length<=24&&s.roles.every(r=>typeof r==='string')).slice(0,24):[])];
         for(const spec of specs)opt(menu,spec.id,t(spec.zh,spec.en));
         const hint=el('p'),assign=el('div','','paper-assign'),grid=el('div','','paper-mini');
-        side.append(field(t('组图类型','Layout'),menu),grid,hint,assign);
-        let order=[...ids];
+        const reserve=button('',()=>{retain=!retain;resetOrder();},'paperReserve');
+        side.append(field(t('组图类型','Layout'),menu),grid,reserve,hint,assign);
+        let order=[...ids],retain=false,dragFrom=null;
         const spec=()=>specs.find(s=>s.id===menu.value);
+        function resetOrder(){
+          const s=spec(),count=s.cells?s.roles.length:retain?Math.ceil(ids.length/s.roles.length)*s.roles.length:ids.length;
+          order=[...ids,...Array(Math.max(0,count-ids.length)).fill(null)];draw();
+        }
+        function exchange(i,j){
+          if(i===j||j<0||j>=order.length)return;
+          [order[i],order[j]]=[order[j],order[i]];
+          draw();assign.querySelector('[data-slot="'+i+'"]')?.focus({preventScroll:true});
+        }
         function draw(){
           reset();grid.replaceChildren();assign.replaceChildren();
           try{
-            const s=spec(),{items}=slots(s,ids.length);
+            const s=spec();
+            reserve.hidden=!!s.cells||!(ids.length%s.roles.length)||Math.ceil(ids.length/s.roles.length)*s.roles.length>24;
+            reserve.setAttribute('aria-pressed',String(retain));
+            reserve.textContent=retain?t('收起空位','Remove empty slots'):t('保留最后一组的空位','Keep empty slots in last group');
+            if(s.cells&&ids.length>s.roles.length){
+              hint.textContent='';
+              throw Error(t('此自定义模板仅有 '+s.roles.length+' 个位置。请改选更大的模板。','This template has '+s.roles.length+' slots. Choose a larger template.'));
+            }
+            const {items}=slots(s,order.length);
             const title=role=>role.split('|')[host.en()?1:0]||role.split('|')[0];
-            hint.textContent=t('每组 '+s.roles.length+' 张，按现有小图数重复或截短。更换位置会对调两张小图。角色仅作排版提示，不改数据或标题。','Groups of '+s.roles.length+' repeat or truncate to fit. Reassigning swaps panels. Roles are hints only. No data or titles change.');
+            hint.textContent=t('拖动上方格子或在下方更换位置。空位保留空间，自动图号只统计已填小图。','Drag slots above or swap via the selectors below. Empty slots reserve space. Only filled slots count for automatic numbering.');
             grid.style.gridTemplateColumns='repeat('+s.cols+',minmax(0,1fr))';
             items.forEach(({role,cycle,place},i)=>{
               const name=cycle+' · '+title(role),sel=el('select');sel.dataset.slot=i;
-              const tile=el('span',label(order[i])+' '+title(role));tile.style.gridColumn='span '+place.cs;grid.append(tile);
-              for(const id of ids)opt(sel,id,panelName(id));sel.value=order[i];
-              sel.onchange=()=>{const j=order.indexOf(sel.value);[order[i],order[j]]=[order[j],order[i]];draw();};
+              const id=order[i],empty=t('空位','Empty'),tile=el('span',(id===null?empty:label(id))+' '+title(role));
+              tile.style.gridColumn=(place.col+1)+' / span '+place.cs;tile.style.gridRow=(place.row+1)+' / span '+place.rs;
+              tile.draggable=true;tile.dataset.empty=String(id===null);
+              tile.ondragstart=event=>{dragFrom=i;event.dataTransfer.setData('text/plain',String(i));};
+              tile.ondragend=()=>{dragFrom=null;};
+              tile.ondragover=event=>{if(dragFrom!==null)event.preventDefault();};
+              tile.ondrop=event=>{event.preventDefault();if(dragFrom!==null)exchange(i,dragFrom);dragFrom=null;};
+              grid.append(tile);
+              if(order.includes(null))opt(sel,'',empty);
+              for(const id of ids)opt(sel,id,panelName(id));sel.value=order[i]??'';
+              sel.onchange=()=>exchange(i,order.indexOf(sel.value||null));
               assign.append(field(name,sel));
             });
             protect();
-            render(layout(base,s,order),order.map((id,i)=>panelName(id)+' → '+title(items[i].role)));
+            render(layout(base,s,order),order.map((id,i)=>(id===null?t('保留空位','Reserved'):panelName(id))+' → '+title(items[i].role)));
           }catch(e){showError(e);}
         }
-        menu.onchange=()=>{order=[...ids];draw();};
+        menu.onchange=()=>{retain=false;resetOrder();};
         const saveName=el('input');saveName.maxLength=48;saveName.placeholder=t('模板名称','Template name');
+        const roleList=el('textarea'),style=el('select');
+        roleList.id='paperRoleNames';roleList.maxLength=1000;roleList.rows=2;
+        roleList.placeholder=t('如 全景，局部，定量','e.g. Overview, Detail, Quantification');
+        opt(style,'layout',t('网格、间距与手动行列尺寸','Grid, spacing and manual track sizes'));
+        opt(style,'anchors',t('同时保存图号位置','Also include label positions'));
         const keep=button(t('保存当前画布布局','Save canvas layout'),()=>{
           try{
-            const places=base.grid?.places;
-            const visual=ids.map((id,i)=>places?.[id]||{row:Math.floor(i/base.columns),col:i%base.columns,rs:1,cs:1}).sort((a,b)=>a.row-b.row||a.col-b.col);
-            const title=saveName.value.trim(),entry={id:'custom-'+Date.now(),zh:title,en:title,cols:base.columns,roles:ids.map((id,i)=>'位置 '+(i+1)+'|Slot '+(i+1)),widths:visual.map(p=>p.cs)};
+            const title=saveName.value.trim(),names=roleList.value.trim().split(/[，,\n]/);
+            if(names.length>ids.length||names.some(n=>n.trim().length>40))throw Error(t('每个位置限 40 个字符，位置数不能超过当前小图数。','Use one role per panel, up to 40 characters each.'));
+            const entry=template(base,title,names,style.value==='anchors');
             if(!title||specs.some(s=>s.zh===title||s.en===title))throw Error(t('请填入新的模板名称。','Enter a new template name.'));
-            if(slots(entry,ids.length).items.some(({place:p},i)=>['row','col','rs','cs'].some(k=>p[k]!==visual[i][k])))throw Error(t('仅保存连续排列、无跨行的网格。','Only contiguous grids without row spans can be saved.'));
             if(specs.length>=catalog.length+24||!save('templates',[...specs.slice(catalog.length),entry]))throw Error(t('本地模板存储不可用或已满。','Local template storage is unavailable or full.'));
-            specs.push(entry);opt(menu,entry.id,title);menu.value=entry.id;saveName.value='';draw();
+            specs.push(entry);opt(menu,entry.id,title);menu.value=entry.id;saveName.value='';roleList.value='';
+            retain=false;order=[...ids].sort((a,b)=>{
+              const x=base.grid?.places[a],y=base.grid?.places[b];return x&&y?x.row-y.row||x.col-y.col:0;
+            });
+            draw();say(t('模板已保存到本机。','Template saved locally.'));
           }catch(e){showError(e);}
         },'paperSaveTemplate');
         const drop=button(t('删除选中的自定义模板','Remove chosen custom template'),()=>{
           const i=specs.indexOf(spec());if(i<catalog.length)return;
           const updated=specs.filter((_,k)=>k!==i);
           if(!save('templates',updated.slice(catalog.length)))return showError(t('删除失败。','Could not remove template.'));
-          specs.splice(i,1);menu.options[i].remove();menu.selectedIndex=0;draw();
+          specs.splice(i,1);menu.options[i].remove();menu.selectedIndex=0;menu.onchange();
         });
-        side.append(el('p',t('另存当前画布的列数与跨列结构，不保存图片和数据。','Reuse the canvas columns and spans without images or data.')),saveName,keep,drop);
+        side.append(el('p',t('保存打开窗口之前的画布。不会保存图片、数据和标定。','Save the canvas as it was before opening this dialog. Images, data and calibration are excluded.')),saveName,
+          field(t('位置用途（左至右，逗号分隔，可选）','Slot roles (left to right, comma separated, optional)'),roleList),
+          field(t('保存范围','Include'),style),keep,drop);
         draw();
       }else if(mode==='batch'){
         foot.append(apply);
@@ -288,7 +411,7 @@ const StudioPaperTools=(()=>{
           }say(t('已发起逐个保存。若浏览器限制多次下载，可在各图下单独保存。','Individual downloads requested. If blocked, use each figure’s Save button.'));}
           catch(e){showError(e);}finally{setBusy(false);}
         },'paperExport');
-        side.append(el('p',t('选择当前画布和本机工程，可临时加入工程 JSON。仅记住本机工程的入选顺序和主图、补图分区。','Select this canvas or saved projects, or open project JSON files temporarily. Only local ordering and sections are remembered.')),field(t('加入本地工程','Add local projects'),input),list);
+        side.append(el('p',t('当前画布可定位修改。其他工程按打开时的快照只读检查。临时加入的文件不写入本机工程库。','Edit the current canvas. Other projects are read-only snapshots. Temporary files are not added to the library.')),field(t('加入本地工程','Add local projects'),input),list);
         side.insertBefore(field(t('输出格式 · 各图保留自己的尺寸和分辨率','Format · each figure retains its own size and DPI'),format),list);
         format.onchange=()=>{redraw();say(t('输出格式已更改，请重新检查。','Format changed. Review again.'));};
         const count=el('p');count.id='paperCount';count.setAttribute('role','status');side.insertBefore(count,list);
@@ -316,25 +439,73 @@ const StudioPaperTools=(()=>{
           });
           setBusy(false);
         }
-        async function inspect(){
+        // Keep external snapshots and their proof bytes in this dialog only.
+        // The active canvas must always be captured again after editing.
+        function locate(target,issue,profile){
+          if(busy)return say(t('请等待本次检查完成。','Wait for this review to finish.'));
+          const mainTop=main.scrollTop,sideTop=side.scrollTop;
+          const expanded=new Set([...main.querySelectorAll('details[open]')].map(n=>JSON.stringify([n.closest('article').dataset.label,n.dataset.issueKey||n.className])));
+          try{
+            if(target&&!session.locate(target,issue,profile))return showError(Error(t('无法定位，请重新检查。','Could not locate the item. Review again.')));
+          }catch(e){return showError(e);}
+          const bar=el('div','','paper-return'),id=session.id;
+          const closeBar=()=>{bar.remove();returnToReview=null;};
+          const back=button(t('返回图集并复查','Return & recheck'),async()=>{
+            const fresh=host.session();
+            if(!fresh)return host.say(t('请先确认或取消正在进行的编辑。','Finish or cancel the active edit first.'));
+            if(fresh.id!==id)return host.say(t('已切换工程。请回到原工程或关闭复查。','Return to the original project or dismiss this review.'));
+            closeBar();session=fresh;suspended=false;
+            const canvas=rows.find(r=>!r.payload);canvas.title=t('当前画布 · ','Canvas · ')+session.title;
+            doc.body.append(dialog);dialog.showModal();
+            await inspect(true);
+            if(!dialog.open)return;
+            for(const item of main.querySelectorAll('details')){
+              const key=JSON.stringify([item.closest('article').dataset.label,item.dataset.issueKey||item.className]);
+              if(expanded.has(key))item.open=true;
+            }
+            // Group details populate lazily on toggle.
+            const restore=()=>{main.scrollTop=mainTop;side.scrollTop=sideTop;};
+            restore();requestAnimationFrame(restore);
+          },'paperReturn');
+          returnToReview=()=>back.click();
+          const dismiss=button('×',()=>{closeBar();controller.abort();dialog.remove();});
+          dismiss.setAttribute('aria-label',t('关闭本次图集复查','Dismiss this collection review'));
+          bar.append(back,dismiss);doc.body.append(bar);
+          for(const r of rows)if(!r.payload)r.blob=null;
+          // Detach IDs while the editor is active. Batch editing and
+          // templates also use the paper dialog shell.
+          suspended=true;dialog.close();dialog.remove();host.refresh();
+        }
+        async function inspect(resuming=false){
           if(busy)return;
           redraw();setBusy(true);main.replaceChildren();
           try{
-            const selected=rows.filter(r=>r.chosen),results=[];
+            const selected=rows.filter(r=>r.chosen),results=[],overview=el('p','','paper-counts');
+            overview.id='paperOverview';overview.setAttribute('aria-live','polite');
+            const updateTotals=()=>{
+              const {automatic,blocking,manual,files,notChecked}=collectionSummary(results);
+              overview.textContent=t('自动发现 '+automatic+' 项 · 阻断 '+blocking+' 项 · 人工待核 '+manual.pending+' 项 · 文件复检通过 '+files.verified+' / '+results.length,
+                'Findings '+automatic+' · Blocking '+blocking+' · Manual pending '+manual.pending+' · Files checked '+files.verified+' / '+results.length)
+                +(notChecked?t(' · '+notChecked+' 张未完成检查',' · Incomplete '+notChecked):'');
+            };
             save('order',selected.filter(r=>r.local).map(r=>({id:r.id,supp:r.supp})));
             for(const [i,r]of selected.entries()){
               if(!dialog.open)return;
               say(t('检查中 ','Reviewing ')+(i+1)+' / '+selected.length);
-              const card=el('article');card.append(el('h3',r.label+' · '+r.title));main.append(card);
+              const card=el('article');card.dataset.label=r.label;card.append(el('h3',r.label+' · '+r.title));main.append(card);
               try{
-                const result=await session.inspect(r.payload,controller.signal,format.value);
+                if(resuming!==true||!r.payload)r.cached=null;
+                const result=r.cached||await session.inspect(r.payload,controller.signal,format.value);
                 if(!dialog.open)return;
+                if(r.payload)r.cached=result;
                 const {quality,proof,blob,colors,images,output,blocked}=result;
                 r.filename=r.label+(format.value==='svg'?'':'-'+output.dpi+'dpi')+'.'+format.value;
                 const entry={label:r.label,filename:r.filename,title:r.title,output,colors,images,proof,issues:quality.issues,summary:quality.summary,coverage:quality.coverage,submission:quality.submission,blocked};
-                results.push(entry);
+                entry.manualReview=quality.manualReview;
+                Object.defineProperty(entry,'review',{enumerable:true,get:()=>quality.review});
                 const details=el('details');
-                details.append(el('summary',output.widthMm.toFixed(1)+' × '+output.heightMm.toFixed(1)+' mm · '+quality.summary.issues+t(' 项待复核',' to review')+' · '+(format.value==='svg'?'':output.widthPx+' × '+output.heightPx+' px · '+output.dpi+' dpi · ')+fmt()+(proof.ok?t(' 已解析',' decoded'):t(' 文件复核失败',' file check failed'))));
+                const heading=el('summary',output.widthMm.toFixed(1)+' × '+output.heightMm.toFixed(1)+' mm · '+(format.value==='svg'?'':output.widthPx+' × '+output.heightPx+' px · '+output.dpi+' dpi · ')+fmt()+' · '+t('展开检查详情','Review details'));
+                details.append(heading);
                 if(quality.submission){
                   const {profile,guidance,checks}=quality.submission;
                   const mismatched=checks.filter(c=>!c.ok);
@@ -343,22 +514,32 @@ const StudioPaperTools=(()=>{
                   for(const c of mismatched)details.append(el('p',c.id+' · '+c.actual+' / '+(c.required??c.maximum)+' '+c.unit));
                   for(const issue of guidance)details.append(el('p',t(issue.zh,issue.en)));
                 }
-                renderFindings(details,quality,result.panelLabels);
+                renderFindings(details,quality,result.panelLabels,r.payload?null:locate);
                 for(const issue of [...proof.issues,...proof.limits])details.append(el('p',t(issue.zh,issue.en)));
+                const counts=el('p','','paper-counts');
+                const refresh=()=>{counts.textContent=host.review.reviewText(quality.review,t);if(report)updateTotals();};
+                refresh();card.append(counts);
+                if(quality.manualReview.length)card.append(host.review.manualChecks(doc,quality,t,refresh,id=>result.panelLabels.get(id)));
                 card.append(details);
-                if(blocked)card.append(el('p',t('数据草稿、过期统计或联动差异需先在原工程处理。','Resolve pending data, stale statistics or inconsistent links in the original project first.')));
+                if(!r.payload)card.append(button(t('回画布修改','Edit canvas'),()=>locate(null),'paperEditCanvas'));
+                else card.append(el('p',t('只读快照 · 请在原工程中修改后重新加入。','Read-only snapshot. Make changes in the source project, then add it again.')));
+                if(blocked)card.append(el('p',result.blockReason||t('数据草稿、过期统计或联动差异需先在原工程处理。','Resolve pending data, stale statistics or inconsistent links in the original project first.')));
                 if(proof.ok&&!blocked){
                   r.blob=blob;
                   card.append(button(t('保存 ','Save ')+r.filename,()=>host.download(blob,r.filename).catch(showError)));
                 }
+                results.push(entry);
               }catch(e){
                 results.push({label:r.label,error:e.message,colors:[],images:[]});card.append(el('p',e.message));
               }
             }
             const differences=compare(results);
-            report={schema:'studio.paper.v1',format:format.value,figures:results,comparisons:differences};
+            report={schema:'studio.paper.v1',author:'a',format:format.value,figures:results,comparisons:differences,get overview(){return collectionSummary(results);}};
             const audit=el('article');audit.id='paperComparison';
-            audit.append(el('h3',t('跨图复核 ','Cross-figure checks ')+differences.length));
+            updateTotals();
+            audit.append(overview,el('h3',report.overview.checked<2?
+              t('跨图比对至少需要两张可检查的图。','Cross-figure checks require two reviewed figures.'):
+              t('跨图待核 ','Cross-figure findings ')+differences.length));
             for(const item of differences)audit.append(el('p',item.a+' ↔ '+item.b+' · '+(item.kind==='colour'?item.name+' '+item.from+' / '+item.to:t('内嵌源图相同，核对是否有意复用。','Identical source image. Check intended reuse.'))));
             audit.append(el('p',t('仅比对可识别组名与相同的图片文件。未筛查旋转、裁剪、调色后的近似图片。','Only named groups and identical embedded images. Rotated, cropped or recoloured copies are outside this check.')));
             main.prepend(audit);
@@ -399,6 +580,6 @@ const StudioPaperTools=(()=>{
       if(button)button.onclick=()=>open(mode);
     }
   }
-  return {catalog,slots,layout,parse,compare,mount};
+  return {catalog,slots,layout,template,parse,compare,collectionSummary,mount};
 })();
 if(typeof module!=='undefined')module.exports=StudioPaperTools;

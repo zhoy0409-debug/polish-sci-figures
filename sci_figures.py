@@ -72,6 +72,17 @@ def version_of(name: str) -> str:
 
 def doctor(args) -> int:
     items = []
+    node = shutil.which("node")
+    try:
+        node_version = subprocess.run([node, "--version"], capture_output=True, check=True, text=True,
+                                      timeout=5).stdout.strip() if node else ""
+        usable = bool(re.fullmatch(r"v?\d+\.\d+\.\d+", node_version)) and int(node_version.lstrip("v").split(".")[0]) >= 18
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        node_version, usable = "", False
+    items.append(finding("PASS" if usable else "WARN", "NODE_RUNTIME", "Node.js 18+",
+                         (node_version + " · discover / project-ops available") if usable else
+                         "Install Node.js 18+ for discover and project-ops. Python-only plotting remains available.",
+                         blocking=False))
     cache_ok, cache_detail = ensure_mpl_config()
     current, (low, high) = sys.version_info[:2], SUPPORTED_PYTHON
     ok = low <= current <= high
@@ -592,9 +603,10 @@ def parser():
     p.add_argument("panels", nargs="+"); p.add_argument("--out"); p.add_argument("--project-out")
     p.add_argument("--title", default="Figure Studio"); p.add_argument("--columns", type=int, help="Grid columns: default 1 for one panel, otherwise 2")
     p.add_argument("--view", help="Initial SVG variant name; must exist in every input panel")
+    p.add_argument("--panel-view", action="append", default=[], metavar="NUMBER=NAME", help="Override the initial view of one panel, numbered from 1. Repeat for more panels.")
     p.add_argument("--with-layouts", action="store_true", help="Prepare portrait and wide canvas alternatives from source data")
     p.set_defaults(func=lambda args: subprocess.call([sys.executable, str(POLISH/"scripts"/"figure_studio.py"),
-        *args.panels, *(["--out", args.out] if args.out else []), *(["--project-out", args.project_out] if args.project_out else []), "--title", args.title, *(["--columns", str(args.columns)] if args.columns is not None else []), *(["--view", args.view] if args.view is not None else []), *(["--with-layouts"] if args.with_layouts else [])]))
+        *args.panels, *(["--out", args.out] if args.out else []), *(["--project-out", args.project_out] if args.project_out else []), "--title", args.title, *(["--columns", str(args.columns)] if args.columns is not None else []), *(["--view", args.view] if args.view is not None else []), *("--panel-view=" + v for v in args.panel_view), *(["--with-layouts"] if args.with_layouts else [])]))
     p=sub.add_parser("studio-serve", help="Open a loopback-only data editing engine for an existing Studio HTML")
     p.add_argument("html"); p.add_argument("--port",type=int,default=8767)
     p.set_defaults(func=lambda args: subprocess.call([sys.executable,str(POLISH/"scripts"/"studio_server.py"),args.html,"--port",str(args.port)]))

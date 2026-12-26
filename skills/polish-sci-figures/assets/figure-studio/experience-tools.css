@@ -70,3 +70,8 @@ body:has(#qualityWorkspace:not([hidden])) .first-figure-guide[data-stage=export]
   .usage-guide-body nav{grid-template-columns:repeat(2,minmax(0,1fr))}
   .usage-guide-steps{border-inline-start:0;padding-inline-start:0;border-top:1px solid var(--fs-stroke-subtle);padding-top:var(--fs-space-3)}
 }
+
+#editCommandPins{margin-inline-start:auto}
+#editCommandPins[aria-pressed=true]{border-color:currentColor;text-decoration:underline}
+.command-results .command-starred::after{content:'★';margin-inline-start:8px;color:inherit}
+.command-results .command-pin-mode:not(.command-starred)::after{content:'☆';margin-inline-start:8px}

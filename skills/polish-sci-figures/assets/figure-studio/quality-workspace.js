@@ -26,6 +26,88 @@
     'stale-statistics':'The statistical record is stale. Check or recompute using the current data.',
     'invalid-interval':'The bound confidence interval is invalid. Check the source analysis.'
   };return t(issue.message,english[issue.code]||issue.english||issue.message);}
+  const needsReview=entry=>entry.status==='partial'||entry.status==='unverifiable';
+  // A canvas review, an encoded file check and an explicit human decision
+  // have different evidence. Never infer one from the absence of another.
+  function reviewSummary(report,proof=null,blocked=false){
+    const manual=report?.manualReview||[],limits=report?.coverage?.filter(needsReview)||[];
+    const confirmed=limits.reduce((n,item,index)=>n+Number(!!manual[index]?.confirmed),0);
+    const blocking=report?.issues?.filter(i=>['data-draft','stale-statistics','linked-data'].includes(i.code)).length||0;
+    return {
+      automatic:report?report.summary.issues:null,
+      blocking:report?Math.max(Number(!!blocked),blocking):null,
+      profile:report?(report.submission?.checks?.filter(c=>!c.ok).length||0)+(report.submission?.guidance?.length||0):null,
+      manual:report?{total:limits.length,confirmed,pending:limits.length-confirmed}:null,
+      file:!proof||proof.skipped?'unchecked':proof.ok?'verified':'failed'
+    };
+  }
+  function reviewText(review,t){
+    const m=review.manual;
+    const segments=m?[
+      t('自动发现 '+review.automatic+' 项','Findings '+review.automatic),
+      t('阻断 '+review.blocking+' 项','Blocking '+review.blocking),
+      t(m.pending+' 项需人工核实',m.pending+' manual checks pending'),
+      ...(m.confirmed?[t('已核实 '+m.confirmed+' 项',m.confirmed+' confirmed')]:[]),
+      ...(review.profile?[t(review.profile+' 项配置提示',review.profile+' profile notices')]:[])
+    ]:[t('图形预检未执行或与本次输出不匹配','No matching figure preflight')];
+    segments.push(review.file==='verified'?t('文件已复检','File checked'):review.file==='failed'?t('文件复检失败','File check failed'):t('文件未检查','File not checked'));
+    return segments.join(' · ');
+  }
+  // Decisions belong to one immutable snapshot. Weak keys avoid retaining
+  // discarded projects, image bytes or undo history after a project switch.
+  const decisions=new WeakMap();
+  function attachReview(report,snapshot,proof=null,blocked=false){
+    const out=report.output||{},items=report.coverage.filter(needsReview);
+    let records=decisions.get(snapshot);
+    if(!records){records=new Map();decisions.set(snapshot,records);}
+    const key=JSON.stringify([out.panel||'',out.widthMm,out.heightMm,out.dpi,report.profile?.minTextPt,report.profile?.minLinePt,items.map(c=>[c.panel,c.check,c.status,c.detail])]);
+    if(!records.has(key)){
+      if(records.size>=16)records.delete(records.keys().next().value);
+      records.set(key,items.map(item=>({check:item.check,panel:item.panel||null,confirmed:false,note:''})));
+    }
+    report.manualReview=records.get(key);
+    // Refresh counts on serialization as well as on screen, even when a
+    // second view of this same review confirmed one of the checks.
+    Object.defineProperty(report,'review',{enumerable:true,configurable:true,get:()=>reviewSummary(report,proof,blocked)});
+    return report;
+  }
+  function manualChecks(doc,report,t,changed,label){
+    const box=doc.createElement('details');box.className='manual-checks';
+    const title=doc.createElement('summary');box.append(title);
+    const refresh=()=>{
+      const m=report.review.manual;
+      title.textContent=t('人工核实记录','Manual review')+' · '+m.confirmed+' / '+m.total;
+    };
+    refresh();
+    const hint=doc.createElement('p');
+    hint.textContent=t('仅在本次会话保留，随报告导出。核实后仍会列出检查范围。请勿记录身份信息。','Session only. Notes are included in reports. Coverage stays visible. Omit identifying details.');
+    box.append(hint);
+    report.coverage.filter(needsReview).forEach((entry,index)=>{
+      const record=report.manualReview[index],row=doc.createElement('div'),name=doc.createElement('label');
+      const input=doc.createElement('input'),memo=doc.createElement('input');
+      input.type='checkbox';input.checked=record.confirmed;
+      const caption=coverageMessage(entry,report,t,label);
+      name.append(input,doc.createTextNode(caption));row.append(name,memo);
+      memo.type='text';memo.maxLength=240;memo.value=record.note;memo.placeholder=t('备注（选填）','Note (optional)');
+      memo.setAttribute('aria-label',memo.placeholder+' · '+caption);
+      memo.oninput=()=>{record.note=memo.value.slice(0,240);};
+      input.onchange=()=>{record.confirmed=input.checked;refresh();changed();};
+      box.append(row);
+    });
+    return box;
+  }
+  function coverageMessage(entry,report,t,label){
+    const place=entry.panel?(label?.(entry.panel)||entry.panel):'';
+    const check={
+    '复杂裁切':['Complex clipping','Check the final crop manually. Bounding boxes alone cannot confirm complex clipping.'],
+    '最终尺寸、可测文字和线条':['Final size, measurable text and lines',`${report.summary.objects} measured objects, including ${report.summary.texts} text objects.`],
+    '文字相交':['Text intersections','Bounding-box screening requires human review; a partial result is not exhaustive.'],
+    '文字与背景对比':['Text/background contrast','Only established opaque uniform backgrounds are checked. Images, gradients and complex occlusion are not inferred.'],
+    '色觉与灰度区分':['Colour-vision and grayscale separation',entry.status==='partial'?'Many colours; treated as a continuous scale and not compared pairwise.':'Simulated from declared colours. Whether colour carries group meaning is not inferred; images and gradients are excluded.'],
+    '统计与数据设计':['Statistics and data design',entry.status==='recorded'?'Structured data and analysis records exist; this does not revalidate model assumptions.':'Structured data binding is unavailable. Independence, pairing, replication and uncertainty definitions cannot be established from the image.'],
+    '报告容量':['Report capacity',`${report.summary.issues} findings detected; only the first 2000 retained. Correct in batches and review again.`],
+    '无法测量的对象':['Unmeasurable objects','Some geometry could not be measured reliably and is not counted as passing.']
+  }[entry.check]||[entry.title||entry.check,entry.english||entry.detail],status={measured:['已测量','Measured'],recorded:['有分析记录','Recorded'],partial:['部分可核查','Partial'],unverifiable:['无法核实','Unverifiable']}[entry.status]||[entry.status,entry.status];return t(`${place} ${entry.check} · ${status[0]} — ${entry.detail}`,`${place} ${check[0]} · ${status[1]} — ${check[1]}`);}
   function mount(host){
     const doc=host.document||document,en=()=>host.language?.()==='en',translations=new Map(),labels=new Set(),t=(zh,english)=>{const pair=[zh,english];translations.set(zh,pair);translations.set(english,pair);return en()?english:zh;};
     const localText=text=>{const value=doc.createTextNode(text),pair=translations.get(text);if(pair)labels.add({value,pair});return value;};
@@ -106,17 +188,9 @@
       build.onclick=()=>attempt(()=>{if(!inspection||!current(bindings))throw Error(t('工程已变化，请重新读取当前小图','Project changed; read panels again'));planned=host.planning.plan(inspection,inputs.map(r=>({panel:r.panel,role:r.role.value,question:r.question.value,confirmed:r.confirmed.checked})));plans.replaceChildren();downloadPlan.disabled=!planned.ready;if(!planned.ready)throw Error(t('请补充所有研究问题并确认已有结果；不会自动填充缺失内容。','Provide every research question and confirm results. Missing content is not filled automatically.'));plans.append(node('p',planned.order.join(' → ')));for(const [index,note]of planned.notes.entries())plans.append(node('p',t(note,['Order follows researcher-declared display roles, not a causal evidence hierarchy.','Only existing panels are used; no missing experiments or A–H results are fabricated.','Researchers must verify images and external analyses; absent data binding does not invalidate a result.','Applying changes only the arrangement; existing labels, legends, statistics and data mappings are retained.'][index]||note)));for(const option of planned.suggestions){const b=node('button',t(option.name,{balanced:'Balanced',portrait:'Portrait',focus:'Focus'}[option.id]));b.onclick=()=>attempt(()=>{if(!current(bindings))throw Error(t('工程已变化，请重新读取当前小图','Project changed; read panels again'));preview(host.layoutPlan(option.id,planned.order),t('基于已确认结果的组图预览','Preview confirmed-result figure plan'));});plans.append(b);}});
       downloadPlan.onclick=()=>attempt(async()=>{if(!planned?.ready||!current(bindings))throw Error(t('请重新生成当前工程规划','Regenerate a plan for the current project'));await host.download({...planned,author:'a',createdAt:new Date().toISOString()},'figure-studio-result-plan.json');});
     }
-    let controller=null,ticket=0,report=null,reportIdentity=null,previewSession=null;
+    let controller=null,ticket=0,report=null,reportIdentity=null,previewSession=null,lastPreflight=null;
     const identity=()=>host.identity(),current=before=>{const now=identity();return before.length===now.length&&before.every((v,i)=>v===now[i]);};
-    function coverageMessage(entry){const check={
-      '最终尺寸、可测文字和线条':['Final size, measurable text and lines',`${report.summary.objects} measured objects, including ${report.summary.texts} text objects.`],
-      '文字相交':['Text intersections','Bounding-box screening requires human review; a partial result is not exhaustive.'],
-      '文字与背景对比':['Text/background contrast','Only established opaque uniform backgrounds are checked. Images, gradients and complex occlusion are not inferred.'],
-      '色觉与灰度区分':['Colour-vision and grayscale separation',entry.status==='partial'?'Many colours; treated as a continuous scale and not compared pairwise.':'Simulated from declared colours. Whether colour carries group meaning is not inferred; images and gradients are excluded.'],
-      '统计与数据设计':['Statistics and data design',entry.status==='recorded'?'Structured data and analysis records exist; this does not revalidate model assumptions.':'Structured data binding is unavailable. Independence, pairing, replication and uncertainty definitions cannot be established from the image.'],
-      '报告容量':['Report capacity',`${report.summary.issues} findings detected; only the first 2000 retained. Correct in batches and review again.`],
-      '无法测量的对象':['Unmeasurable objects','Some geometry could not be measured reliably and is not counted as passing.']
-    }[entry.check]||[entry.title||entry.check,entry.english||entry.detail],status={measured:['已测量','Measured'],recorded:['有分析记录','Recorded'],partial:['部分可核查','Partial'],unverifiable:['无法核实','Unverifiable']}[entry.status]||[entry.status,entry.status];return t(`${entry.panel||''} ${entry.check} · ${status[0]} — ${entry.detail}`,`${entry.panel||''} ${check[0]} · ${status[1]} — ${check[1]}`);}
+    const coverageLabel=entry=>coverageMessage(entry,report,t,host.displayLabel);
     const say=text=>status.textContent=text;
     async function attempt(work){try{return await work();}catch(e){if(e.name!=='AbortError')say(host.t?.(e.message)||e.message);return false;}}
     const triggerText=()=>{if(host.trigger){
@@ -153,12 +227,11 @@
         const scope=output.panel?(host.displayLabel?.(output.panel)||output.panel):t('整张组图','Whole figure');
         intro.append(node('strong',scope+' · '+dim(output.widthMm)+' × '+dim(output.heightMm)+' mm · '+output.dpi+' dpi'));
       }
-      const limited=report.coverage.filter(c=>['partial','unverifiable'].includes(c.status)).length;
-      const mismatches=(report.submission?.checks.filter(c=>!c.ok).length||0)+(report.submission?.guidance?.length||0);
-      const totals=report.summary.issues+t(' 项待检查',' findings')+(mismatches?' · '+mismatches+t(' 项配置不符',' profile mismatches'):'')+' · '+limited+t(' 项需人工核实',' checks with limited evidence');
-      intro.append(node('p',totals));
+      const totals=node('p'),refresh=()=>{totals.textContent=reviewText(report.review,t);};
+      refresh();intro.append(totals);
       if(output?.custom)intro.append(node('p',t('此报告按导出窗口中的尺寸检查。点击「检查当前图形」可按工程尺寸重新检查整图并预览修改。','This report uses the export dialog dimensions. Review the current figure at project size to preview changes.')));
       results.append(intro);
+      if(report.manualReview.length)results.append(manualChecks(doc,report,t,refresh,host.displayLabel));
       const canFix=!output?.custom&&!report.issues.some(i=>['data-draft','pending-layout'].includes(i.code));
       if(report.submission){const summary=node('div',null,'submission-assessment'),p=report.submission.profile;summary.append(node('strong',t('已保留的投稿配置：','Kept submission profile: ')+p.name));if(report.submission.rule){
         const rule=report.submission.rule;
@@ -225,7 +298,7 @@
         }
         results.append(imageList);
       }
-      const coverage=node('details'),summary=node('summary',t('已检查范围与无法核实项','Coverage and unverifiable checks'));coverage.open=report.coverage.some(c=>c.check==='统计与数据设计'&&c.status==='unverifiable');coverage.append(summary);for(const entry of report.coverage)coverage.append(node('p',coverageMessage(entry)));for(const [index,limit]of report.limitations.entries())coverage.append(node('p',t(limit,['Bounding-box screening does not certify pixel-level occlusion.','No specimen units, uncertainty definition, calibration or statistical model is inferred from an image.','This report is a snapshot. Review again after changing the figure or export size.'][index]||limit)));results.append(coverage);
+      const coverage=node('details'),summary=node('summary',t('已检查范围与无法核实项','Coverage and unverifiable checks'));coverage.open=report.coverage.some(c=>c.check==='统计与数据设计'&&c.status==='unverifiable');coverage.append(summary);for(const entry of report.coverage)coverage.append(node('p',coverageLabel(entry)));for(const [index,limit]of report.limitations.entries())coverage.append(node('p',t(limit,['Bounding-box screening does not certify pixel-level occlusion.','No specimen units, uncertainty definition, calibration or statistical model is inferred from an image.','This report is a snapshot. Review again after changing the figure or export size.'][index]||limit)));results.append(coverage);
     }
     async function inspectOutput(scope,settings,signal,progress){
       let capture;
@@ -239,7 +312,7 @@
         const kept=host.keptProfile?.();
         const result=await host.quality.inspectAsync(measured,{...settings,maxTextPt:kept?.maxTextPt,guide:host.guideFor?.(kept?.ruleId)},{signal});
         if(host.submissionAssessment)result.submission=host.submissionAssessment(settings,output);
-        return result;
+        return attachReview(result,host.snapshot?.()||result);
       }finally{capture?.cleanup();}
     }
     function accept(result,before){
@@ -356,9 +429,10 @@
         entry.label.textContent=t(zh,en);
       };
       function display(entry,result){
-        const n=result.summary.issues+(result.submission?.checks.filter(c=>!c.ok).length||0)+(result.submission?.guidance?.length||0);
-        const limited=result.coverage.some(c=>['partial','unverifiable'].includes(c.status));
-        show(entry,'ready',n?n+' 项待检查 ›':limited?'查看需核实项 ›':'查看范围 ›',n?n+' to review ›':limited?'Check limits ›':'See scope ›');
+        const {automatic:n,manual:m,profile:p}=result.review;
+        show(entry,'ready','自动 '+n+' · 人工待核 '+m.pending+(p?' · 配置 '+p:'')+' ›',
+          'Findings '+n+' · Manual '+m.pending+(p?' · Profile '+p:'')+' ›');
+        entry.button.title=reviewText(result.review,t);
       }
       const cached=scope=>cache&&cache.key===JSON.stringify(scope)&&current(cache.before);
       function schedule(){
@@ -378,7 +452,7 @@
             const before=identity(),result=await inspectOutput(scope,settings(),signal);
             if(signal.aborted||!result)return;
             if(!current(before))return schedule();
-            cache={before,key:JSON.stringify(scope),result};
+            cache=lastPreflight={before,key:JSON.stringify(scope),result};
             entries.forEach(e=>display(e,result));
           }catch{
             if(!signal.aborted)entries.forEach(e=>show(e,'limited','未完成 · 查看原因','Incomplete · Details'));
@@ -574,8 +648,36 @@
     };
     const refreshLanguage=()=>{for(const item of labels){if(!item.value.isConnected){labels.delete(item);continue;}item.value.nodeValue=en()?item.pair[1]:item.pair[0];}triggerText();section.setAttribute('aria-label',t('图形质检与协作','Figure review and collaboration'));close.setAttribute('aria-label',t('关闭质检','Close review'));};
     const languageField=doc.getElementById('language'),languageChange=()=>queueMicrotask(refreshLanguage);languageField?.addEventListener('change',languageChange);
+    // Attaching a preflight must never delay or trigger an export. A different
+    // panel, geometry or revision is explicitly recorded as unchecked.
+    function exportReview(out,panel,format,proof){
+      const match=[{before:reportIdentity,result:report},lastPreflight].find(entry=>{
+        const tested=entry?.result?.output;
+        return tested&&(tested.panel||null)===(panel||null)&&tested.dpi===out.dpi&&
+          (!tested.format||tested.format===format)&&['widthMm','heightMm'].every(k=>Math.abs(tested[k]-out[k])<.00001)&&current(entry.before);
+      })?.result;
+      return {review:reviewSummary(match,proof),manualReview:match?.manualReview.map(item=>({...item}))||[]};
+    }
+    function refreshReview(){
+      if(report&&current(reportIdentity)&&!previewSession){
+        const scroll=section.scrollTop,open=results.querySelector('.manual-checks')?.open;
+        paint();
+        if(open&&results.querySelector('.manual-checks'))results.querySelector('.manual-checks').open=true;
+        section.scrollTop=scroll;
+      }
+    }
+    function previewIssue(issue,profile){
+      if(issue.code==='small-text'){
+        const planned=host.fixPlan([issue],profile);
+        if(planned.skipped)throw Error(t('该对象已锁定或不支持安全字号调整。','The object is locked or cannot safely be resized.'));
+        preview(planned.next,t('字号预览','Text preview'));
+      }else if(issue.code==='notation'&&issue.plain){
+        previewText(host.textPlan([{target:issue.target,from:issue.text,to:issue.suggestion}],{scripts:true}));
+      }else throw Error(t('请手动检查此项。','Review the item manually.'));
+      section.hidden=false;triggerText();section.scrollTop=0;
+    }
     triggerText();
-    return {element:section,close:closePanel,open(){section.hidden=false;triggerText();},showTextPlan(plan){section.hidden=false;triggerText();return attempt(()=>previewText(plan()));},showOperationPlan(plan){section.hidden=false;triggerText();previewOperationPlan(plan);keep.focus();},reviewProfile(profile){font.value=profile.minTextPt;line.value=profile.minLinePt;section.hidden=false;refreshLanguage();return scan.onclick();},dispose(){disposePreflight();closePanel();languageField?.removeEventListener('change',languageChange);labels.clear();section.remove();},refresh(){if(previewSession&&!previewSession.isCurrent())cancelPreview();}};
+    return {element:section,close:closePanel,exportReview,refreshReview,previewIssue,open(){section.hidden=false;triggerText();},showTextPlan(plan){section.hidden=false;triggerText();return attempt(()=>previewText(plan()));},showOperationPlan(plan){section.hidden=false;triggerText();previewOperationPlan(plan);keep.focus();},reviewProfile(profile){font.value=profile.minTextPt;line.value=profile.minLinePt;section.hidden=false;refreshLanguage();return scan.onclick();},dispose(){disposePreflight();closePanel();languageField?.removeEventListener('change',languageChange);labels.clear();section.remove();},refresh(){if(previewSession&&!previewSession.isCurrent())cancelPreview();}};
   }
-  return {mount,issueMessage,labelsByCode};
+  return {mount,issueMessage,labelsByCode,reviewSummary,reviewText,attachReview,manualChecks};
 });

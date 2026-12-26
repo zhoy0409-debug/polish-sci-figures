@@ -352,7 +352,7 @@ const FigureDiscoveryUI=(()=>{
    result=same?copy(saved.result):null;assets=new Map(same?copy(saved.assets||[]):[]);runContext=same&&result?api.context().key:'';selectedChartId=same?saved.selectedChartId:null;activeChartId=null;previewFailed=!!(same&&(saved.previewFailed||saved.previewPhase==='error'));previewPhase=previewFailed?'error':'idle';resumePreview=same&&['previewing','error'].includes(saved.previewPhase)&&assets.has(saved.activeChartId)?{chartId:saved.activeChartId,failedFor:previewFailed?(saved.selectedChartId||saved.activeChartId):null}:null;roleSection.open=!!saved.roleOpen;background.open=!!saved.backgroundOpen;overview.open=saved.overviewOpen!==false;rejected.open=!!saved.rejectedOpen;drawCards();mountLiterature(saved.literature);host.scrollTop=Number(saved.scrollTop)||0;status.textContent=same?t('已保留本机数据、设计与已完成方案；尚未应用。','Local data, design and completed views retained; not applied.'):t('目标已变化；已保留输入，请重新推荐。','The destination changed. Inputs retained; recompute recommendations.');syncVisibility();restored=true;return true;
   }
   function onClose(){decoratedCache=null;serial++;controller?.abort();controller=null;cancelPreview('closed');literature?.destroy();literature=null;if(lastFocus?.isConnected)lastFocus.focus({preventScroll:true});lastFocus=null;}
-  const textTarget=target=>!!target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]');const onKeyDown=event=>{if(event.key==='Escape'&&!event.isComposing){event.preventDefault();event.stopPropagation();if(!committing)cancelPreview('escape');}else if(textTarget(event.target))event.stopPropagation();},onKeyUp=event=>{if(textTarget(event.target)||event.key==='Escape'&&!event.isComposing)event.stopPropagation();};host.addEventListener('close',onClose);host.addEventListener('keydown',onKeyDown);host.addEventListener('keyup',onKeyUp);
+  const textTarget=target=>!!target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]');const onKeyDown=event=>{if(event.key==='Escape'&&!event.isComposing){event.preventDefault();event.stopPropagation();if(api.chooser)api.chooser.done(null);else if(!committing)cancelPreview('escape');}else if(textTarget(event.target))event.stopPropagation();},onKeyUp=event=>{if(textTarget(event.target)||event.key==='Escape'&&!event.isComposing)event.stopPropagation();};host.addEventListener('close',onClose);host.addEventListener('keydown',onKeyDown);host.addEventListener('keyup',onKeyUp);
   syncVisibility();paintPreviewState();
   if(api.chooser){
    // Data refresh uses the very same worksheet picker and risk controls,
@@ -360,9 +360,10 @@ const FigureDiscoveryUI=(()=>{
    const {file,done}=api.chooser;
    host.classList.remove('discovery-docked');host.setAttribute('aria-modal','true');
    title.textContent=t('核对 Excel 导入设置','Review Excel import settings');
-   intro.textContent=file.name;
+   intro.textContent=api.chooser.title||file.name;
    for(const node of [sheet,headerRow,reviewBox,workbookStatus,status])node.id=controlId(node.id);
    approve=btn('预览变更','Preview changes',()=>{if(rows&&descriptor)done({rows,source:descriptor});});
+   if(api.chooser.importing)approve.textContent=t('下一步','Continue');
    approve.id='sourceApprove';approve.className='primary';approve.disabled=true;
    const actions=el('footer');actions.append(btn('取消','Cancel',()=>done(null)),approve);
    host.replaceChildren(title,intro,workbookPanel,status,actions);
@@ -370,6 +371,19 @@ const FigureDiscoveryUI=(()=>{
    loadFile(file);
   }
   return {snapshot,restore,
+   loadInput(input){
+    if(destroyed||api.chooser||!host.open)return;
+    if(input.file)return loadFile(input.file);
+    paste.value=input.text||'';
+    if(input.rows&&input.source){
+     clearSource('file');rows=copy(input.rows);origin=null;upload.value='';updateFields();
+    }else readText();
+    if(rows&&input.source){
+     descriptor=copy(input.source);privateFilename=descriptor.name||'';
+     sourceKind=privateFilename?'file':'paste';showFile();
+    }
+    host.scrollTop=0;
+   },
    destroy(){if(destroyed)return;onClose();destroyed=true;host.removeEventListener('close',onClose);host.removeEventListener('keydown',onKeyDown);host.removeEventListener('keyup',onKeyUp);host.ondragover=host.ondrop=null;host.replaceChildren();},
    cancel:cancelPreview,
    open(){if(destroyed)return false;upload.value='';if(!restored&&runContext&&runContext!==api.context().key){runContext='';clearSource(sourceKind||'workbench');}if((!opened||!rows&&!result)&&!restored&&!sourceKind){origin=null;runContext='';const c=api.context();if(c.rows&&!['synthetic-template','blank-canvas','user-import'].includes(c.provenance)){sourceKind='workbench';rows=copy(c.rows);origin=c.key;updateFields();if(c.declarations){for(const [k,v]of Object.entries(c.declarations))if(fields[k])fields[k].type==='checkbox'?fields[k].checked=v:fields[k].value=v;for(const [role,column]of Object.entries(c.declarations.roles||{}))if(roles[role]&&rows[0].includes(column))roles[role].value=column;}profile=ResearchDiscovery.profile(rows,declarations());updateSummary(profile);}}else if(result){drawCards();if(!literature)mountLiterature();status.textContent=t(`本机保留 ${assets.size} 个已完成方案；尚未应用。`,`Retained ${assets.size} completed local views; not applied.`);}opened=true;restored=false;syncVisibility();lastFocus=doc.activeElement;if(!host.open)host.show();api.reveal?.();const resume=resumePreview;resumePreview=null;if(resume)previewCandidate(resume.chartId,{failedFor:resume.failedFor});return true;},

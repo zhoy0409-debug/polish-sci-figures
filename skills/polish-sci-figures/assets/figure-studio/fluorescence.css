@@ -65,3 +65,44 @@
 #fluorescenceDialog .fl-histogram b{position:absolute;width:2px;background:#eaa74d;top:0;bottom:0;transform:translateX(-50%)}
 #fluorescenceDialog .fl-counts,#fluorescenceDialog .fl-clipped{font-size:11px;line-height:1.45;color:var(--fs-text-secondary)}
 #fluorescenceDialog .fl-outside{font-weight:700;color:var(--fs-text-primary)}
+#fluorescenceDialog .fl-stage-head{position:sticky;top:0;z-index:2;background:var(--fs-surface-0);padding:8px 0;border-bottom:1px solid var(--fs-stroke-subtle)}
+#fluorescenceDialog .fl-stage-head h3{margin:6px 0}
+#fluorescenceDialog .fl-stage-head button{padding:4px 9px;font-size:12px}
+#fluorescenceDialog .fl-rules{margin:8px 0;padding:8px 10px;border:1px solid var(--fs-stroke-subtle);border-radius:8px}
+#fluorescenceDialog summary{font-size:12px;color:var(--fs-accent-text);cursor:pointer}
+#fluorescenceDialog .fl-rules[open] summary{margin-bottom:8px}
+#fluorescenceDialog .fl-rules select{margin-bottom:8px}
+#fluorescenceDialog .fl-rule-info{margin:8px 0;max-height:144px;overflow:auto}
+#fluorescenceDialog .fl-original[open]{width:100%}
+#fluorescenceDialog .fl-original{margin:0;padding:0;border:0}
+#fluorescenceDialog .fl-original canvas{margin-top:5px;max-height:250px;object-fit:contain;background:black}
+#fluorescenceDialog .fl-focused{outline:2px solid var(--fs-accent);outline-offset:-2px}
+#fluorescenceDialog .fl-group{scroll-margin-top:74px}
+#fluorescenceDialog .fl-tile-label{max-width:100%;white-space:normal;overflow-wrap:anywhere;color:var(--fs-accent-text);border-color:transparent;background:transparent;font-weight:600}
+#fluorescenceDialog .fl-tile-label:hover{border-color:var(--fs-stroke-default)}
+#fluorescenceDialog .fl-matrix{display:grid;grid-template-columns:minmax(80px,1.15fr) repeat(var(--fl-count),minmax(76px,1fr));gap:6px;align-items:center;overflow:auto;max-height:42vh;padding:8px 2px;font-size:12px;line-height:1.4}
+#fluorescenceDialog .fl-matrix strong{text-align:center;padding:6px;white-space:normal;overflow-wrap:anywhere}
+#fluorescenceDialog .fl-matrix .fl-locate img{display:block;height:52px;width:100%;object-fit:contain;background:#000;margin:0 auto 5px}
+#fluorescenceDialog .fl-matrix .fl-locate span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%}
+#fluorescenceDialog .fl-matrix .fl-locate:has(img){display:block;padding:4px}
+#fluorescenceDialog .fl-matrix button{min-width:0;height:100%}
+#fluorescenceDialog .fl-matrix button{font-size:12px;padding:7px 3px;min-height:36px;white-space:normal}
+#fluorescenceDialog .fl-matrix .fl-missing{color:var(--fs-accent-text);border:1px dashed var(--fs-accent)}
+#fluorescenceDialog .fl-matrix .fl-duplicate{color:var(--fs-error);border-color:var(--fs-error)}
+#fluorescenceDialog .fl-batches{display:grid;gap:5px}
+#fluorescenceDialog .fl-batches button{white-space:normal;overflow-wrap:anywhere;min-width:0}
+@media(max-width:760px){#fluorescenceDialog .fl-matrix{max-height:none}#fluorescenceDialog .fl-stage-head{position:static}}
+
+/* Batch scale review shares the microscopy workspace and native dialog theme. */
+#scaleBatchDialog.fs-equal-bars{width:min(530px,94vw);padding:18px;max-height:90vh;overflow:auto;border:1px solid var(--fs-stroke-default);border-radius:var(--fs-radius-dialog);box-shadow:var(--fs-shadow-dialog)}
+#scaleBatchDialog::backdrop{background:#0b151e96}
+#scaleBatchDialog h2{font-size:18px;margin:0 0 8px}
+#scaleBatchDialog p,#scaleBatchDialog small{font-size:12px;line-height:1.6;color:var(--fs-text-secondary)}
+#scaleBatchDialog .eq-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+#scaleBatchDialog .eq-items{max-height:38vh;overflow:auto;overscroll-behavior:contain;margin:10px 0}
+#scaleBatchDialog .eq-items label{display:grid;align-items:center;grid-template-columns:18px minmax(0,1fr);gap:10px;cursor:pointer;margin:5px 0}
+#scaleBatchDialog .eq-items strong,#scaleBatchDialog .eq-items small{display:block;white-space:normal;overflow-wrap:anywhere}
+#scaleBatchDialog .eq-items label:has(input:disabled){cursor:default;opacity:.82}
+#scaleBatchDialog .eq-items label:has(input:checked){border-color:var(--fs-accent)}
+#scaleBatchDialog .eq-items input{width:16px;height:16px;accent-color:var(--fs-accent)}
+#scaleBatchDialog .eq-items strong{font-size:13px}

@@ -7,7 +7,7 @@ const start=source.indexOf('  let autosaveQueue='),end=source.indexOf('  let poi
 const clone=value=>JSON.parse(JSON.stringify(value)),pause=()=>new Promise(resolve=>setTimeout(resolve,2));
 function makeHistory(value=0){const states=Array.from({length:81},(_,i)=>Object.freeze({value:i===80?value:i,panels:{p:{variant:0,edits:{0:{e1:{text:'Editable '+i}}}}}}));return {states,index:80,get current(){return this.states[this.index];},toJSON(){return {states:this.states,index:this.index};}};}
 function fixture({raf=true,storageThrows=false}={}){
- const store=new Map(),calls=[],committed=new Map(),events=[],classes=new Set();let text='',serialized=0,collected=0;const status={classList:{add:v=>classes.add(v),remove:v=>classes.delete(v)},get textContent(){return text;},set textContent(v){text=v;events.push(v);}};
+ const store=new Map(),calls=[],committed=new Map(),events=[],classes=new Set();let text='',serialized=0,collected=0;const status={dataset:{},classList:{add:v=>classes.add(v),remove:v=>classes.delete(v)},get textContent(){return text;},set textContent(v){text=v;events.push(v);}};
  const timers=new Map(),frames=[];let clock=0,timerId=0;
  // Run frame callbacks, a paint opportunity, then ready timer tasks explicitly.
  // The fallback still advances48ms when frames are unavailable; host CPU load

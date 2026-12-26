@@ -927,3 +927,18 @@ body>header .autosave.unsaved{color:var(--fs-error)}
 #dataLinkDialog .linked-diff{padding:var(--fs-space-3);margin-bottom:var(--fs-space-2);background:var(--fs-surface-1);border-radius:var(--fs-radius-md)}
 #dataLinkDialog footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--fs-space-2);padding-top:var(--fs-space-2)}
 #dataLinkDialog [role=status]{margin-top:var(--fs-space-2);font-weight:600}
+
+#saveConflict:not([hidden]){position:fixed;bottom:12px;left:50%;transform:translateX(-50%);max-width:calc(100vw - 24px);width:max-content;display:flex;align-items:center;flex-wrap:wrap;gap:8px;z-index:9999;padding:10px 14px;border:1px solid #d79748;background:#fff4da;color:#602908;border-radius:10px;box-shadow:0 5px 20px #0003;font-size:14px}
+#saveConflict button{color:#fff;background:#662e10;border:1px solid #662e10;min-height:34px}
+.revision-comparison{width:min(980px,94vw);max-height:90vh;overflow:auto}
+.revision-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:14px;margin:16px 0}
+.revision-pair figure{margin:0;min-width:0;overflow-wrap:anywhere}
+.revision-pair figure :is(svg,img){display:block;width:100%;height:auto;max-height:62vh;object-fit:contain;background:white}
+
+.panel-button.alignment-key{outline:3px solid #e49218;outline-offset:-3px}
+
+#panelHandoffDialog{width:min(680px,94vw)}
+#panelHandoffDialog .handoff-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#panelHandoffDialog section{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 14px;border-top:1px solid #899ba755;padding:14px 0;overflow-wrap:anywhere}
+#panelHandoffDialog section>:not(button){grid-column:1;margin:0}
+#panelHandoffDialog section button{grid-column:2;grid-row:1/4;align-self:center}

@@ -45,6 +45,7 @@ def build():
         project = studio.build_project([bundle], "First figure · Synthetic data", view="estimation_graphic")
         panel = project["panels"][0]
         assert len(panel["variants"]) == 3 and len(panel["table"]["rows"]) == 25
+        assert panel["table"]["source"]["sha256"] == panel["table"]["sha256"]
         assert panel["table"]["sha256"] == panel["recipe"]["source_sha256"] == analysis["source_sha256"]
         payload = {"project": project, "state": project["initialState"], "checkpoints": [], "dataDrafts": {}}
         text = json.dumps(payload, indent=2, ensure_ascii=False, allow_nan=False)

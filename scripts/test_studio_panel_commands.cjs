@@ -27,6 +27,18 @@ test('a separately locked panel label also protects its owning frame from deleti
   const {state}=fixture();state.panels.a.label={text:'A',locked:true};assert.equal(commands.deletionInfo(state,['a']).skipped[0].reason,'label-locked');assert.equal(commands.removePanels(state,['a']).state,state);
   const result=commands.alignPanels(state,['a','b'],'left',{frames});assert.equal(result.state.panels.a,state.panels.a);assert.deepEqual(result.changed.map(change=>change.id),['b']);assert.equal(result.target,20);
 });
+test('reject a clipped key anchor atomically and support explicit unlocked key panels',()=>{
+  const {state}=fixture(),bounds={x:0,y:0,width:100,height:100};
+  const sample={a:{x:80,y:0,width:20,height:20},b:{x:0,y:40,width:55,height:20}};
+  state.panels.a.locked=true;
+  const blocked=commands.alignPanels(state,['a','b'],'left',{frames:sample,bounds});
+  assert.equal(blocked.state,state);assert.deepEqual(blocked.changed,[]);
+  assert.equal(blocked.blocked[0].difference,35);
+  state.panels.a.locked=false;
+  const anchored=commands.alignPanels(state,['a','b'],'left',{frames:sample,bounds:{...bounds,width:150},keyId:'a'});
+  assert.deepEqual(anchored.changed.map(x=>[x.id,x.dx]),[['b',80]]);
+  assert.equal(anchored.state.panels.a,state.panels.a);
+});
 test('deleted panels clean only related groups, inset ownership and image links',()=>{
   const {state}=fixture();state.panelGroups=[['a','b','c']];state.overlays=[{id:'annotation-1',type:'text',text:'Keep'},{id:'annotation-2',type:'inset',source:{panelId:'a'}},{id:'annotation-3',type:'inset',source:{panelId:'c'}}];
   state.imageLinks=[{id:'l1',parent:{panelId:'a'},child:{panelId:'b'}},{id:'l2',parent:{panelId:'b'},child:{insetId:'annotation-2'}},{id:'l3',parent:{panelId:'b'},child:{insetId:'annotation-3'}}];
