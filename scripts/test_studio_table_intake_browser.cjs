@@ -76,7 +76,9 @@ function sourceFixture(){
   await paste('group\tvalue\nTreatment\t7');await click('tablePasteText');await p.locator('#artboard').getByText(/Treatment/).first().waitFor();
   await H.loadProject(p,sourceFixture());
   await p.click('#projectMenu summary');await click('openDataRelations');await wait('dataRelationsDialog');
-  await p.click('[data-source-chart="panel-0"]');await wait('dataTracePick');
+  await p.click('[data-source-chart="panel-0"]');
+  await p.locator('#dataRelationsDialog').waitFor({state:'detached'});
+  await wait('dataTracePick');
   await p.click('[data-trace-index="4"]');
   assert.equal(await p.locator('#artboard [data-trace-active="current"]').count(),1);
   assert.equal(await p.locator('#artboard [data-trace-active="related"]').count(),1);
@@ -95,7 +97,10 @@ function sourceFixture(){
   assert.equal(await p.locator('tr[data-trace-row] [data-trace-index="24"]').count(),1);
   await click('dataTraceClear');await click('dataRelations');
   console.log('PASS row to chart, same-source highlighting, aggregate membership and Alt-click across pages');
-  await p.click('[data-source-chart="panel-2"]');await wait('dataRelations');
+  await p.click('[data-source-chart="panel-2"]');
+  // The previous sheet's toolbar stays visible until the picker resolves.
+  await p.locator('#dataRelationsDialog').waitFor({state:'detached'});
+  await p.locator('#dataSourceSummary').filter({hasText:'Beta'}).waitFor({state:'attached'});
   assert.match(await p.innerText('#dataSourceSummary'),/Beta/);
   await choose(H.openImport.bind(null,p),books[0]);await wait('sourceSheet');await p.keyboard.press('Escape');
   await p.locator('#sourceWorkbookDialog').waitFor({state:'detached'});

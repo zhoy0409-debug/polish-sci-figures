@@ -132,7 +132,7 @@ const StudioDataTrace=(()=>{
   const pick=el(area,'button',undefined,'dataTracePick'),clear=el(area,'button',undefined,'dataTraceClear');
   const status=el(area,'div',undefined,'traceStatus');status.setAttribute('role','status');
   const details=el(area,'div',undefined,'traceResults');
-  let armed=false,active=null,owner=null;
+  let armed=false,active=null,owner=null,tap=null;
   const panels=()=>[...art.querySelectorAll('svg[data-panel]')];
   const frame=id=>panels().find(n=>n.dataset.panel===id);
   function lookup(node){
@@ -156,7 +156,7 @@ const StudioDataTrace=(()=>{
    if(!active)status.textContent=armed?t('请点数据点、均值或误差线。','Select a point, mean or interval.'):pick.disabled?t('应用或撤销数据修改后可重新定位。','Apply or discard your edits before tracing.'):hint();
   }
   function reset(){
-   unpaint();armed=false;active=null;owner=null;details.replaceChildren();sync();
+   unpaint();armed=false;active=null;owner=null;tap=null;details.replaceChildren();sync();
   }
   function listRecords(map,rows){
    const expand=el(details,'details'),records=[...rows];
@@ -249,13 +249,32 @@ const StudioDataTrace=(()=>{
   pick.onclick=()=>{if(armed){reset();return;}reset();armed=true;sync();api.say(status.textContent);};
   clear.onclick=reset;
   art.addEventListener('pointerdown',event=>{
-   if((!armed&&!event.altKey)||event.button!==0||api.original())return;
+   tap=null;
+   if(event.button!==0||api.original())return;
+   if(!armed&&(!event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||!api.allowAltTrace()))return;
    const node=event.target.closest?.('svg[data-panel]');if(!node)return;
-   event.preventDefault();event.stopImmediatePropagation();
    const target=lookup(node)?.find(event.target);
-   if(!target){const again=armed;reset();armed=again;sync();status.textContent=unavailable();api.say(status.textContent);return;}
+   // Alt also disables snapping. Let ordinary canvas gestures run first,
+   // even if a drag happens to start on a traceable observation.
+   if(!armed){
+    if(target)tap={
+     pointer:event.pointerId,x:event.clientX,y:event.clientY,id:node.dataset.panel,target,state:api.state()
+    };
+    return;
+   }
+   event.preventDefault();event.stopImmediatePropagation();
+   if(!target){reset();armed=true;sync();status.textContent=unavailable();api.say(status.textContent);return;}
    select(node.dataset.panel,target.indexes,target.summary,true);
   },true);
+  const moved=e=>Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>3;
+  art.addEventListener('pointermove',e=>{if(tap&&tap.pointer===e.pointerId&&moved(e))tap=null;},true);
+  art.addEventListener('pointercancel',()=>{tap=null;},true);
+  art.addEventListener('pointerup',e=>{
+   if(!tap||tap.pointer!==e.pointerId)return;
+   const pending=tap,click=!moved(e);tap=null;
+   if(click&&pending.state===api.state()&&!api.draft(pending.id)&&!api.original()&&api.allowAltTrace())
+    select(pending.id,pending.target.indexes,pending.target.summary,true);
+  });
   doc.addEventListener('keydown',e=>{
    if(e.key==='Escape'&&(armed||active)&&!e.isComposing&&!doc.querySelector('dialog[open]:not(.discovery-docked)')){
     if(armed){e.preventDefault();e.stopPropagation();}reset();

@@ -6199,6 +6199,7 @@ if (typeof document !== 'undefined') (async () => {
   if($('dataLinks'))$('dataLinks').onclick=()=>openDataLinks();
   if(typeof StudioDataTrace!=='undefined')renderDataEditor.trace=StudioDataTrace.mount({
     doc:document,text:StudioDataSources.t,asset:panel,state,selected:()=>selectedPanel,draft:id=>!!dataDrafts[id],
+    allowAltTrace:()=>!layoutMode&&!boxSelect&&!overlayPlacement,
     original:()=>original,say,reveal:locateSourceChart,
     page:n=>{if(Number.isInteger(n)){dataPage=n;renderDataEditor();}return dataPage;}
   });
