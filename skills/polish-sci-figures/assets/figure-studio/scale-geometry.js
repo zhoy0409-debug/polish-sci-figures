@@ -46,6 +46,93 @@ const StudioScaleGeometry=(()=>{
     const left=cfg.position.endsWith('r')?x+w-boxW-pad:x+pad,top=cfg.position.startsWith('t')?y+pad:y+h-boxH-pad;
     return {x,y,w,h,len,unit,size,thick,pad,textWidth,boxW,boxH,left,top,fullWidth,fullHeight,sourceWidthPx:intrinsic.widthPx,sourceHeightPx:intrinsic.heightPx};
   }
-  return {geometry};
+  // Only the physical length is shared. Never copy another source's pitch,
+  // visual width, calibration record, crop, or linked inset settings.
+  function equalBar(base,ref,length,{valid,geometry},t){
+    const {panelId:id,variant:vi,key}=ref,p=base.panels[id];
+    if(!p||p.variant!==vi||ref.locked||p.locked||p.lockedElements?.[vi]?.includes(key))
+      return {reason:t('已锁定或不可见','Locked or unavailable')};
+    const prior=p.scales?.[vi]?.[key],width=p.imageCalibrations?.[vi]?.[key]??prior?.calibration;
+    const record=p.calibrationRecords?.[vi]?.[key];
+    if(!width||!record||!valid(record,width))return {reason:t('请先核对原图标定','Verify source calibration first')};
+    const method={ome:'OME','two-point':t('两点标定','Two points'),width:t('原图全宽','Full width'),batch:t('批量标定','Batch calibration')}[record.method];
+    const summary=method+' · '+Number(width.toPrecision(9))+' μm';
+    if(!Number.isFinite(length)||length<=0)return {summary,reason:t('请输入尺长','Enter a length')};
+    if(length>.8*width)return {summary,reason:t('尺长应在全宽的 80% 内','Length must fit within 80% of the width')};
+    const cfg={position:'br',thickness:3,size:13,bold:true,background:true,alpha:.65,font:'Arial',color:'#ffffff',...prior,calibration:width,length};
+    try{
+      const bounds=geometry(id,vi,key,cfg);
+      if(record.widthPx&&(record.widthPx!==bounds.sourceWidthPx||record.heightPx!==bounds.sourceHeightPx))
+        return {summary,reason:t('原图尺寸有变化，请重新标定','Image size changed. Recalibrate first.')};
+      return {summary,cfg,proportion:bounds.len/bounds.fullWidth,same:prior?.length===length&&prior.calibration===width};
+    }catch(error){return {summary,reason:error.message};}
+  }
+  function batchDialog(host){
+    const t=(zh,en)=>host.language==='en'?en:zh;
+    host.cancelPreview();
+    const owner=host.project(),base=host.state(),refs=host.sources();
+    const create=(tag,parent,text,cls)=>{
+      const el=document.createElement(tag);if(text)el.textContent=text;if(cls)el.className=cls;parent.append(el);return el;
+    };
+    const dialog=create('dialog',document.body,null,'inset-scale-review fs-equal-bars');
+    dialog.id='scaleBatchDialog';dialog.setAttribute('aria-labelledby','scaleBatchHeading');
+    const heading=create('h2',dialog,t('按各图标定添加等长比例尺','Same physical length across images'));heading.id='scaleBatchHeading';
+    create('p',dialog,t('逐图使用已记录的标定。全宽不同，尺长占比也会不同。保留已有比例尺样式，不修改局部放大图。','Uses each recorded calibration. Bar proportions vary with image width. Existing styles and linked insets are preserved.'));
+    const field=create('label',dialog,t('统一尺长（μm）','Length (μm)'));
+    const length=create('input',field);length.type='number';length.min='0';length.step='any';length.id='scaleBatchLength';
+    length.value=host.hint>0?host.hint:'';
+    const tools=create('div',dialog,null,'eq-actions');
+    const all=create('button',tools,t('选择可用图像','Select eligible')),none=create('button',tools,t('清空选择','Clear selection'));
+    const list=create('div',dialog,null,'eq-items'),status=create('p',dialog);status.setAttribute('role','status');
+    const actions=create('div',dialog,null,'eq-actions');
+    const cancel=create('button',actions,t('取消','Cancel')),apply=create('button',actions,t('应用','Apply'),'primary');
+    apply.id='scaleBatchApply';
+    const selected=refs.filter(ref=>ref.selected||(host.selected.length>1&&host.selected.includes(ref.panelId)));
+    const choices=new Set(selected.length>1?selected:refs);
+    const check=ref=>equalBar(base,ref,length.valueAsNumber,host,t);
+    let rows=[];
+    const chosen=()=>rows.filter(({entry,ref})=>entry.cfg&&!entry.same&&choices.has(ref));
+    function refresh(){
+      const n=chosen().length;
+      status.textContent=!(length.valueAsNumber>0)?t('请输入要使用的物理长度。','Enter the desired physical length.'):
+        n+t(' 张将更新，',' to update, ')+(refs.length-n)+t(' 张保持原样',' unchanged')+(n?t(' · 可一次撤销',' · one undo'):'');
+      apply.disabled=!n;all.disabled=!rows.some(row=>row.entry.cfg&&!row.entry.same);
+    }
+    function render(){
+      list.replaceChildren();rows=refs.map(ref=>({ref,entry:check(ref)}));
+      for(const {ref,entry} of rows){
+        const label=create('label',list),box=create('input',label);
+        box.type='checkbox';box.disabled=!entry.cfg||entry.same;box.checked=!box.disabled&&choices.has(ref);
+        box.onchange=()=>{if(box.checked)choices.add(ref);else choices.delete(ref);refresh();};
+        const detail=create('span',label);create('strong',detail,ref.label);
+        const result=entry.reason||(entry.same?t('已是该长度','Already set'):t('占全宽 ','Width ')+Number((100*entry.proportion).toPrecision(4))+'%');
+        create('small',detail,(entry.summary?entry.summary+' · ':'')+result);
+      }
+      if(!refs.length)create('p',list,t('画布上没有可用的原图。','No source images on this canvas.'));
+      refresh();
+    }
+    length.oninput=render;
+    all.onclick=()=>{for(const {ref,entry} of rows)if(entry.cfg&&!entry.same)choices.add(ref);render();};
+    none.onclick=()=>{choices.clear();render();};
+    cancel.onclick=()=>dialog.close();
+    apply.onclick=()=>{
+      try{
+        if(host.state()!==base||owner!==host.project())throw Error(t('工程已变化，请重新打开。','The document changed. Reopen this panel.'));
+        const changes=chosen();if(!changes.length)return;
+        const next=host.copy(base);
+        for(const {ref} of changes){
+          const entry=check(ref);if(!entry.cfg)throw Error(entry.reason);
+          const p=next.panels[ref.panelId],vi=ref.variant;
+          p.scales||={};p.scales[vi]||={};p.scales[vi][ref.key]=entry.cfg;
+          if(p.imageCalibrations?.[vi])delete p.imageCalibrations[vi][ref.key];
+        }
+        host.validate(next);
+        if(host.commit(next,t('已按各图标定更新比例尺','Updated scale bars using individual calibrations')+' · '+changes.length))dialog.close();
+        else status.textContent=t('比例尺未更新，请检查画布状态。','Bars not updated. Check the canvas.');
+      }catch(error){status.textContent=error.message;}
+    };
+    dialog.onclose=()=>dialog.remove();render();dialog.showModal();length.focus();
+  }
+  return {geometry,equalBar,batchDialog};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=StudioScaleGeometry;

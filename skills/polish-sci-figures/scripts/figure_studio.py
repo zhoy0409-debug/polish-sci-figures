@@ -145,14 +145,23 @@ def panel_from_path(path: Path, index: int, with_layouts: bool = False, view: st
             "provenance": "upstream-bundle" if path.is_dir() else "standalone-svg"}
 
 
-def build_project(paths: list[Path], title: str, columns: int | None = None, with_layouts: bool = False, view: str | None = None) -> dict:
+def build_project(paths: list[Path], title: str, columns: int | None = None, with_layouts: bool = False, view: str | None = None, panel_views=()) -> dict:
     if not paths or len(paths) > 24:
         raise ValueError("Choose 1–24 panels")
     if columns is None:
         columns = min(2, len(paths))
     if not 1 <= columns <= 6:
         raise ValueError("Columns must be between 1 and 6")
-    panels = [panel_from_path(path, i, with_layouts, view) for i, path in enumerate(paths)]
+    chosen = {}
+    for option in panel_views:
+        number, sep, name = option.partition("=")
+        if not sep or not number.isascii() or not number.isdecimal() or not name.strip() or not 1 <= int(number) <= len(paths):
+            raise ValueError("Use --panel-view NUMBER=NAME, numbering panels from 1.")
+        index = int(number) - 1
+        if index in chosen:
+            raise ValueError(f"Panel {number} has more than one requested view.")
+        chosen[index] = name.strip()
+    panels = [panel_from_path(path, i, with_layouts, chosen.get(i, view)) for i, path in enumerate(paths)]
     identity = digest(json.dumps({"panels": panels, "title": title, "columns": columns}, sort_keys=True, ensure_ascii=False).encode())[:20]
     return {"schema": "figure-studio/1", "id": identity, "title": title, "panels": panels,
             "initialState": {"order": [p["id"] for p in panels], "columns": columns, "gap": 12,
@@ -199,6 +208,7 @@ def main(argv=None) -> int:
     parser.add_argument("--title", default="Figure Studio")
     parser.add_argument("--columns", type=int, help="Grid columns: default 1 for one panel, otherwise 2")
     parser.add_argument("--view", help="Initial SVG variant name; must exist in every input panel")
+    parser.add_argument("--panel-view", action="append", default=[], metavar="NUMBER=NAME", help="Override the initial view of one panel, numbered from 1. Repeat for more panels.")
     parser.add_argument("--with-layouts", action="store_true", help="Prepare portrait and wide canvases from supported workbench recipes and verified source data")
     args = parser.parse_args(argv)
     try:
@@ -207,7 +217,7 @@ def main(argv=None) -> int:
             raise ValueError("Provide distinct --out HTML and/or --project-out JSON paths.")
         if any(path.exists() for path in outputs):
             raise ValueError("Choose new output paths. Existing files are preserved.")
-        project = build_project(args.panels, args.title, args.columns, args.with_layouts, args.view)
+        project = build_project(args.panels, args.title, args.columns, args.with_layouts, args.view, args.panel_view)
         if args.project_out:
             payload = {"project": project, "state": project["initialState"], "checkpoints": [], "dataDrafts": {}}
             content = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")

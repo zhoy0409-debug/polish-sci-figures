@@ -9,6 +9,8 @@ Deliver the near-final figure in one internal pass: establish the claim and fina
 
 Accept everyday requests such as “帮我把这张表画成适合论文的图”. Inspect the input first, present a few suitable candidates with plain-language explanations, and ask only for consequential facts the data cannot establish. Let users make routine appearance changes directly in Studio without another model call; do not require specialist vocabulary or a structured prompt.
 
+At handoff, distinguish charts with data and recipes from editable vector objects and embedded pixels. In Project → Panel sources & editability, show the relevant controls. When needed, use the studio command's repeatable --panel-view NUMBER=NAME and verify explicit inputs with replay --source. Report unresolved source and manual review items separately.
+
 ## Read what the task needs
 
 Keep this file's rules active throughout. Load a reference when its row applies; do not load them all.

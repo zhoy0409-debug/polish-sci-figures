@@ -142,6 +142,47 @@ const StudioChartPainter=(()=>{
     }
     return patch;
   }
+  // Portable between projects on this device. Never save source SVGs, text
+  // contents, sample values, statistical markings, axis ranges or calibration.
+  function styleRecipe(info,features){
+    const recipe={};
+    const summarize=(groups,names)=>[...groups].map(([role,nodes])=>[role,...names.map(k=>common(nodes.map(n=>n[k])))]);
+    if(features.includes('typography'))recipe.type=summarize(info.texts,['family','pt']);
+    if(features.includes('axes'))recipe.axes=summarize(info.lines,['ink','pt']);
+    if(features.includes('groups'))recipe.groups=[...info.groups].map(([name,value])=>[name,value.current]);
+    if(features.includes('marks')){
+      const style=info.panel.markStyle||{};
+      if(info.marks.points.length)recipe.points={scale:style.pointScale??1,width:style.pointStrokeWidth,mode:['solid','hollow'].includes(style.pointMode)?style.pointMode:undefined};
+      if(info.marks.errors.length)recipe.errors={width:style.errorWidth??common(info.marks.errors.map(e=>e.lineWidth)),cap:style.capWidth??common(info.marks.errors.map(e=>e.capWidth))};
+    }
+    return recipe;
+  }
+  function recipeInfo(recipe,valid){
+    const texts=new Map(),lines=new Map(),groups=new Map(),markStyle={},marks={points:[],errors:[]};
+    const colour=c=>typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c);
+    const safe=(v,min=0,max=1000)=>Number.isFinite(v)&&v>=min&&v<=max;
+    for(const [role,family,pt]of recipe.type||[]){
+      if(typeof role==='string')texts.set(role,[{family:typeof family==='string'&&valid('font-family',family)?family:null,pt:safe(pt)?pt:null}]);
+    }
+    for(const [role,ink,pt]of recipe.axes||[]){
+      if(['tick','spine'].includes(role))lines.set(role,[{ink:colour(ink)?ink:null,pt:safe(pt)?pt:null}]);
+    }
+    for(const [name,current]of recipe.groups||[]){
+      if(typeof name==='string'&&name.trim()&&colour(current))groups.set(name,{current});
+    }
+    const p=recipe.points,e=recipe.errors;
+    if(p&&safe(p.scale,.25,3)){
+      marks.points.push({});markStyle.pointScale=p.scale;
+      if(safe(p.width,0,4))markStyle.pointStrokeWidth=p.width;
+      if(['solid','hollow'].includes(p.mode))markStyle.pointMode=p.mode;
+    }
+    if(e){
+      marks.errors.push({});
+      if(safe(e.width,.25,4))markStyle.errorWidth=e.width;
+      if(safe(e.cap,0,16))markStyle.capWidth=e.cap;
+    }
+    return {texts,lines,groups,marks,panel:{markStyle}};
+  }
   function paintOne(host,next,from,to,features){
     const {id}=to,panel=next.panels[id],vi=panel.variant,result={id,changed:[],skipped:[],details:[]};
     const put=(el,prop,value)=>{
@@ -246,6 +287,7 @@ const StudioChartPainter=(()=>{
       dialog.chart-brush{width:min(980px,94vw);max-width:94vw;max-height:92vh;box-sizing:border-box;padding:0;border:1px solid var(--fs-stroke-default);border-radius:var(--fs-radius-dialog,14px);color:var(--fs-text-primary);background:var(--fs-surface-raised);overflow:auto}
       dialog.chart-brush::backdrop{background:var(--fs-backdrop,rgba(0,0,0,.4))}
       .chart-brush *{box-sizing:border-box}
+      dialog.chart-brush[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
       .chart-brush h2{font-size:18px;margin:0 0 6px}
       .chart-brush h3{font-size:14px;margin:0;font-weight:600;overflow-wrap:anywhere}
       .chart-brush p{margin:0;color:var(--fs-text-secondary);font-size:13px;line-height:1.55;overflow-wrap:anywhere}
@@ -253,7 +295,8 @@ const StudioChartPainter=(()=>{
       .chart-brush header{border-bottom:1px solid var(--fs-stroke-subtle)}
       .chart-brush footer{border-top:1px solid var(--fs-stroke-subtle)}
       .chart-brush footer p{flex:1;min-width:150px}
-      .chart-brush-main{display:grid;grid-template-columns:minmax(215px,27%) minmax(0,1fr);gap:20px;padding:20px 22px}
+      .chart-brush-main{display:grid;grid-template-columns:minmax(235px,29%) minmax(0,1fr);gap:20px;padding:16px 22px;overflow:auto;min-height:0}
+      @media(max-height:740px){.chart-brush header,.chart-brush footer{padding-block:10px}.chart-brush-main{padding-block:12px}}
       .chart-brush-left,.chart-brush-right{display:flex;flex-direction:column;gap:12px;min-width:0}
       .chart-brush-left{border-right:1px solid var(--fs-stroke-subtle);padding-right:18px}
       .chart-brush label{display:flex;align-items:center;gap:7px;margin:0;min-width:0;font-size:13px;line-height:1.4;cursor:pointer}
@@ -269,6 +312,11 @@ const StudioChartPainter=(()=>{
       .chart-brush-target label{flex:1}
       .chart-brush-target span{display:block;overflow-wrap:anywhere}
       .chart-brush-target small{display:block;color:var(--fs-text-secondary);font-size:12px;margin-top:3px}
+      .chart-brush-target img{width:58px;height:46px;background:white;object-fit:contain;border-radius:4px;pointer-events:none}
+      .chart-brush-saved{font-size:13px;line-height:1.6}
+      .chart-brush-saved summary{cursor:pointer;color:var(--fs-accent-text)}
+      .chart-brush-saved input{max-width:100%;margin-block:5px}
+      .chart-brush-saved p[role=status]{font-weight:600}
       .chart-brush-target button{padding:2px 6px;font-size:12px}
       .chart-brush-views{display:grid;gap:10px;grid-template-columns:1fr 1fr}
       .chart-brush-views figure{margin:0;min-width:0}
@@ -322,7 +370,33 @@ const StudioChartPainter=(()=>{
       source.value=available.includes(selected)?selected:(available[0]||'');
       const targetHeading=el('div','chart-brush-target-heading'),all=el('button','',t('全选','Select all')),targets=el('div','chart-brush-targets');
       targetHeading.append(el('h3','',t('目标小图','Target panels')),all);
-      left.append(sourceTitle,source,targetHeading,targets);
+      const presets=el('details','chart-brush-saved'),presetName=el('input'),keep=el('button','',t('保存样式','Save style')),remove=el('button','',t('删除选中样式','Remove chosen style')),message=el('p');
+      message.setAttribute('role','status');
+      presetName.maxLength=40;presetName.placeholder=t('样式名称','Style name');presetName.id='chartBrushName';keep.id='chartBrushSave';
+      presetName.setAttribute('aria-label',presetName.placeholder);
+      presets.append(el('summary','',t('跨工程复用样式','Reuse across projects')),
+        el('p','',t('仅保存勾选的样式。勾选配色时会保存组名。可在参考小图列表选用。','Store checked settings locally. Colour settings include group names. Choose a saved reference above.')),presetName,keep,remove,message);
+      const storage='studio-chart-brush-recipes',saved=el('optgroup');saved.label=t('本机样式','Local styles');
+      let recipes=[];
+      try{
+        const entries=JSON.parse(localStorage.getItem(storage));
+        if(Array.isArray(entries))recipes=entries.filter(e=>typeof e?.name==='string'&&e?.settings).slice(0,20);
+      }catch{/* The regular painter does not need local storage. */}
+      const presetIndex=()=>/^style#\d+$/.test(source.value)?Number(source.value.slice(6)):-1;
+      const syncOptions=()=>{
+        saved.replaceChildren();
+        recipes.forEach(({name},i)=>{const opt=el('option','',name);opt.value='style#'+i;saved.append(opt);});
+        if(recipes.length)source.append(saved);else saved.remove();
+      };
+      syncOptions();
+      function persist(entries){
+        try{localStorage.setItem(storage,JSON.stringify(entries));}
+        catch{message.textContent=t('本机样式存储不可用或已满。','Local storage is full or unavailable.');return false;}
+        recipes=entries;syncOptions();return true;
+      }
+      const thumbLabel=el('label'),thumb=el('input');thumb.type='checkbox';thumb.id='chartBrushThumbs';
+      thumbLabel.append(thumb,el('span','',t('显示目标缩略图','Target thumbnails')));
+      left.append(sourceTitle,source,presets,targetHeading,thumbLabel,targets);
       const options=el('div','chart-brush-options'),choices=new Map();
       for(const role of roles){
         const label=el('label'),box=el('input');box.type='checkbox';box.checked=true;box.dataset.brush=role;
@@ -342,7 +416,7 @@ const StudioChartPainter=(()=>{
         for(const [id,r]of rows)r.tile.classList.toggle('is-active',id===active);
         if(!row){
           report.textContent=!source.value?t('没有可用的参考图。','No reference panel is available.'):
-            base.order.length<2?t('请先在组图中加入第二张小图。','Add a second panel to this figure.'):
+            base.order.length<2&&presetIndex()<0?t('请先在组图中加入第二张小图或选择本机样式。','Add a second panel or select a local style.'):
             t('勾选目标小图后，在这里比较应用前后的效果。','Select a target panel to compare its appearance here.');
           return;
         }
@@ -366,7 +440,7 @@ const StudioChartPainter=(()=>{
         const features=[...choices].filter(([,box])=>box.checked).map(([k])=>k);
         const ids=[...rows].filter(([,v])=>v.box.checked).map(([k])=>k);
         try{
-          const sourceInfo=source.value&&session.read(source.value);
+          const i=presetIndex(),sourceInfo=i>=0?recipeInfo(recipes[i].settings,session.valid):source.value&&session.read(source.value);
           prepared=plan(session,base,sourceInfo,ids,features);
           session.validate(prepared.next);
         }catch{prepared=null;status.textContent=t('无法核实这些样式，请更换参考图或缩小选择范围。','Cannot verify these settings. Try a different reference or fewer targets.');views.replaceChildren();return;}
@@ -384,21 +458,53 @@ const StudioChartPainter=(()=>{
         if(!ids.includes(active))active=ids[0];
         preview();
       }
+      const thumbnails=new Set();
+      function clearThumbnails(){
+        for(const url of thumbnails)URL.revokeObjectURL(url);
+        thumbnails.clear();
+      }
       function rebuild(){
+        clearThumbnails();
+        remove.disabled=presetIndex()<0;keep.disabled=!source.value||presetIndex()>=0;
         targets.replaceChildren();rows.clear();chosen.delete(source.value);
         for(const id of base.order){
           if(id===source.value)continue;
           const tile=el('div','chart-brush-target'),line=el('label'),box=el('input'),caption=el('span','',title(id)),note=el('small'),inspect=el('button','',t('查看','View'));
           box.type='checkbox';box.dataset.brushTarget=id;box.disabled=!!blocked(id);box.checked=!box.disabled&&chosen.has(id);
-          caption.append(note);line.append(box,caption);tile.append(line,inspect);targets.append(tile);rows.set(id,{tile,box,note,inspect});
+          caption.append(note);line.append(box);
+          if(thumb.checked&&!box.disabled){
+            try{
+              const svg=session.preview(id,base),url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'}));
+              thumbnails.add(url);
+              const img=el('img');img.alt='';img.loading='lazy';img.src=url;line.append(img);
+            }catch{/* The plain labelled selector remains available. */}
+          }
+          line.append(caption);tile.append(line,inspect);targets.append(tile);rows.set(id,{tile,box,note,inspect});
           box.onchange=()=>{if(box.checked){chosen.add(id);active=id;}else chosen.delete(id);update();};
           inspect.onclick=()=>{active=id;preview();};
         }
         update();
       }
       cancel.onclick=()=>dlg.close();
-      dlg.addEventListener('close',()=>dlg.remove(),{once:true});
-      source.onchange=rebuild;options.onchange=update;
+      dlg.addEventListener('close',()=>{clearThumbnails();dlg.remove();},{once:true});
+      source.onchange=()=>{message.textContent='';rebuild();};options.onchange=update;thumb.onchange=rebuild;
+      keep.onclick=()=>{
+        const title=presetName.value.trim(),features=[...choices].filter(([,b])=>b.checked).map(([k])=>k);
+        if(!title||recipes.some(r=>r.name===title)||recipes.length>=20)return void(message.textContent=t('请输入新名称，最多存 20 个样式。','Use a new name. Up to 20 styles can be saved.'));
+        if(!features.length)return void(message.textContent=t('请勾选要保存的样式。','Select settings to save.'));
+        try{
+          const settings=styleRecipe(session.read(source.value),features);
+          if(persist([...recipes,{name:title,settings}])){
+            presetName.value='';message.textContent=t('已保存到本机。','Saved locally.');
+          }
+        }catch{message.textContent=t('无法读取参考图样式。','Cannot read reference style.');}
+      };
+      remove.onclick=()=>{
+        const i=presetIndex();if(i<0)return;
+        if(persist(recipes.filter((_,j)=>j!==i))){
+          source.value=available[0]||'';rebuild();message.textContent=t('已删除本机样式。','Local style removed.');
+        }
+      };
       all.onclick=()=>{
         const check=[...rows.values()].some(r=>!r.box.disabled&&!r.box.checked);
         for(const [id,r]of rows)if(!r.box.disabled){r.box.checked=check;if(check)chosen.add(id);else chosen.delete(id);}
@@ -414,6 +520,6 @@ const StudioChartPainter=(()=>{
       document.body.append(dlg);rebuild();dlg.showModal();
     }
   }
-  return {groupChannels,read,matchGroups,marks,plan,mount};
+  return {groupChannels,read,matchGroups,marks,plan,mount,styleRecipe,recipeInfo};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports.chartPainter=StudioChartPainter;

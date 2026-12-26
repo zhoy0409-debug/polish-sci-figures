@@ -42,7 +42,13 @@ function tiff(name,seed=1,z=0){
   await page.waitForFunction(()=>!document.body.inert);await page.locator('#language').selectOption('zh-CN');await H.dismiss(page);
   await open();const f1=tiff('WT_DAPI.tif'),f2=tiff('WT_FITC.tif',2),f3=tiff('KO_DAPI.tif',3),f4=tiff('KO_FITC.tif',4);
   await files([f1,f2,f3],3);assert.match(await dlg.innerText(),/缺图/);assert.ok(await apply.isDisabled());
-  await files([f4,f4],5);assert.match(await dlg.innerText(),/重复/);assert.ok(await apply.isDisabled());
+  const missing=page.locator('#fluoMatrix .fl-missing');
+  assert.equal(await missing.count(),1);assert.equal(await missing.getAttribute('data-channel'),'FITC');await shot('missing');
+  const picker=page.waitForEvent('filechooser');await missing.click();await (await picker).setFiles({...f4,name:'Untitled.tif'});
+  await tiles.nth(5).waitFor();assert.equal(await page.locator('[data-fl-channel="3"]').inputValue(),'FITC');
+  assert.equal(await page.locator('[data-fl-sample="3"]').inputValue(),'KO');
+  await files([f4],5);assert.match(await dlg.innerText(),/重复/);assert.ok(await apply.isDisabled());
+  await page.locator('#fluoMatrix .fl-duplicate').first().click();assert.equal(await page.locator('.fl-source.fl-focused').count(),2);
   await page.locator('.fl-source button').last().click();await tiles.nth(5).waitFor();
   await page.locator('#fluoPitch').fill('0.5');await page.locator('#fluoBar').fill('10');await page.locator('.fl-bar').first().waitFor();
   const pixels=()=>tiles.evaluateAll(ns=>ns.map(n=>n.toDataURL()));
@@ -66,6 +72,24 @@ function tiff(name,seed=1,z=0){
   assert.equal(Object.keys(saved.project.scientificSources).length,4);
   assert.equal(saved.project.scientificSources[H.sha(f1.buffer)].data,f1.buffer.toString('base64'));
   for(const [i,id]of saved.state.order.entries())assert.equal(saved.state.panels[id].scales[0].e1.calibration,dims[i]*.5);
+  const mergeImage=page.locator('#artboard svg[data-panel="'+saved.state.order[5]+'"] image[data-key="e1"]');
+  await mergeImage.dblclick();await dlg.waitFor();await tiles.nth(5).waitFor();
+  assert.equal(await page.locator('.fl-group.fl-focused').getAttribute('data-sample'),'KO');
+  assert.equal(await page.locator('.fl-source.fl-focused').count(),2);
+  await page.locator('.fl-source.fl-focused .fl-original summary').first().click();
+  await page.locator('.fl-original canvas').waitFor();await shot('source-review');
+  await page.locator('#fluoClose').click();await dlg.waitFor({state:'hidden'});
+  await mergeImage.click();await H.revealTool(page,'scaleDock');await page.locator('#scaleEqualBars').click();
+  await page.locator('#scaleBatchLength').fill('5');await shot('equal-bars');
+  assert.equal(await page.locator('#scaleBatchDialog input[type=checkbox]:checked').count(),6);
+  await page.locator('#scaleBatchApply').click();await page.locator('#scaleBatchDialog').waitFor({state:'hidden'});
+  const changed=await H.save(page);
+  for(const [i,id]of changed.state.order.entries()){
+   assert.equal(changed.state.panels[id].scales[0].e1.length,5);
+   assert.equal(changed.state.panels[id].scales[0].e1.calibration,dims[i]*.5);
+   assert.deepEqual(changed.state.panels[id].calibrationRecords,saved.state.panels[id].calibrationRecords);
+  }
+  await page.locator('#undo').click();assert.deepEqual((await H.save(page)).state.panels,saved.state.panels);
   await page.locator('#undo').click();assert.equal((await H.save(page)).state.order.length,1);
   await page.locator('#redo').click();assert.equal((await H.save(page)).state.order.length,6);
   await H.loadProject(page,saved);await open();await tiles.nth(5).waitFor();
@@ -76,6 +100,12 @@ function tiff(name,seed=1,z=0){
   assert.notEqual(updated.state.order[0],saved.state.order[0]);
   await page.locator('#undo').click();assert.deepEqual((await H.save(page)).state.order,saved.state.order);
   await H.newProject(page,'OME test');await open();
+  await files([tiff('Purple_A.tif'),tiff('Orange_A.tif',2)],2);
+  await page.locator('.fl-rules summary').click();await page.locator('#fluoRule').selectOption('first_');
+  await page.locator('#fluoAssign').click();await tiles.nth(2).waitFor();
+  assert.equal(await page.locator('[data-fl-channel="0"]').inputValue(),'Purple');
+  assert.equal(await page.locator('[data-fl-sample="1"]').inputValue(),'A');
+  await page.locator('#fluoReset').click();
   await files([tiff('Field.ome.tif',4,2)],2);assert.ok(await apply.isDisabled());
   await page.locator('.fl-source select').nth(0).selectOption('2');await page.locator('.fl-source select').nth(1).selectOption('1');
   await page.getByText(/Z\/T 不一致/).waitFor();assert.ok(await apply.isDisabled());

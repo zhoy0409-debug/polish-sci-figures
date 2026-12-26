@@ -26,6 +26,35 @@
     pieces.splice(index?index-1:index,2);
     return {sample:pieces.join(''),channel};
   }
+  // Rules describe a file name layout, never the actual samples or channel names.
+  const namingOptions=[
+    ['auto',null,false],['last_', '_',false],['first_', '_',true],
+    ['last-', '-',false],['first-', '-',true],['last.', '.',false],['first.', '.',true],
+    ['last ', ' ',false],['first ', ' ',true]
+  ];
+  function parseRule(name,rule){
+    const spec=namingOptions.find(([id])=>id===rule);if(!spec)return null;
+    if(rule==='auto'){const result=filename(name);return nameOK(result.sample)&&nameOK(result.channel)?result:null;}
+    const [,delimiter,first]=spec,stem=name.replace(/(?:\.ome)?\.(?:tiff?|png|jpe?g)$/i,'');
+    const at=first?stem.indexOf(delimiter):stem.lastIndexOf(delimiter);
+    if(at<1||at===stem.length-1)return null;
+    const a=stem.slice(0,at).trim(),b=stem.slice(at+1).trim();
+    if(!nameOK(a)||!nameOK(b))return null;
+    return first?{sample:b,channel:a}:{sample:a,channel:b};
+  }
+  function splitFields(groups,columns,maxPanels=24,maxRows=24){
+    if(columns<1||columns>6||maxPanels<columns||maxRows<1)return [];
+    const limit=Math.min(maxRows,Math.floor(maxPanels/columns));
+    const batches=[];let batch=[],pixels=0;
+    for(const g of groups){
+      const size=g.crop.w*g.crop.h*columns;
+      if(size>64000000)return [];
+      if(batch.length===limit||pixels+size>64000000){batches.push(batch);batch=[];pixels=0;}
+      batch.push(g.sample);pixels+=size;
+    }
+    if(batch.length)batches.push(batch);
+    return batches;
+  }
   function extent(plane,component){
     let low=Infinity,high=-Infinity;
     for(let i=component;i<plane.values.length;i+=plane.samples){
@@ -310,9 +339,10 @@
       return {...context,info,canReplace,blank,fixed,columns:data?data.channels.length+Number(data.merged):0,
         first:1+Math.max(...owner.panels.map(p=>Number(p.id.slice(6))))};
     }
-    function open(){
+    function open(panelId){
       if(current?.open)return;
-      const context=snapshot(),{owner,base}=context,active=context.info(context.focus);
+      const context=snapshot(),{owner,base}=context,active=context.info(panelId||context.focus);
+      if(panelId&&active)context.columns=owner.fluorescence.batches[active.batch].channels.length+Number(owner.fluorescence.batches[active.batch].merged);
       const dialog=document.createElement('dialog');current=dialog;dialog.id='fluorescenceDialog';dialog.setAttribute('aria-labelledby','fluoTitle');
       const node=(tag,parent,text,cls,id)=>{
         const el=document.createElement(tag);if(text!=null)el.textContent=text;if(cls)el.className=cls;if(id)el.id=id;parent?.append(el);return el;
@@ -334,7 +364,7 @@
       };
       const top=node('header',dialog,null,'fl-head'),head=node('div',top);
       node('h2',head,t('多通道荧光组图','Fluorescence panels'),null,'fluoTitle');
-      node('p',head,t('每行一个视野，每列一个通道。先核对样本、层面与通道，再预览。','One field per row, one channel per column. Verify the mapping before previewing.'));
+      node('p',head,t('每行一个视野，每列一个通道。缺图可直接拖到空格，点击通道名可定位原图。','One field per row. Drop a missing file into its cell or click a channel to find the source.'));
       act(top,t('关闭','Close'),()=>dialog.close(),'fluoClose');
       const body=node('div',dialog,null,'fl-body'),left=node('div',body,null,'fl-side'),right=node('div',body,null,'fl-stage');
       const work=node('fieldset',left),browse=node('div',work,null,'fl-line'),file=node('input',work,null,null,'fluoFiles');
@@ -342,6 +372,19 @@
       act(browse,t('选择多个文件…','Choose files…'),()=>file.click(),'fluoBrowse','primary');
       act(browse,t('清空','Clear'),()=>reset(),'fluoReset');
       node('p',work,t('可拖入 TIFF、OME-TIFF 或 8 位 PNG/JPEG。文件名示例 WT01_DAPI.tif、WT01_FITC.tif。彩色图需指定 RGB 分量。','Drop TIFF, OME-TIFF or 8-bit PNG/JPEG files. Try WT01_DAPI.tif and WT01_FITC.tif. Select a component for RGB images.'));
+      const fill=node('input',work,null,null,'fluoFill');fill.type='file';fill.hidden=true;fill.accept=file.accept;
+      const ruleKey='figure-studio:fluo-name-rule:1';
+      let preference='auto';
+      try{const v=localStorage.getItem(ruleKey);if(namingOptions.some(([id])=>id===v))preference=v;}catch{}
+      const rules=node('details',work,null,'fl-rules'),ruleTitle=node('summary',rules,t('按文件名批量分配视野和通道','Assign fields and channels from filenames'));
+      const rulePanel=node('div',rules),rule=select(rulePanel,t('命名规则','Filename pattern'),namingOptions.map(([id,sep,first])=>{
+        const ch=t('通道','Channel'),field=t('视野','Field');
+        return [id,sep?(first?ch+sep+field:field+sep+ch):t('自动识别常见通道','Detect common channels')];
+      }),preference);rule.id='fluoRule';
+      const remember=input(rulePanel,t('本机记住此规则，仅保存分隔方式','Remember this pattern locally, without filenames'),'checkbox',preference!=='auto','fluoRemember');
+      const ruleInfo=node('div',rulePanel,null,'fl-rule-info','fluoRuleInfo');
+      const assign=act(rulePanel,t('应用到勾选的单文件图像','Apply to checked single-plane files'),applyRule,'fluoAssign');
+      rule.onchange=rulePreview;
       const mapping=node('div',work,null,'fl-mapping','fluoMapping'),channelList=node('div',work,null,'fl-channels','fluoChannels');
       const display=node('div',work,null,'fl-display');
       const merged=input(display,t('生成合并图 · RGB 加色，饱和处截断','Add merge · additive RGB, clipped at saturation'),'checkbox',true,'fluoMerged');
@@ -352,7 +395,12 @@
       const bar=input(calibration,t('比例尺长度（μm）','Bar length (μm)'),'number','','fluoBar');
       manual.placeholder=t('仅已知时','If known');bar.placeholder=t('选填','Optional');
       node('p',display,t('优先使用完整 OME 中可信的方形像素标定。补充标定仅适用于采集设置相同的图像。尺长留空可稍后添加。','Uses verified square OME pixel sizes. Supply a common calibration only for matching acquisitions. Leave length blank to add bars later.'));
-      const stageHead=node('div',right,null,'fl-line'),title=node('h3',stageHead);
+      const stageHead=node('div',right,null,'fl-line fl-stage-head'),title=node('h3',stageHead);
+      const jumps=node('div',stageHead,null,'fl-line');
+      const jump=(target,focus)=>{target.scrollIntoView({block:'nearest',inline:'nearest'});focus?.focus({preventScroll:true});};
+      act(jumps,t('视野与通道','Files'),()=>jump(rules,ruleTitle),'fluoJumpFiles');
+      act(jumps,t('显示范围','Ranges'),()=>jump(channelList.firstElementChild||channelList),'fluoJumpRanges');
+      act(jumps,t('比例尺','Scale'),()=>jump(calibration,bar),'fluoJumpScale');
       const preview=node('div',right,null,'fl-preview','fluoPreview');
       const bottom=node('footer',dialog,null,'fl-foot'),msg=node('div',bottom,null,'fl-feedback');
       const status=node('p',msg,'',null,'fluoStatus');status.setAttribute('role','status');
@@ -360,7 +408,34 @@
       const actions=node('div',bottom,null,'fl-line'),replace=input(actions,t('更新原组','Update group'),'checkbox',false,'fluoReplace');
       const keep=act(actions,t('加入画布','Add to canvas'),()=>run(apply),'fluoApply','primary');
       const browser=StudioScientificTiffBrowser.create(),signalOwner=new AbortController(),signal=signalOwner.signal;
-      let inputs=[],configs=new Map(),crops=new Map(),busy=false,plan=null,existing=null,notice='',timer;
+      let inputs=[],configs=new Map(),crops=new Map(),busy=false,plan=null,existing=null,notice='',timer,pendingCell=null,subset=null;
+      const sourceCards=new Map();
+      function namedRows(){
+        const eligible=inputs.filter(r=>r.enabled&&r.src.pages.length===1&&!r.src.ome&&inputs.filter(k=>k.enabled&&k.src===r.src).length===1);
+        return eligible.map(r=>({r,parsed:parseRule(r.name,rule.value)})).filter(o=>o.parsed);
+      }
+      function rulePreview(){
+        const matches=namedRows();ruleInfo.replaceChildren();
+        for(const {r,parsed} of matches)node('p',ruleInfo,r.name+' → '+parsed.sample+' × '+parsed.channel);
+        const skipped=inputs.filter(r=>r.enabled).length-matches.length;
+        if(skipped)node('p',ruleInfo,skipped+t(' 项保持原样（多层、已拆分或未匹配）。',' unchanged (multi-plane, split or unmatched).'));
+        if(!inputs.length)node('p',ruleInfo,t('先导入文件，然后核对分配预览。','Import files to preview assignments.'));
+        assign.disabled=!matches.length;
+      }
+      function applyRule(){
+        const matches=namedRows();if(!matches.length)return;
+        // A crop belongs to a field, not to a recycled name.
+        const changed=new Set();
+        for(const {r,parsed} of matches)if(r.sample!==parsed.sample){changed.add(r.sample);changed.add(parsed.sample);}
+        for(const name of changed)crops.delete(name);
+        for(const {r,parsed} of matches)Object.assign(r,parsed);
+        preference=remember.checked?rule.value:'auto';
+        try{if(remember.checked)localStorage.setItem(ruleKey,rule.value);else localStorage.removeItem(ruleKey);}catch{
+          notice=t('无法在本机记住规则，仅本次有效。','Local storage unavailable. Pattern applies to this session only.');
+        }
+        if(changed.size)notice+=(notice?'\n':'')+t('已重新分配视野，请核对对应图像的裁剪。','Reassigned fields. Review the crops for those fields.');
+        rules.open=false;render();
+      }
       const planes=new Map(),sources=new Set();
       function refreshButton(){keep.disabled=busy||!plan||!confirm.checked;keep.textContent=replace.checked?t('更新组图','Update panels'):t('加入画布','Add to canvas');}
       const show=(text,error=false)=>{status.textContent=text;status.classList.toggle('fl-error',!!error);};
@@ -372,7 +447,7 @@
       }
       function clear(){
         for(const s of sources)if(s.sourceId)browser.release(s.sourceId);
-        sources.clear();planes.clear();configs.clear();crops.clear();inputs=[];plan=null;existing=null;
+        sources.clear();planes.clear();configs.clear();crops.clear();inputs=[];plan=null;existing=null;pendingCell=null;subset=null;
         manual.value=bar.value='';notice='';merged.checked=true;mono.checked=clipping.checked=false;replace.checked=false;confirm.checked=false;
       }
       function reset(){clear();render();}
@@ -396,7 +471,10 @@
         const channel=(position&&src.ome.channels[position.C]?.name?.trim())||(resolved?'C'+position.C:parsed.channel);
         return {...data,src,sha:src.sha,name:saved?.name||src.name,page,enabled:true,sample:saved?.sample??sample,channel:saved?.channel??channel,component:saved?.component??(data.samples===1?0:-1)};
       }
-      async function importFiles(files){
+      async function importFiles(files,cell=null){
+        if(cell&&(files.length!==1||inputs.some(r=>r.enabled&&r.sample===cell.sample&&r.channel===cell.channel))){
+          show(t('请选择一个文件填入一个空格。','Choose one file per empty cell.'),true);return;
+        }
         const errors=[];confirm.checked=false;
         for(const file of files){
           show(t('正在本机读取 ','Reading locally ')+file.name);
@@ -406,9 +484,18 @@
             const ome=src.ome;
             if(ome&&ome.sizes.C>6)throw Error(t('超过 6 个通道，请先导出需要的通道。','Over six channels. Export the required planes first.'));
             const selected=ome?src.pages.filter(p=>p.omePosition?.Z===0&&p.omePosition?.T===0):[src.pages[0]];
+            if((cell&&selected.length!==1)||inputs.length+selected.length>48)throw Error(cell?
+              t('补图请选择单通道文件，多通道文件请从左侧添加。','Fill a cell with a single channel. Import multichannel files from the sidebar.'):
+              t('超过 48 个条目，请按完整视野分批。','Over 48 entries. Split by complete field.'));
             const added=[];
             for(const page of selected){
               const item=await row(src,page.index);
+              if(cell){
+                if(ome&&item.channel&&item.channel!==cell.channel)throw Error(t('通道与 OME 标注不同，请从左侧添加并核对。','Channel differs from OME metadata. Add from the sidebar and review.'));
+                item.sample=cell.sample;item.channel=cell.channel;
+              }else if(preference!=='auto'&&!ome&&src.pages.length===1){
+                const parsed=parseRule(src.name,preference);if(parsed)Object.assign(item,parsed);
+              }
               if(ome&&(ome.sizes.Z>1||ome.sizes.T>1)||!ome&&src.pages.length>1)item.unconfirmed=true;
               added.push(item);
             }
@@ -416,6 +503,7 @@
           }catch(e){if(signal.aborted)return;errors.push(file.name+' · '+e.message);purge();}
         }
         notice=errors.join('\n');render();
+        if(cell&&!errors.length)focusSources([inputs.at(-1)]);
       }
       async function loadGroup(){
         const b=owner.fluorescence.batches[active.batch],loaded=new Map();
@@ -436,10 +524,36 @@
         replace.checked=!!existing;
         if(!existing)notice=t('原组有锁定、后续编辑或缺失面板，仅可新增，原组保留。','Existing edits, locks or missing panels. Add a new group to preserve them.');
         render();
+        const found=inputs.filter(r=>r.sample===active.sample&&(!active.channel||r.channel===active.channel));
+        if(found.length)focusSources(found,false);
+        const tile=[...preview.querySelectorAll('.fl-group')].find(el=>el.dataset.sample===active.sample);
+        if(tile){tile.classList.add('fl-focused');tile.scrollIntoView({block:'nearest'});}
       }
       const remove=r=>{inputs=inputs.filter(item=>item!==r);purge();render();};
+      function focusSources(list,focus=true){
+        for(const [r,card] of sourceCards)card.classList.toggle('fl-focused',list.includes(r));
+        const card=sourceCards.get(list[0]);if(!card)return;
+        const target=card.querySelector('select,.fl-field input')||card.querySelector('input');
+        jump(card,focus?target:null);
+      }
+      function sourcePreview(meta,r){
+        const disclosure=node('details',meta,null,'fl-original');
+        node('summary',disclosure,t('查看全幅','Full plane'));
+        const content=node('div',disclosure);
+        disclosure.ontoggle=()=>{
+          content.replaceChildren();if(!disclosure.open)return;
+          if(r.unconfirmed||r.component<0){node('p',content,t('先选择层面和分量。','Choose a plane and component.'));return;}
+          const range=(1<<r.bits)-1,full={x:0,y:0,w:r.width,h:r.height};
+          content.append(draw(displayPlane(r,r.component,full,{low:0,high:range,gamma:1,color:'#ffffff'},640)));
+          node('p',content,t('原始平面 · 全幅灰度预览 ','Full native plane · grayscale ')+
+            '0–'+range+' · γ = 1'+(r.samples===3?' · '+'RGB'[r.component]:''));
+          jump(disclosure);
+        };
+        return disclosure;
+      }
       function renderRows(){
-        mapping.replaceChildren();
+        mapping.replaceChildren();sourceCards.clear();rulePreview();
+        ruleTitle.textContent=t('按文件名批量分配','Assign from filenames')+(preference!=='auto'?' · '+t('已记住规则','Saved pattern'):'');
         if(notice){
           const d=node('div',mapping,notice,'fl-alert');
           act(d,t('知道了','Dismiss'),()=>{notice='';d.remove();update();});
@@ -448,6 +562,7 @@
         node('h3',mapping,t('1　核对视野与通道','1　Verify fields and channels'));
         inputs.forEach((r,i)=>{
           const card=node('div',mapping,null,'fl-source'),header=node('div',card,null,'fl-line');
+          sourceCards.set(r,card);
           const check=input(header,r.name,'checkbox',r.enabled);check.onchange=()=>{r.enabled=check.checked;render();};
           act(header,'×',()=>remove(r)).setAttribute('aria-label',t('移除 ','Remove ')+r.name);
           const meta=node('div',card,null,'fl-line fl-meta');
@@ -472,13 +587,14 @@
             });
             if(!r.src.ome||choices.length>1)act(meta,t('加一层','Add plane'),()=>{if(inputs.length<48){inputs.splice(i+1,0,{...r,unconfirmed:true});render();}});
           }
+          const original=sourcePreview(meta,r);
           const fields=node('div',card,null,'fl-line');
           const sample=input(fields,t('视野 / 样本','Field / sample'),'text',r.sample),channel=input(fields,t('通道','Channel'),'text',r.channel);
           sample.dataset.flSample=i;channel.dataset.flChannel=i;
           sample.oninput=channel.oninput=()=>{r.sample=sample.value.trim();r.channel=channel.value.trim();schedule(true);};
           if(r.samples===3){
             const component=select(fields,t('RGB 分量','Component'),[[-1,t('分量','Component')],[0,'R'],[1,'G'],[2,'B']],r.component);
-            component.onchange=()=>{r.component=Number(component.value);update();};
+            component.onchange=()=>{original.open=false;r.component=Number(component.value);update();};
             act(meta,t('加分量','Add component'),()=>{if(inputs.length<48){inputs.splice(i+1,0,{...r,component:-1,channel:''});render();}});
           }
         });
@@ -536,16 +652,73 @@
         if(m.groups.reduce((n,g)=>n+g.crop.w*g.crop.h*cols,0)>64000000)m.problems.push(t('本次输出超过 6400 万像素，请裁剪后再试。','Output exceeds 64 megapixels. Crop or split the batch.'));
         return {...m,...cfg,cols,rows,old,channels,selected,merged:merged.checked,mono:mono.checked};
       }
+      function cellMatrix(m){
+        const fields=unique(m.selected.map(r=>r.sample)).filter(nameOK);
+        const channels=unique(m.selected.map(r=>r.channel)).filter(nameOK);
+        if(!fields.length||!channels.length||channels.length>6)return;
+        node('p',preview,t('格内为全幅灰度缩略图。点击定位来源，重复格可再次点击逐项查看。','Full-plane grayscale thumbnails. Select a cell to locate its source. Click duplicates again to cycle through them.'));
+        const grid=node('div',preview,null,'fl-matrix','fluoMatrix');
+        grid.style.setProperty('--fl-count',channels.length);
+        node('strong',grid,t('视野','Field'));
+        for(const name of channels)node('strong',grid,name);
+        for(const sample of fields){
+          node('strong',grid,sample);
+          for(const channel of channels){
+            const items=m.selected.filter(r=>r.sample===sample&&r.channel===channel);
+            const conflict=items.some(r=>m.selected.some(k=>k!==r&&r.sha===k.sha&&r.page===k.page&&r.component===k.component));
+            const missing=!items.length,duplicate=items.length>1||conflict;
+            const label=missing?t('+ 补图','+ Add'):duplicate?t('重复','Duplicate')+(items.length>1?' × '+items.length:''):
+              items[0].unconfirmed||items[0].component<0?t('待选择','Choose'):t('定位','Locate');
+            let next=0;
+            const matches=conflict?m.selected.filter(r=>items.some(k=>k.sha===r.sha&&k.page===r.page&&k.component===r.component)):items;
+            const button=act(grid,label,()=>{
+              if(missing){pendingCell={sample,channel};fill.click();return;}
+              focusSources(matches.slice(next).concat(matches.slice(0,next)));next=(next+1)%matches.length;
+            },null,missing?'fl-missing':duplicate?'fl-duplicate':'fl-locate');
+            button.dataset.sample=sample;button.dataset.channel=channel;
+            button.setAttribute('aria-label',sample+' × '+channel+' · '+label);
+            button.title=missing?t('点击或拖入单个通道文件','Click or drop a single-channel file'):matches.map(r=>r.name).join('\n');
+            if(!missing&&!duplicate&&!items[0].unconfirmed&&items[0].component>=0){
+              const r=items[0],crop={x:0,y:0,w:r.width,h:r.height};
+              const thumbnail=draw(displayPlane(r,r.component,crop,{low:0,high:(1<<r.bits)-1,gamma:1,color:'#ffffff'},88));
+              const image=document.createElement('img');image.alt='';image.src=thumbnail.toDataURL('image/png');image.draggable=false;
+              button.replaceChildren(image);node('span',button,r.name);
+            }
+            button.ondragover=e=>{e.preventDefault();e.stopPropagation();button.classList.add('fl-focused');};
+            button.ondragleave=()=>button.classList.remove('fl-focused');
+            button.ondrop=e=>{
+              e.preventDefault();e.stopPropagation();button.classList.remove('fl-focused');
+              if(!missing){focusSources(matches);show(t('此格已有原图，请核对后先移除。','This cell is occupied. Review it before removing the source.'),true);return;}
+              const files=[...e.dataTransfer.files];run(()=>importFiles(files,{sample,channel}));
+            };
+          }
+        }
+      }
+      function splitAdvice(m){
+        if(m.old||m.cols>6||!m.rows||m.cols<1)return;
+        const chunks=splitFields(m.groups,m.cols,context.blank?24:24-base.order.length,context.blank?24:24-context.grid.rows);
+        if(chunks.length<2)return;
+        node('p',preview,t('建议按完整视野分批。选择一批只会暂时取消其余视野的勾选，加入后会关闭窗口。','Split by complete fields. Choosing a batch unchecks other fields temporarily. Adding closes this window.'));
+        const choices=node('div',preview,null,'fl-batches');
+        chunks.forEach((fields,i)=>{
+          const part=act(choices,(i+1)+' · '+fields.join(' / '),()=>{
+            subset=inputs.filter(r=>r.enabled);
+            for(const r of subset)r.enabled=fields.includes(r.sample);
+            render();
+          });
+          part.dataset.part=String(i);
+        });
+      }
       let refreshChannels=false;
       function schedule(resetChannels=false){
         plan=null;confirm.checked=false;refreshButton();clearTimeout(timer);
         refreshChannels||=resetChannels;
         timer=setTimeout(()=>{if(refreshChannels)renderChannels();refreshChannels=false;update();},140);
       }
-      function render(){clearTimeout(timer);renderRows();renderChannels();update();}
+      function render(){clearTimeout(timer);refreshChannels=false;renderRows();renderChannels();update();}
       function update(){
         plan=null;confirm.checked=false;preview.replaceChildren();refreshButton();
-        const empty=!inputs.length;display.hidden=confirm.parentElement.hidden=empty;
+        const empty=!inputs.length;display.hidden=confirm.parentElement.hidden=jumps.hidden=empty;
         replace.parentElement.hidden=!existing;
         title.textContent=empty?t('先选择同一批次的通道图像','Choose a set of channel images'):t('3　预览并同步裁剪','3　Preview and crop by field');
         if(empty){
@@ -553,8 +726,20 @@
           show(t('仅在本机处理 · 保留原始文件','Processed locally · originals retained'));return;
         }
         const m=settings();
+        if(subset)act(preview,t('恢复分批前的勾选','Restore preceding selection'),()=>{
+          for(const r of subset)if(inputs.includes(r))r.enabled=true;subset=null;render();
+        },'fluoRestoreBatch');
         if(m.problems.length){
-          for(const issue of unique(m.problems))node('p',preview,issue,'fl-alert');
+          title.textContent=t('3　核对映射，点空格补图','3　Review mapping and fill blanks');
+          splitAdvice(m);
+          cellMatrix(m);
+          const alerts=unique(m.problems);
+          for(const issue of alerts.slice(0,6))node('p',preview,issue,'fl-alert');
+          if(alerts.length>6){
+            const more=node('details',preview);
+            node('summary',more,t('其余提示','More issues')+' · '+(alerts.length-6));
+            for(const issue of alerts.slice(6))node('p',more,issue,'fl-alert');
+          }
           if(crops.size)act(preview,t('还原全部裁剪','Reset all crops'),()=>{crops.clear();update();});
           show(t('请核对提示。当前工程没有改动。','Check the issues. Your project is unchanged.'),true);return;
         }
@@ -580,12 +765,16 @@
       }
       function previewRow(g,m){
         const row=node('div',preview,null,'fl-group'),meta=node('div',row,null,'fl-line');
+        row.dataset.sample=g.sample;
         node('strong',meta,g.sample);
         node('small',meta,g.crop.w+' × '+g.crop.h+' px · '+(g.widthUm?(g.method==='ome'?'OME ':'')+g.widthUm+' μm':t('未标定','Uncalibrated')));
         if(crops.has(g.sample))act(meta,t('还原裁剪','Reset crop'),()=>{crops.delete(g.sample);update();});
         const tiles=node('div',row,null,'fl-tiles');tiles.style.setProperty('--fl-cols',m.cols);
         layers(g,m,480,(layer,channel,plane,cfg)=>{
-          const tile=node('div',tiles,null,'fl-tile');node('strong',tile,channel||'Merge');
+          const tile=node('div',tiles,null,'fl-tile');
+          const locate=act(tile,channel||'Merge',()=>focusSources(channel?[plane]:g.row.filter(r=>configs.get(r.channel)?.include)),null,'fl-tile-label');
+          locate.title=t('定位左侧原文件','Locate source files');
+          locate.setAttribute('aria-label',g.sample+' · '+(channel||'Merge')+' · '+locate.title);
           const surface=node('div',tile,null,'fl-surface'),canvas=draw(layer);surface.append(canvas);
           if(m.bar){
             const line=node('span',surface,m.bar+' μm','fl-bar');line.style.width=(m.bar/g.widthUm*100)+'%';
@@ -647,6 +836,7 @@
         if(!signal.aborted)dialog.close();
       }
       file.onchange=()=>{const items=[...file.files];file.value='';run(()=>importFiles(items));};
+      fill.onchange=()=>{const items=[...fill.files],cell=pendingCell;fill.value='';pendingCell=null;if(items.length&&cell)run(()=>importFiles(items,cell));};
       dialog.ondragover=e=>{e.preventDefault();e.stopPropagation();};
       dialog.ondrop=e=>{e.preventDefault();e.stopPropagation();const items=[...e.dataTransfer.files];run(()=>importFiles(items));};
       for(const el of [manual,bar,merged,mono,clipping,replace])el.oninput=()=>schedule();
@@ -657,5 +847,5 @@
     }
     return {open};
   }
-  return {create,filename,extent,matrix,distribution,markClipped,displayPlane,merge,validate,verify,assemble,panelState};
+  return {create,filename,parseRule,splitFields,extent,matrix,distribution,markClipped,displayPlane,merge,validate,verify,assemble,panelState};
 });

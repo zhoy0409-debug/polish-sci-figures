@@ -14,6 +14,7 @@ const StudioImageInsetsUI = (() => {
     methodBatch:['批量标定 · 来自 {0} · {1} × {2} px','Batch calibration · from {0} · {1} × {2} px'],
     methodUnknown:['旧工程未记录标定方式。','Earlier project without a recorded calibration method.'],
     batchTitle:['批量标定原图','Calibrate multiple images'],
+    equalBars:['按各图标定添加等长比例尺…','Equal bars using each image’s scale…'],
     batchBase:['参照图 · {0} · {1} × {2} px · 全宽 {3} μm','Reference · {0} · {1} × {2} px · full width {3} μm'],
     batchHelp:['只复制原图全宽。关联放大图继承标定，原图标尺可另行添加。','Only the full width is copied. Linked insets inherit it. Source bars can be added separately.'],
     batchCheck:['我已核对所选图片与参照图的采集设置和实际视野宽度一致，且没有裁切或重采样。','I verified matching acquisition settings and field widths, with no cropping or resampling.'],
@@ -113,7 +114,9 @@ const StudioImageInsetsUI = (() => {
     const omeMeasure=el('p'),omeConfirm=el('button','inset-ome-confirm'),method=el('p','inset-method'),batch=el('button','inset-batch');
     batch.type='button';method.hidden=batch.hidden=true;
     omeConfirm.type='button';omeMeasure.hidden=omeConfirm.hidden=true;
-    scaleGroup.append(targetInfo,measurements,method,linkedTo,omeMeasure,omeConfirm,help,calibrate,manual,batch,insetFields,scaleNote);
+    const equalBars=el('button','inset-equal-bars');
+    equalBars.type='button';equalBars.id='scaleEqualBars';equalBars.onclick=()=>host.scaleBatch?.();
+    scaleGroup.append(targetInfo,measurements,method,linkedTo,omeMeasure,omeConfirm,help,calibrate,manual,batch,equalBars,insetFields,scaleNote);
     options.append(borderRow,connectors.label);
     section.append(title,hint,factorLabel,factorGroup,action,options,scaleGroup,quality,remove,status);
     let lastScaleTarget='',lastProject;
@@ -137,6 +140,8 @@ const StudioImageInsetsUI = (() => {
       const bank=dock?.closest('.studio-tool-bank');
       const inScale=dock&&(bank?bank.dataset.tool==='scale-bar':host.activePane?.()==='detail');
       const parent=inScale?dock:section;
+      equalBars.textContent=t('equalBars');
+      equalBars.hidden=!host.scaleBatch||!!s.inset||!(host.project?.()?.panels?.length>1);
       if(scaleGroup.parentElement!==parent)parent.insertBefore(scaleGroup,inScale?null:quality);
       if(sourceFields){
         const inInset=bank?.dataset.tool==='inset';

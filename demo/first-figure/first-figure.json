@@ -277,7 +277,13 @@
               "T12",
               "13.6"
             ]
-          ]
+          ],
+          "source": {
+            "kind": "csv",
+            "name": "demo-observations.csv",
+            "sha256": "611c5cd6be57f2a64fc1d8f89a36a62017a2ad687065b57718ad0a2298701816",
+            "rowsSha256": "bdbbcfd38845bcabffdaeb375b948ad8f473549dd2018d3dd7882801a36853a8"
+          }
         },
         "axis_controls": null,
         "provenance": "upstream-bundle"

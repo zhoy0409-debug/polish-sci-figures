@@ -167,13 +167,13 @@ const StudioDataSources=(()=>{
   if(!found||!same(found.rendering.rows[0],asset.table.rows[0]))throw Error(text.mapping());
   return {rows:found.rendering.rows,discovery:{...d,sourceRows,trace:found.trace}};
  }
- async function read(file,asset,api){
+ async function read(file,asset,api,options={}){
   if(!file||file.size>2000000||!/\.(csv|tsv|xlsx)$/i.test(file.name))throw Error(text.limit());
   if(/\.xlsx$/i.test(file.name)){
    return new Promise(resolve=>{
     const box=document.createElement('dialog');box.id='sourceWorkbookDialog';
-    const previous=asset.table.source;
-    const chooser={file,previous,headers:previous?.mapping?.headers||originalRows(asset)[0],done:value=>{result=value;box.close();}};
+    const previous=asset?.table.source;
+    const chooser={file,previous,headers:previous?.mapping?.headers||(asset?originalRows(asset)[0]:null),...options,done:value=>{result=value;box.close();}};
     let result=null;
     const controller=FigureDiscoveryUI.mount(box,{...api,dockContainer:document.body,chooser});
     box.addEventListener('close',()=>{controller.destroy();box.remove();resolve(result);},{once:true});
@@ -183,6 +183,7 @@ const StudioDataSources=(()=>{
   const rows=api.parse(await decode(file),file.name);
   return {rows,source:await snapshot(rows,file)};
  }
+ function bind(rows,source){drafts.set(rows,Promise.resolve(source));}
  function remember(rows,file,value){
   // Rejected invalid drafts stay editable. Never substitute an old filename
   // for a new table merely because the number of rows is the same.
@@ -260,6 +261,125 @@ const StudioDataSources=(()=>{
  function carry(previous,rows){
   if(previous&&drafts.has(previous)&&!drafts.has(rows))drafts.set(rows,drafts.get(previous));
  }
- return {text,digest,delimiter,decode,snapshot,describe,reviewLines,originalRows,columnPlan,resolveColumns,reviewColumns,mapSource,read,remember,attach,inherit,controls,compare,carry};
+ // A single cell or a paragraph containing commas is usually a label. Only
+ // intercept rectangular data and always give users the original text option.
+ function clipboardTable(value,parse){
+  if(typeof value!=='string'||value.length>2000000||!/\r|\n/.test(value))return null;
+  const sep=delimiter(value);
+  if(!value.includes(sep))return null;
+  let rows;try{rows=parse(value);}catch{return null;}
+  if(rows.length<2||rows[0].length<2||rows.some(row=>row.length!==rows[0].length))return null;
+  if(sep===','&&!rows.slice(1).some(row=>row.some(cell=>cell.trim()&&Number.isFinite(Number(cell)))))return null;
+  return rows;
+ }
+ function element(parent,tag,label,cls){
+  const el=document.createElement(tag);
+  if(cls)el.className=cls;
+  if(label!==undefined)el.textContent=label;
+  parent.append(el);return el;
+ }
+ function picker(id,title,build){
+  const box=document.createElement('dialog');box.id=id;box.className='source-picker';
+  const head=element(box,'header');element(head,'h2',title).id=id+'Title';box.setAttribute('aria-labelledby',id+'Title');
+  const close=element(head,'button',t('取消','Cancel'));close.type='button';close.onclick=()=>box.close();
+  let result=null;
+  const accept=value=>{result=value;box.close();};
+  build(box,accept);
+  const closed=new Promise(resolve=>box.addEventListener('close',()=>{box.remove();resolve(result);},{once:true}));
+  document.body.append(box);box.showModal();return closed;
+ }
+ function chooseInput({rows,targets,selected,canPaste,source}){
+  const title=source?.name||t('检测到表格','Table detected');
+  return picker('tableIntentDialog',title,(box,accept)=>{
+   element(box,'p',[source?.sheet,t('共 ','')+rows.length+t(' 行，含首行',' rows including first row'),rows[0].length+t(' 列',' columns')].filter(Boolean).join(' · '));
+   const preview=element(box,'div',undefined,'table-intent-preview'),sample=element(preview,'table');
+   for(const [i,r] of rows.slice(0,4).entries()){
+    const line=element(sample,'tr');
+    for(const cell of r.slice(0,6))element(line,i?'td':'th',String(cell).slice(0,64));
+    if(r.length>6)element(line,'td','…');
+   }
+   element(box,'p',t('建图与刷新均使用第一行作为列名。确认前不会改动画布。','New charts and refreshes use the first row as headers. Nothing changes before confirmation.'),'muted');
+   const create=element(box,'button',t('用数据建图','Create chart from data'),'primary');
+   create.id='tableCreate';create.onclick=()=>accept({intent:'create'});
+   if(targets.length){
+    const area=element(box,'div',undefined,'table-targets');
+    const label=element(area,'label',t('刷新目标','Refresh target')),select=element(label,'select');select.id='tableTarget';
+    for(const entry of targets)select.add(new Option(entry.label,entry.id));
+    if(targets.some(row=>row.id===selected))select.value=selected;
+    const update=element(area,'button');update.id='tableRefresh';
+    const note=element(area,'small');
+    select.onchange=()=>{
+     const entry=targets.find(x=>x.id===select.value);
+     update.textContent=entry.count>1?t('更新关联图','Update linked charts')+' ('+entry.count+')':t('更新此图','Update chart');
+     update.disabled=!!entry.reason;note.textContent=entry.reason||t('先核对字段和重算结果，再确认替换。','Review fields and recalculated results before replacing.');
+    };
+    select.onchange();update.onclick=()=>accept({intent:'refresh',id:select.value});
+   }
+   if(canPaste){
+    const paste=element(box,'button',t('仅粘贴文字','Paste as text'));paste.id='tablePasteText';
+    paste.onclick=()=>accept({intent:'text'});
+   }
+  });
+ }
+ // A workbook cohort can only originate from a shared file fingerprint.
+ // Do not infer a relationship from the filename, worksheet name or row count.
+ function workbookKey(source){
+  if(source?.kind!=='xlsx'||!source.sheet||!/^[a-f0-9]{64}$/.test(source.sha256))return '';
+  return /^[a-f0-9]{64}$/.test(source.workbookFamily)?source.workbookFamily:source.sha256;
+ }
+ function workbookSets(items){
+  const groups=new Map();
+  for(const item of items){
+   const src=item.source,key=workbookKey(src);
+   if(!key)continue;
+   if(!groups.has(key))groups.set(key,new Map());
+   const sheets=groups.get(key);
+   const rule=JSON.stringify([src.sheet,src.headerRow,src.choices,src.mapping,item.columns]);
+   if(!sheets.has(rule))sheets.set(rule,[]);
+   sheets.get(rule).push(item.id);
+  }
+  return groups;
+ }
+ function relations(items,selected,enabled){
+  const groups=new Map(),books=workbookSets(items);
+  for(const item of items){
+   const src=item.source,book=workbookKey(src);
+   const key=book||(!src?.edited&&src?.sha256?src.kind+':'+src.sha256:'embedded:'+item.id);
+   if(!groups.has(key))groups.set(key,{book,src,sheets:new Map()});
+   const sheets=groups.get(key).sheets,sheet=src?.sheet||'';
+   if(!sheets.has(sheet))sheets.set(sheet,[]);
+   sheets.get(sheet).push(item);
+  }
+  return picker('dataRelationsDialog',t('数据关系','Data relationships'),(box,accept)=>{
+   element(box,'p',items.length?t('选择小图可定位到数据工作台。同源分组仅用于导航，只有明确关联的小图会随单表刷新。','Select a chart to open its data table. Source groups are for navigation. Single-table refresh affects only explicitly linked charts.'):t('当前工程没有可重算的图表。可拖入 Excel、CSV 或 TSV 建图。','No charts with editable data in this project. Drop an Excel, CSV or TSV file to begin.'),'muted');
+   for(const {book,src,sheets}of groups.values()){
+    const group=element(box,'section',undefined,'source-branch');
+    const heading=element(group,'div',undefined,'source-heading');
+    const name=src?src.name||t('粘贴数据','Pasted data'):t('工程内表格','Embedded table');
+    element(heading,'strong',name+(src?' · '+String(book||src.sha256||'').slice(0,10):''));
+    const sets=book?[...books.get(book).values()]:[],ids=sets.flat();
+    if(ids.length>1){
+     const input=element(heading,'input');input.type='file';input.accept='.xlsx';input.hidden=true;
+     const run=element(heading,'button',t('核对整本更新','Review workbook changes')+' ('+ids.length+')');
+     run.dataset.workbookRefresh=book;run.disabled=!enabled;run.onclick=()=>input.click();
+     input.onchange=()=>{if(input.files[0])accept({file:input.files[0],sets,book});};
+    }
+    for(const [sheet,list] of sheets){
+     if(sheet)element(group,'h3',sheet+' · '+list.length+t(' 张图',' charts'));
+     for(const item of list){
+      const button=element(group,'button',undefined,'source-chart');button.dataset.sourceChart=item.id;
+      if(item.id===selected)button.setAttribute('aria-current','true');
+      element(button,'strong',item.label);
+      const info=[item.count>1?t('联动 ','Linked ')+item.count:'',item.status,item.source?.edited?text.edited():'',item.source?.sheet?t('表头行 ','Header row ')+item.source.headerRow:'',item.rows+t(' 行',' rows')];
+      element(button,'small',info.filter(Boolean).join(' · '));
+      element(button,'small',item.columns.join(' / '));
+      if(item.roles)element(button,'small',item.roles);
+      button.title=describe(item.source);button.onclick=()=>accept({id:item.id});
+     }
+    }
+   }
+  });
+ }
+ return {text,t,digest,delimiter,decode,snapshot,describe,reviewLines,originalRows,columnPlan,resolveColumns,reviewColumns,mapSource,read,remember,bind,attach,inherit,controls,compare,carry,clipboardTable,chooseInput,workbookKey,workbookSets,relations};
 })();
 if(typeof module!=='undefined')module.exports=StudioDataSources;

@@ -36,19 +36,24 @@
   function frameMap(frames){return frames instanceof Map?frames:new Map(Array.isArray(frames)?frames.map(frame=>[frame.id,frame]):Object.entries(frames||{}));}
   function offset(panel){const value=panel?.frameOffset;if(value===undefined)return {x:0,y:0};if(!value||!Number.isFinite(value.x)||!Number.isFinite(value.y)||Math.abs(value.x)>MAX_OFFSET||Math.abs(value.y)>MAX_OFFSET)throw Error('小图位置参数无效');return value;}
   function frameWithOffset(frame,panel){const delta=offset(panel);return {...frame,x:frame.x+delta.x,y:frame.y+delta.y};}
-  function alignPanels(state,ids,mode,{frames,bounds=null}={}){
+  function alignPanels(state,ids,mode,{frames,bounds=null,keyId=null}={}){
     if(!modes.has(mode))throw Error('对齐方向无效');
     const chosen=idsFor(state,ids);if(chosen.length<2)return {state,changed:[],skipped:[],target:null,clamped:false};
-    const indexed=frameMap(frames),items=chosen.map(id=>({id,frame:indexed.get(id),reason:lockedReason(state,id)}));if(items.some(item=>!validFrame(item.frame)))throw Error('无法测量所选小图，请重新选择');
+    const indexed=frameMap(frames),items=chosen.map(id=>({id,frame:indexed.get(id),reason:lockedReason(state,id)||(id===keyId?'key-panel':null)}));if(items.some(item=>!validFrame(item.frame)))throw Error('无法测量所选小图，请重新选择');
     const horizontal=['left','center','right'].includes(mode),axis=horizontal?'x':'y',size=horizontal?'width':'height',anchor=frame=>frame[axis]+(['right','bottom'].includes(mode)?frame[size]:['center','middle'].includes(mode)?frame[size]/2:0),editable=items.filter(item=>!item.reason),skipped=items.filter(item=>item.reason).map(({id,reason})=>({id,reason}));
     if(!editable.length)return {state,changed:[],skipped,target:null,clamped:false};
-    const reference=items.find(item=>item.reason),low=Math.min(...items.map(item=>item.frame[axis])),high=Math.max(...items.map(item=>item.frame[axis]+item.frame[size]));
+    const reference=items.find(item=>item.id===keyId)||items.find(item=>item.reason),low=Math.min(...items.map(item=>item.frame[axis])),high=Math.max(...items.map(item=>item.frame[axis]+item.frame[size]));
     let target=reference?anchor(reference.frame):['left','top'].includes(mode)?low:['right','bottom'].includes(mode)?high:(low+high)/2,clamped=false;
     if(bounds){
       const start=Number(bounds[axis]??0),extent=Number(bounds[size]);if(!Number.isFinite(start)||!Number.isFinite(extent)||extent<=0)throw Error('母版尺寸无效');
       const lead=frame=>['right','bottom'].includes(mode)?frame[size]:['center','middle'].includes(mode)?frame[size]/2:0,min=Math.max(...editable.map(item=>start+lead(item.frame))),max=Math.min(...editable.map(item=>start+extent-item.frame[size]+lead(item.frame)));
       if(min>max+EPS)throw Error('所选小图超出母版，请先调整母版尺寸');const actual=Math.max(min,Math.min(max,target));clamped=Math.abs(actual-target)>EPS;target=actual;
     }
+    // A constrained anchor cannot move. Reject the whole operation, including
+    // secondary locked frames, rather than reporting a partial translation.
+    const blocked=items.filter(item=>item.reason&&Math.abs(anchor(item.frame)-target)>EPS)
+      .map(item=>({id:item.id,difference:Math.abs(anchor(item.frame)-target)}));
+    if(blocked.length&&(bounds||keyId))return {state,changed:[],skipped,target,clamped,blocked};
     const changes=[];for(const item of editable){const delta=target-anchor(item.frame);if(Math.abs(delta)<=EPS)continue;const previous=offset(state.panels[item.id]),value={...previous,[axis]:previous[axis]+delta};if(Math.abs(value[axis])>MAX_OFFSET)throw Error('小图位置参数无效');changes.push({id:item.id,dx:horizontal?delta:0,dy:horizontal?0:delta,frameOffset:value});}
     if(!changes.length)return {state,changed:[],skipped,target,clamped};
     const next={...state,panels:{...state.panels}};for(const change of changes)next.panels[change.id]={...state.panels[change.id],frameOffset:change.frameOffset};

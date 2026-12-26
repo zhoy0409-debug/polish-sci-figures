@@ -132,6 +132,24 @@ def check_external(payload, path):
         asset = active[panel_id]
         table = asset.get("table") or {}
         src = table.get("source")
+        # Earlier projects stored the file digest directly on the table.
+        # Never infer workbook read settings, overwrite rows, or follow a saved path.
+        if src is None and table and (table.get("name") == path.name or table.get("sha256") == file_hash):
+            same_file = table.get("sha256") == file_hash
+            check = {"panel": panel_id, "file_matches": same_file, "legacy": True,
+                     "status": "metadata_missing"}
+            checks.append(check)
+            if path.suffix.lower() not in (".csv", ".tsv") or not table.get("sha256"):
+                continue
+            try:
+                rows = read_rows(path, raw=raw)[0]
+                original = table.get("rows")
+                if original and rows:
+                    check["rows_match"] = rows == original
+                    check["status"] = ("matched" if same_file else "file_changed") if rows == original else "changed"
+            except (OSError, ValueError, TypeError, IndexError):
+                check["status"] = "blocked"
+            continue
         if not isinstance(src, dict) or src.get("kind") not in ("csv", "tsv", "xlsx"):
             continue
         same_file = src.get("sha256") == file_hash
@@ -204,6 +222,7 @@ def run(args, emit, finding):
             "file_changed": ("WARN", "File bytes changed but mapped cells match. Review import choices."),
             "changed": ("FAIL", "Source cells differ from the saved project. Check local edits and refresh."),
             "blocked": ("FAIL", "Unable to verify. Review headers, mapping and workbook choices in Studio."),
+            "metadata_missing": ("FAIL", "Legacy table lacks verified import settings. Review and re-link a copy in Studio."),
             "unmatched": ("FAIL", "No active source matches this filename or file fingerprint."),
         }
         extra["sources"] = []

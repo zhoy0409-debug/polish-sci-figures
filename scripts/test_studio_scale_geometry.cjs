@@ -10,6 +10,19 @@ function image(w=1280,h=960,attrs={},parentAttrs={}){const parent=node('svg',{vi
 const config={calibration:100,length:20,size:9,thickness:1,position:'br'};
 function check(name,work){work();passed++;console.log('PASS '+name);}
 function rejects(reason,work){assert.throws(work,error=>error.code==='scale-geometry'&&error.reason===reason);}
+check('equal physical lengths use separate calibration per image and skip unknown, locked and mismatched sources',()=>{
+ const options={valid:(r,w)=>r.widthUm===w,geometry:(_id,_vi,_key,cfg)=>Scale.geometry(image(),cfg)};
+ const single=(width,patch={},locked=false)=>{
+  const record=width?{method:'ome',widthPx:1280,heightPx:960,widthUm:width,...patch}:null;
+  const base={panels:{A:{variant:0,locked,calibrationRecords:{0:{e1:record}},imageCalibrations:{0:{e1:width}}}}},before=JSON.stringify(base);
+  const plan=Scale.equalBar(base,{panelId:'A',variant:0,key:'e1'},10,options,(_,en)=>en);
+  assert.equal(JSON.stringify(base),before);return plan;
+ };
+ near(single(100).proportion,.1);near(single(50).proportion,.2);
+ assert.ok(single(null).reason);assert.ok(single(100,{widthPx:1300}).reason);
+ assert.ok(single(100,{widthUm:101}).reason);assert.ok(single(100,{},true).reason);
+ assert.ok(single(12).reason);
+});
 check('public H&E known 1280x960 dimensions: meet content width, not 600-unit letterbox',()=>{
  const img=image(),before=img.getAttribute('href'),g=Scale.geometry(img,config);near(g.fullWidth,453.3333333333333);near(g.x,73.33333333333334);near(g.w,g.fullWidth);near(g.h,340);near(g.len,90.66666666666666);near(g.left+g.boxW+g.pad,g.x+g.w);assert.equal(img.getAttribute('href'),before);assert.deepEqual(config,{calibration:100,length:20,size:9,thickness:1,position:'br'});
 });

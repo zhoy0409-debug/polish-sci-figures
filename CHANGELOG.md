@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v1.11.0 — Figure Studio 0.7.0
+
+- Protect conflicting edits, compare revisions, pin commands and check alignment feasibility.
+- Trace linked charts and refresh a workbook across worksheets. Accept dropped tables and clipboard choices.
+- Repair channel assignments, revisit source fields and apply calibrated bars across compatible images.
+- Share manual review progress across preflight and paper views, save templates and style presets.
+- Report Node.js availability, support per-panel views and verify legacy CSV sources.
+
 ## v1.10.0 — Figure Studio 0.6.0
 
 - Review source column changes before updating linked panels. Compare embedded rows with explicit local files using replay --source.

@@ -45,5 +45,11 @@
 #visionDialog section{display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px;min-width:0;min-height:0}
 #visionDialog section div{background:white;overflow:auto;overscroll-behavior:contain}
 #visionDialog img{display:block;object-fit:contain;max-width:none}
+.manual-checks{border-inline-start:3px solid var(--fs-accent);padding:8px 12px;background:var(--fs-surface-2);margin-block:10px;font-size:13px;line-height:1.55}
+.manual-checks summary{font-weight:600;cursor:pointer;color:var(--fs-accent-text)}
+.manual-checks>div{border-top:1px solid var(--fs-stroke-subtle);padding-block:8px}
+:is(.studio-paper,.quality-workspace) .manual-checks label{display:flex;gap:7px;align-items:flex-start;white-space:normal;cursor:pointer;overflow-wrap:anywhere}
+:is(.studio-paper,.quality-workspace) .manual-checks input[type=checkbox]{flex:none;width:16px;height:16px;margin-top:2px}
+:is(.studio-paper,.quality-workspace) .manual-checks input[type=text]{width:100%;min-width:0;box-sizing:border-box;margin:5px 0}
 #visionDialog footer{font-size:12px;color:var(--fs-text-secondary);padding:8px 14px 13px}
 @media(max-width:660px){#visionDialog .vision-pair{grid-template-columns:1fr;grid-template-rows:repeat(2,minmax(0,1fr))}}

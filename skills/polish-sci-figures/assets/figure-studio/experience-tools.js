@@ -445,16 +445,75 @@ const StudioExperienceTools=(()=>{
       const categoryBar=doc.createElement('div');categoryBar.className='command-categories';categoryBar.setAttribute('role','group');categoryBar.setAttribute('aria-label',t('功能分类','Function categories'));
       const results=doc.createElement('div');results.className='command-results';results.setAttribute('aria-label',t('检索结果','Search results'));let currentCategory='common';
       const common=['discovery','fonts','border','rectify','layout','review','export','usage-guide'];
+      const byId=id=>doc.getElementById(id);
+      const showKeys=()=>{
+        const dialog=doc.createElement('dialog'),title=doc.createElement('h2');
+        title.textContent=t('常用快捷键','Keyboard shortcuts');dialog.append(title);
+        for(const [key,zh,eng]of [['Ctrl / ⌘ K','功能检索','Find a function'],['↑ ↓ / Enter','选择或打开检索结果','Select or launch a result'],['Ctrl / ⌘ Z','撤销','Undo'],['F2','编辑选中文字','Edit selected text'],['← ↑ ↓ →','微调选中对象','Nudge selection'],['Esc','退出当前操作','Cancel current operation']]){
+          const line=doc.createElement('p'),kbd=doc.createElement('kbd');kbd.textContent=key;line.append(kbd,'　'+t(zh,eng));dialog.append(line);
+        }
+        const close=doc.createElement('button');close.textContent=t('关闭','Close');close.onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();dialog.append(close);doc.body.append(dialog);dialog.showModal();
+      };
+      const reviewTask=id=>{
+        if(byId('qualityWorkspace')?.hidden!==false)byId('openQualityWorkspace')?.click();
+        const el=byId(id);if(!el)return;
+        if(id==='figureCaption'){el.open=true;el.scrollIntoView?.({block:'nearest'});el.querySelector('summary')?.focus();}else el.click();
+      };
+      const activate=id=>{
+        const el=byId(id);
+        if(el&&!el.disabled)return el.click();
+        host.say(el?.title||t('请先选择适用的小图或数据表。','Select a compatible panel or table first.'));
+      };
+      const dedicated=[
+        ['paint-figure','style','整图格式刷','Chart style painter','图表格式刷 格式刷 复制样式 复制格式 copy style format painter',()=>activate('chartStylePainter')],
+        ['relations','data','多图联动与数据关系','Linked figures & data sources','多图联动 多图数据联动 数据联动 工作簿关系 关联图 数据源 linked charts',()=>activate('openDataRelations')],
+        ['refresh-source','data','从文件刷新','Refresh from file','更新 Excel 更新Excel 刷新数据 更换数据源 更换数据 refresh data update excel update data',()=>byId('refreshDataSource')&&!byId('refreshDataSource').disabled?activate('refreshDataSource'):activate('openDataRelations')],
+        ['swap-image','image','替换当前小图','Replace current panel','换图 替换图片 换图片 replace image',()=>activate('importImage')],
+        ['vision','export','灰度与色觉预览','Grayscale & colour vision preview','灰度预览 灰度 色盲 色觉预览 色盲模拟 color blindness grayscale preview',()=>reviewTask('qualityVision')],
+        ['caption','export','图注、正文与返修','Caption and manuscript review','图注 图例说明 返修 figure caption',()=>reviewTask('figureCaption')],
+        ['shortcuts','project','常用快捷键','Keyboard shortcuts','快捷键 快捷操作 shortcuts hotkeys',showKeys],
+        ['handoff','project','小图来源与可编辑范围','Panel sources & editability','来源追溯 交接 可编辑性 handoff provenance',()=>activate('panelHandoff')]
+      ].map(([id,category,zh,en,terms,run])=>({id,category,zh,en,terms,run,dialogOnly:true}));
+      const aliases={'scale-bar':['加比例尺','比例尺','同一倍率','标尺','添加比例尺','插入标尺','scale bar','scalebar','add scale bar'],review:['自动检查','投稿检查','投稿预检','preflight','图形质检'],discovery:['导入 excel','导入excel','excel','excel 导入','import excel'],inset:['放大局部','局部放大'],'history-undo':['返回上一步','撤销','undo'],'object-align':['对齐','等间距','等距','align','distribute'],'paper-figures':['批量导出','batch export'],vision:['灰度预览','色盲','色觉','色盲模拟','color blindness'],'refresh-source':['更新 excel','刷新数据','update data','更换数据'],'paint-figure':['整图格式刷','格式刷','图表格式刷']};
+      const key='figure-studio:favorite-commands',pins=new Set();
+      try{for(const id of JSON.parse(localStorage.getItem(key)||'[]'))if(typeof id==='string')pins.add(id);}catch{}
+      const pin=doc.createElement('button');pin.type='button';pin.id='editCommandPins';pin.textContent=t('固定常用','Pin favourites');
+      let pinning=false;pin.setAttribute('aria-pressed','false');
+      pin.onclick=()=>{pinning=!pinning;pin.setAttribute('aria-pressed',String(pinning));pin.textContent=pinning?t('完成固定','Done'):t('固定常用','Pin favourites');paint();input.focus();};
+      header.insertBefore(pin,header.lastElementChild);
+      const normalize=x=>x.toLowerCase().replace(/[\s…]+/g,'');
+      const catalog=[...dedicated,...actions];
       const paint=()=>{const q=input.value.trim().toLowerCase(),words=q.split(/\s+/);results.replaceChildren();
         for(const b of categoryBar.children)b.setAttribute('aria-pressed',String(!q&&b.dataset.category===currentCategory));
-        const score=a=>{const label=(a.zh+' '+a.en).toLowerCase(),text=label+' '+a.terms.toLowerCase();return label.includes(q)?3:words.every(w=>text.includes(w))?2:a.terms.split(' ').filter(w=>w.length>1).some(w=>q.includes(w))?1:0;};
-        const found=actions.filter(a=>q?score(a)>0:currentCategory==='common'?common.includes(a.id):a.category===currentCategory);if(q)found.sort((a,b)=>score(b)-score(a));
+        const term=normalize(q),context=host.context?.()||{};
+        const score=a=>{
+          const exact=[a.zh,a.en,...(aliases[a.id]||[])].some(v=>normalize(v)===term);
+          const label=(a.zh+' '+a.en).toLowerCase(),text=label+' '+a.terms.toLowerCase();
+          const value=exact?100:label.includes(q)?70:words.every(w=>text.includes(w))?50:a.terms.toLowerCase().split(' ').some(w=>w.length>1&&q.includes(w))?10:0;
+          return value+(value&&context.image&&a.category==='image'?1:0);
+        };
+        const found=catalog.filter(a=>q?score(a)>0:currentCategory==='common'?common.includes(a.id)||pins.has(a.id):a.category===currentCategory);
+        found.sort((a,b)=>(q?score(b)-score(a):0)||Number(pins.has(b.id))-Number(pins.has(a.id)));
         const matches=workbench?(()=>{const rows=new Map();for(const a of found){const item=workbench.menus.find(x=>x.aliases.includes(a.id)),id=item?.id||a.id;if(!rows.has(id))rows.set(id,{...(item?.action||a),id,category:item?.owner||a.category,run:a.run});}return [...rows.values()];})():found;
         const preferred=colorAliases.has(q)?colorAction(host.context?.().color,q==='改色'):null;
         if(preferred)matches.unshift(preferred);
-        const orderedCategories=preferred?[...categories.filter(c=>c[0]===preferred.category),...categories.filter(c=>c[0]!==preferred.category)]:categories;
-        for(const [id,zh,eng]of orderedCategories){const items=matches.filter(a=>a.category===id);if(!items.length)continue;const group=doc.createElement('section');group.className='command-category-results';const heading=doc.createElement('h3');heading.textContent=t(zh,eng);group.append(heading);
-          for(const a of items){const b=button('',a,'command-'+a.id),name=doc.createElement('strong');name.textContent=en()?a.en:a.zh;b.setAttribute('aria-label',name.textContent);b.append(name);const key={ 'history-undo':'Ctrl Z','history-redo':'Ctrl Y' }[a.id];if(key){const hint=doc.createElement('kbd');hint.textContent=key;b.append(hint);}group.append(b);}results.append(group);}
+        const sections=[];
+        if(q||currentCategory==='common'&&pins.size){
+          for(const action of matches){
+            if(sections.at(-1)?.id!==action.category)sections.push({id:action.category,items:[]});
+            sections.at(-1).items.push(action);
+          }
+        }else for(const [id] of categories)sections.push({id,items:matches.filter(a=>a.category===id)});
+        for(const {id,items}of sections){if(!items.length)continue;const [,zh,eng]=categories.find(c=>c[0]===id);const group=doc.createElement('section');group.className='command-category-results';const heading=doc.createElement('h3');heading.textContent=t(zh,eng);group.append(heading);
+          for(const a of items){const b=button('',a,'command-'+a.id),name=doc.createElement('strong');name.textContent=en()?a.en:a.zh;b.setAttribute('aria-label',name.textContent);b.append(name);
+            b.classList.toggle('command-starred',pins.has(a.id));
+            if(pinning){
+              b.setAttribute('aria-pressed',String(pins.has(a.id)));b.classList.add('command-pin-mode');
+              b.onclick=()=>{if(pins.has(a.id))pins.delete(a.id);else pins.add(a.id);
+                try{localStorage.setItem(key,JSON.stringify([...pins]));}catch{host.say(t('当前环境无法保存偏好。','Preferences are unavailable.'));}
+                paint();byId(b.id)?.focus();};
+            }
+            const shortcut={ 'history-undo':'Ctrl Z','history-redo':'Ctrl Y' }[a.id];if(shortcut){const hint=doc.createElement('kbd');hint.textContent=shortcut;b.append(hint);}group.append(b);}results.append(group);}
         if(!matches.length){const p=doc.createElement('p');p.textContent=t('未找到；试试“边框”“查重”“坐标轴”，或点击上方分类。','No matches; try border, duplicates or axis, or choose a category.');results.append(p);}
       };
       for(const [id,zh,eng]of [['common','常用','Common'],...categories]){const b=doc.createElement('button');b.type='button';b.dataset.category=id;b.textContent=t(zh,eng);b.onclick=()=>{currentCategory=id;input.value='';paint();};categoryBar.append(b);}

@@ -44,3 +44,11 @@ The following command checks the column roles and group order and prints a plott
 ```bash
 python sci_figures.py route docs/media/demo-observations.csv --structure group-comparison --group group --value value --unit unit --design independent --order Control,Treatment --font "DejaVu Sans" --outdir results/first-figure
 ```
+
+## 核对示例来源 / Check the sample source
+
+在完整套件根目录运行以下命令，检查内嵌分析和配套 CSV。This read-only check compares the saved analysis and the original data.
+
+```sh
+python sci_figures.py replay demo/first-figure/first-figure.json --source docs/media/demo-observations.csv --json
+```
