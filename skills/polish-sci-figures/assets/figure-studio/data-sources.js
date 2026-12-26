@@ -77,8 +77,80 @@ const StudioDataSources=(()=>{
    const rules=s=>[s.kind,s.sheet,s.headerRow,s.choices];
    if(!same(rules(old),rules(incoming)))result.push(text.rules());
   }
+  if(incoming?.mapping){
+   const {headers,targets,indices,ignored}=incoming.mapping;
+   result.push(t('本次列对应 · ','Columns · ')+targets.map((name,i)=>headers[indices[i]]+' → '+name).join(' / '));
+   if(ignored.length)result.push(t('未导入 · ','Excluded · ')+ignored.join(' / '));
+  }
   if(same(originalRows(asset),sourceRows))result.push(text.nochange());
   return result;
+ }
+ // Project incoming cells into the exact order expected by the confirmed recipe.
+ // No matching by fuzzy spelling, column position or inferred data type.
+ function columnPlan(previous,rows,saved){
+  const targets=previous[0],names=rows[0],valid=header=>Array.isArray(header)&&header.length&&header.every(v=>typeof v==='string'&&v.trim())&&new Set(header).size===header.length;
+  if(!valid(targets)||!valid(names)||rows.some(r=>r.length!==names.length))
+   throw Error(t('无法映射重复、空白或列数不一致的表头。','Mapping requires unique non-empty headers and consistent row widths.'));
+  const prior=same(saved?.headers,names)&&same(saved?.targets,targets)&&Array.isArray(saved?.indices)?saved.indices:[];
+  const indices=targets.map((name,i)=>names.includes(name)?names.indexOf(name):Number.isInteger(prior[i])&&names[prior[i]]!==undefined?prior[i]:-1);
+  return {targets,names,indices};
+ }
+ function resolveColumns(previous,rows,indices){
+  const {targets,names}=columnPlan(previous,rows);
+  if(!Array.isArray(indices)||indices.length!==targets.length||indices.some(i=>!Number.isInteger(i)||i<0||i>=names.length)||new Set(indices).size!==targets.length)
+   throw Error(t('每个原字段都需对应不同的新列，缺列或重复使用同一列时无法继续。','Each project field needs a different source column. Resolve missing or repeated assignments.'));
+  return {rows:[targets.slice(),...rows.slice(1).map(row=>indices.map(i=>row[i]))],
+   mapping:{headers:names.slice(),targets:targets.slice(),indices:indices.slice(),ignored:names.filter((_,i)=>!indices.includes(i))}};
+ }
+ async function reviewColumns(asset,input){
+  const previous=originalRows(asset),rows=input.rows;
+  const {targets,names,indices}=columnPlan(previous,rows,asset.table.source?.mapping);
+  if(same(targets,names))return input;
+  const doc=document,dialog=doc.createElement('dialog');dialog.id='sourceColumnDialog';dialog.className='column-review';
+  dialog.setAttribute('aria-labelledby','sourceColumnTitle');
+  function el(tag,parent,value,cls){
+   const n=doc.createElement(tag);if(cls)n.className=cls;
+   n.textContent=value||'';parent.append(n);return n;
+  }
+  const header=el('header',dialog);
+  el('h2',header,t('刷新前核对列对应关系','Review column mapping')).id='sourceColumnTitle';
+  el('p',header,t('按列名匹配。改名的列需逐一核对，样例取自前两行。确认后仍会预览数据与重算结果。','Matched by name. Review renamed columns and samples from the first two rows. Data and analysis changes are reviewed next.'));
+  const body=el('div',dialog,null,'column-list'),fields=[];
+  const sample=(source,i)=>source.slice(1,3).map(row=>String(row[i]??'').slice(0,65)||t('空','empty')).join(' · ');
+  for(const [i,name]of targets.entries()){
+   const row=el('div',body,null,'column-pair'),left=el('div',row),right=el('div',row);
+   el('strong',left,name);el('small',left,sample(previous,i));
+   const sel=el('select',right);sel.dataset.field=i;sel.setAttribute('aria-label',name);
+   sel.add(new Option(t('请选择新表中的列','Select a source column'),'-1'));
+   for(const [j,label]of names.entries())sel.add(new Option(label,String(j)));
+   sel.value=String(indices[i]);const hint=el('small',right);
+   sel.onchange=()=>{indices[i]=+sel.value;refresh();};fields.push({row,hint,sel});
+  }
+  const footer=el('footer',dialog),summary=el('p',footer);summary.setAttribute('role','status');
+  const cancel=el('button',footer,t('取消','Cancel')),proceed=el('button',footer,t('确认对应关系','Confirm mapping'),'primary');
+  proceed.id='sourceMapApply';cancel.onclick=()=>dialog.close();
+  let resolved;
+  function refresh(){
+   for(const [i,{row,hint,sel}]of fields.entries()){
+    const k=indices[i],bad=k<0||indices.indexOf(k)!==indices.lastIndexOf(k);
+    row.classList.toggle('unmatched',bad);sel.setAttribute('aria-invalid',String(bad));
+    hint.textContent=k<0?t('未匹配','Unmatched'):(names[k]!==targets[i]?t('改名 · ','Renamed · '):'')+sample(rows,k);
+   }
+   try{
+    const {mapping}=resolveColumns(previous,[names],indices);
+    summary.textContent=mapping.ignored.length?t('本次不导入 ','Excluded this time ')+mapping.ignored.join(' · '):t('全部字段已对应。','All columns assigned.');
+    proceed.disabled=false;
+   }catch(e){summary.textContent=e.message;proceed.disabled=true;}
+  }
+  proceed.onclick=()=>{resolved=resolveColumns(previous,rows,indices);dialog.close();};
+  refresh();doc.body.append(dialog);
+  try{
+   const closed=new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
+   dialog.showModal();await closed;
+   if(!resolved)return null;
+   const {mapping,rows:projected}=resolved;
+   return {rows:projected,source:{...input.source,rawRowsSha256:input.source.rowsSha256,mapping,rowsSha256:await digest(JSON.stringify(projected))}};
+  }finally{dialog.remove();}
  }
  function mapSource(asset,sourceRows,registry,engine=ResearchDiscovery){
   const previous=originalRows(asset),d=discovery(asset);
@@ -100,7 +172,8 @@ const StudioDataSources=(()=>{
   if(/\.xlsx$/i.test(file.name)){
    return new Promise(resolve=>{
     const box=document.createElement('dialog');box.id='sourceWorkbookDialog';
-    const chooser={file,previous:asset.table.source,done:value=>{result=value;box.close();}};
+    const previous=asset.table.source;
+    const chooser={file,previous,headers:previous?.mapping?.headers||originalRows(asset)[0],done:value=>{result=value;box.close();}};
     let result=null;
     const controller=FigureDiscoveryUI.mount(box,{...api,dockContainer:document.body,chooser});
     box.addEventListener('close',()=>{controller.destroy();box.remove();resolve(result);},{once:true});
@@ -187,6 +260,6 @@ const StudioDataSources=(()=>{
  function carry(previous,rows){
   if(previous&&drafts.has(previous)&&!drafts.has(rows))drafts.set(rows,drafts.get(previous));
  }
- return {text,digest,delimiter,decode,snapshot,describe,reviewLines,originalRows,mapSource,read,remember,attach,inherit,controls,compare,carry};
+ return {text,digest,delimiter,decode,snapshot,describe,reviewLines,originalRows,columnPlan,resolveColumns,reviewColumns,mapSource,read,remember,attach,inherit,controls,compare,carry};
 })();
 if(typeof module!=='undefined')module.exports=StudioDataSources;

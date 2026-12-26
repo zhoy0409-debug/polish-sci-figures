@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v1.10.0 — Figure Studio 0.6.0
+
+- Review source column changes before updating linked panels. Compare embedded rows with explicit local files using replay --source.
+- Inspect crop-aware fluorescence histograms, preview clipped pixels and render grayscale channel panels with a colour merge.
+- Add synchronized grayscale and colour vision previews and verify batch SVG, PNG and TIFF outputs in Paper figures.
+
 ## v1.9.0 — Figure Studio 0.5.0
 
 - Review spreadsheet import decisions, select updated local sources, refresh linked charts and replay supported analyses from saved project data.

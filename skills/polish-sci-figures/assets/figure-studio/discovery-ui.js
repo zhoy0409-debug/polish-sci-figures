@@ -193,7 +193,7 @@ const FigureDiscoveryUI=(()=>{
    workbook.review=null;workbook.previewRows=null;workbook.choices=null;
    status.textContent='';
   }
-  async function readSheet(choices,focusId){
+  async function readSheet(choices,focusId,priorHeaders){
    resetSheet();
    workbook.choices=choices;
    const ticket=sourceRevision,header=Number(headerRow.value);
@@ -205,6 +205,20 @@ const FigureDiscoveryUI=(()=>{
    try{
     const data=await api.readWorkbook(workbook.file,{action:'inspect',sheet:sheet.value,headerRow:header,...(choices?{choices}:{})});
     if(destroyed||ticket!==sourceRevision)return;
+    // Zero-padding rules refer to physical workbook positions. A renamed or
+    // moved column must never inherit the previous occupant's identifier rule.
+    if(priorHeaders&&choices?.ids){
+     const active=data.review?.padded||[],kept={};
+     for(const field of active){
+      const {column,name}=field,prior=priorHeaders[column-1];
+      if(prior&&prior===name&&choices.ids[column])kept[column]=choices.ids[column];
+     }
+     if(Object.keys(kept).length!==Object.keys(choices.ids).length){
+      const corrected={...choices};
+      if(Object.keys(kept).length)corrected.ids=kept;else delete corrected.ids;
+      return readSheet(corrected,focusId);
+     }
+    }
     workbook.review=data.review;workbook.previewRows=data.previewRows;
     if(data.issue){workbook.issue=data.issue;workbook.preview=data.preview||[];showSample(workbook.preview,data.issue);return;}
     const source=await api.snapshotSource?.(data.rows,workbook.file,workbook);
@@ -244,7 +258,7 @@ const FigureDiscoveryUI=(()=>{
      // must be reviewed again, even if the filename is identical.
      const choices=known?copy(previous.choices||{}):undefined;
      if(choices)delete choices.formulas;
-     if(sheet.value)await readSheet(choices);
+     if(sheet.value)await readSheet(choices,null,api.chooser?.headers);
      return;
     }
     const data=api.parse(await (api.decodeFile?api.decodeFile(file):file.text()),file.name);

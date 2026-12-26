@@ -11,14 +11,19 @@ import json
 import math
 import os
 import tempfile
+from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 from xml.sax.saxutils import escape
 
 import numpy as np
-import pandas as pd
 from PIL import Image, ImageDraw, ImageFont
 
+if TYPE_CHECKING:
+    import pandas as pd
 
+
+@lru_cache(maxsize=1)
 def _ensure_mpl_config_dir() -> None:
     repo_root = Path(__file__).resolve().parents[3]
     for candidate in (
@@ -34,10 +39,6 @@ def _ensure_mpl_config_dir() -> None:
         except OSError:
             continue
 
-
-_ensure_mpl_config_dir()
-
-import matplotlib.font_manager as fm
 
 LOCKED_COLUMNS = ["um_per_pixel", "display_min", "display_max", "gamma", "lut", "scale_bar_um"]
 DEFAULT_FONT = "Arial"
@@ -65,6 +66,8 @@ def clean_scalar(value, default=None):
 
 
 def validate_manifest(df: pd.DataFrame, manifest: Path, require_scale: bool) -> pd.DataFrame:
+    import pandas as pd
+
     required = {"file", "output_name"}
     missing = required - set(df.columns)
     if missing:
@@ -185,6 +188,11 @@ def font_audit(requested: str, actual: str, font_path: str | None,
 
 def find_font(size: int, requested: str = DEFAULT_FONT,
               allow_fallback: bool = False) -> tuple[ImageFont.ImageFont, dict]:
+    # Pixel-only TIFF previews share apply_display. They should never scan
+    # system fonts or create a Matplotlib cache just to render an array.
+    _ensure_mpl_config_dir()
+    import matplotlib.font_manager as fm
+
     try:
         path = fm.findfont(fm.FontProperties(family=requested), fallback_to_default=False)
         actual = requested
@@ -332,6 +340,8 @@ def standardize(manifest: Path, outdir: Path, target_width: int | None = None,
                 panel_width_mm: float | None = None, font: str = DEFAULT_FONT,
                 allow_font_fallback: bool = False,
                 fit_box_mm: tuple[float, float] | None = None) -> list[dict]:
+    import pandas as pd
+
     raw = pd.read_csv(manifest)
     row_scale = "scale_bar_um" in raw and pd.to_numeric(raw["scale_bar_um"], errors="coerce").notna().any()
     df = validate_manifest(raw, manifest, require_scale=scale_bar_um is not None or row_scale)

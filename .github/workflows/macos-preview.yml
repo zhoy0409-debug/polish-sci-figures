@@ -9,13 +9,13 @@ on:
         default: both
         options: [both, arm64, x86_64]
   push:
-    branches: [release-v1.9.0, codex/macos-local-preview, codex/skill-suite-1.6.0]
+    branches: [release-v1.10.0, codex/macos-local-preview, codex/skill-suite-1.6.0]
     paths:
       - 'desktop/**'
       - 'skills/**'
       - 'sci_figures.py'
       - 'scripts/build_release.py'
-      - 'docs/release-notes-v1.9.0.md'
+      - 'docs/release-notes-v1.10.0.md'
       - 'requirements.txt'
       - 'scripts/run_macos_browser_acceptance.py'
       - 'scripts/macos_window_probe.swift'
@@ -25,12 +25,12 @@ permissions:
   contents: read
 
 jobs:
-  preview:
-    name: Local macOS preview (${{ matrix.arch }})
+  build:
+    name: Build macOS candidate (${{ matrix.arch }})
     runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 95
     concurrency:
-      group: mac-preview-${{ github.ref }}-${{ matrix.arch }}
+      group: mac-build-${{ github.ref }}-${{ matrix.arch }}
       cancel-in-progress: true
     strategy:
       fail-fast: false
@@ -47,23 +47,15 @@ jobs:
       OMP_NUM_THREADS: "1"
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - name: Restore downloads for this architecture
         uses: actions/cache@v4
         with:
           path: |
             .cache/brew/downloads
             .cache/pip
-            .cache/mac-npm
           key: fs-mac15-${{ matrix.arch }}-py312-${{ hashFiles('desktop/requirements-build.txt', 'requirements.txt', '.github/workflows/macos-preview.yml') }}
           restore-keys: |
             fs-mac15-${{ matrix.arch }}-py312-
-      - name: Install headed browser acceptance runtime
-        run: |
-          npm install --prefix .cache/mac-browser --cache .cache/mac-npm --prefer-offline --ignore-scripts --no-audit --no-fund --save-exact playwright@1.62.1
-          node .cache/mac-browser/node_modules/playwright/cli.js install chromium webkit
       - name: Install native Python and matching Tk
         shell: bash
         run: |
@@ -92,21 +84,13 @@ jobs:
           .venv-macos/bin/python desktop/test_figure_studio_app.py
       - name: Build bundle, audit native libraries, run frozen local self-test, and zip
         run: .venv-macos/bin/python desktop/build_macos.py --arch ${{ matrix.arch }}
-      - name: Validate unexpected-permission detector with the retained 0.2.6 screenshot
-        run: |
-          swift scripts/macos_window_probe.swift --image scripts/fixtures/macos-local-network-prompt.png > .cache/mac-browser/prompt-detector.json
-          .venv-macos/bin/python -c 'import json; assert json.load(open(".cache/mac-browser/prompt-detector.json"))["localNetworkPromptDetected"]'
-      - name: Native window and headed editing, save/reopen, undo and repeated movement latency
-        env:
-          NODE_PATH: ${{ github.workspace }}/.cache/mac-browser/node_modules
-        run: |
-          .venv-macos/bin/python scripts/run_macos_browser_acceptance.py --app "dist/macos/${{ matrix.arch }}/Figure Studio.app" --out ".cache/desktop-macos-${{ matrix.arch }}/gui"
-      - name: Collect preview only after successful checks
+      - name: Stage the self-tested bundle for native acceptance
         uses: actions/upload-artifact@v4
         with:
           overwrite: true
-          name: figure-studio-macos-${{ matrix.arch }}-unsigned-preview
-          retention-days: 14
+          name: figure-studio-macos-${{ matrix.arch }}-pending-acceptance
+          retention-days: 3
+          compression-level: 0
           if-no-files-found: error
           path: |
             dist/macos/${{ matrix.arch }}/*-Preview.zip
@@ -117,13 +101,92 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           overwrite: true
-          name: figure-studio-macos-${{ matrix.arch }}-diagnostics
+          name: figure-studio-macos-${{ matrix.arch }}-build-diagnostics
           retention-days: 14
           if-no-files-found: ignore
           path: |
             .cache/desktop-macos-${{ matrix.arch }}/*.log
             .cache/desktop-macos-${{ matrix.arch }}/native-audit.json
             .cache/desktop-macos-${{ matrix.arch }}/self-test-output/
+
+  preview:
+    needs: build
+    name: Local macOS preview (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
+    timeout-minutes: 45
+    concurrency:
+      group: mac-preview-${{ github.ref }}-${{ matrix.arch }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.architecture == 'arm64' && '["arm64"]' || inputs.architecture == 'x86_64' && '["x86_64"]' || '["arm64","x86_64"]') }}
+    # Validate the actual distributable in an isolated desktop session. Failed
+    # GUI jobs can be rerun without recompiling Homebrew or changing the binary.
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/installed-browsers
+      EXPECTED_ARCH: ${{ matrix.arch }}
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: figure-studio-macos-${{ matrix.arch }}-pending-acceptance
+          path: dist/macos/${{ matrix.arch }}
+      - name: Verify checksum, extract and check native signature
+        working-directory: dist/macos/${{ matrix.arch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          files=( *-"$EXPECTED_ARCH"-Preview.zip )
+          test "${#files[@]}" = 1
+          test -f "${files[0]}"
+          test "$(shasum -a 256 "${files[0]}")" = "$(cat SHA256SUMS.txt)"
+          /usr/bin/ditto -x -k "${files[0]}" .
+          /usr/bin/codesign --verify --deep --strict "Figure Studio.app"
+          /usr/bin/lipo -archs "Figure Studio.app/Contents/MacOS/Figure Studio" | grep -w "$EXPECTED_ARCH"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install headed browser acceptance runtime
+        run: |
+          npm install --prefix .cache/mac-browser --cache .cache/mac-npm --prefer-offline --ignore-scripts --no-audit --no-fund --save-exact playwright@1.62.1
+          node .cache/mac-browser/node_modules/playwright/cli.js install chromium webkit
+      - name: Validate unexpected-permission detector with the retained 0.2.6 screenshot
+        run: |
+          swift scripts/macos_window_probe.swift --image scripts/fixtures/macos-local-network-prompt.png > .cache/mac-browser/prompt-detector.json
+          python3 -c 'import json; assert json.load(open(".cache/mac-browser/prompt-detector.json"))["localNetworkPromptDetected"]'
+      - name: Native window and headed editing, save/reopen, undo and repeated movement latency
+        env:
+          NODE_PATH: ${{ github.workspace }}/.cache/mac-browser/node_modules
+        run: |
+          set -eo pipefail
+          mkdir -p ".cache/desktop-macos-${{ matrix.arch }}"
+          python3 scripts/run_macos_browser_acceptance.py --app "dist/macos/${{ matrix.arch }}/Figure Studio.app" --out ".cache/desktop-macos-${{ matrix.arch }}/gui" 2>&1 | tee ".cache/desktop-macos-${{ matrix.arch }}/acceptance.log"
+      - name: Collect preview only after successful checks
+        uses: actions/upload-artifact@v4
+        with:
+          overwrite: true
+          name: figure-studio-macos-${{ matrix.arch }}-unsigned-preview
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            dist/macos/${{ matrix.arch }}/*-Preview.zip
+            dist/macos/${{ matrix.arch }}/SHA256SUMS.txt
+            dist/macos/${{ matrix.arch }}/MACOS-PREVIEW.txt
+      - name: Collect native acceptance diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          overwrite: true
+          name: figure-studio-macos-${{ matrix.arch }}-diagnostics
+          retention-days: 14
+          if-no-files-found: ignore
+          path: |
+            .cache/desktop-macos-${{ matrix.arch }}/acceptance.log
             .cache/desktop-macos-${{ matrix.arch }}/gui/result.json
             .cache/desktop-macos-${{ matrix.arch }}/gui/native-window.*
             .cache/desktop-macos-${{ matrix.arch }}/gui/macos-desktop.png

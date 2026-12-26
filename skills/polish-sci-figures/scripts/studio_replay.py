@@ -1,4 +1,4 @@
-"""Read-only comparison of active project recipes using embedded tables only."""
+"""Replay embedded data and optionally compare explicit local source files."""
 from __future__ import annotations
 
 import contextlib
@@ -112,11 +112,82 @@ def replay(payload):
     return results
 
 
+def check_external(payload, path):
+    """Compare an explicitly supplied local file with the relevant active panels.
+
+    This report never follows filenames from the project, emits cell contents
+    or substitutes fresh rows into the analysis being replayed.
+    """
+    from table_input import Worksheet, read_rows
+    if not path.is_file() or path.stat().st_size > 2_000_000 or path.suffix.lower() not in {".xlsx", ".csv", ".tsv"}:
+        raise ValueError("Choose a local CSV, TSV or XLSX file up to 2 MB.")
+    raw = path.read_bytes()
+    file_hash = hashlib.sha256(raw).hexdigest()
+    project = payload.get("project", payload)
+    state = payload.get("state", project.get("initialState"))
+    active = {a["id"]: a for a in project["panels"] if a["id"] in state["order"]}
+    checks = []
+    reads = {}
+    for panel_id in state["order"]:
+        asset = active[panel_id]
+        table = asset.get("table") or {}
+        src = table.get("source")
+        if not isinstance(src, dict) or src.get("kind") not in ("csv", "tsv", "xlsx"):
+            continue
+        same_file = src.get("sha256") == file_hash
+        if not same_file and src.get("name") != path.name:
+            continue
+        check = {"panel": panel_id, "file_matches": same_file}
+        checks.append(check)
+        try:
+            if src["kind"] != path.suffix[1:].lower():
+                raise ValueError("Unexpected file type.")
+            sheet = None
+            options = {}
+            if src["kind"] == "xlsx":
+                sheet = src["sheet"]
+                options = {"headerRow": src["headerRow"], "choices": src.get("choices", {})}
+                if not isinstance(sheet, str) or not isinstance(options["choices"], dict):
+                    raise ValueError("Invalid workbook settings.")
+            key = json.dumps([sheet, options], sort_keys=True)
+            if key not in reads:
+                reads[key] = read_rows(path, Worksheet(sheet, options), raw=raw)[0]
+            rows = reads[key]
+            mapped = src.get("mapping")
+            if mapped is not None:
+                targets, indices = mapped["targets"], mapped["indices"]
+                if (rows[0] != mapped["headers"] or not isinstance(indices, list)
+                        or not isinstance(targets, list) or not targets or len(indices) != len(targets)
+                        or not all(isinstance(v, str) and v.strip() for v in targets)
+                        or len(set(targets)) != len(targets)
+                        or not all(type(i) is int and 0 <= i < len(rows[0]) for i in indices)
+                        or len(set(indices)) != len(indices)):
+                    raise ValueError("Review source mapping.")
+                rows = [targets, *([row[i] for i in indices] for row in rows[1:])]
+            discovery = asset.get("discovery") or {}
+            original = table["rows"]
+            if discovery.get("tableKey") == table.get("sha256") and discovery.get("sourceRows"):
+                original = discovery["sourceRows"]
+            if not original or original[0] != rows[0] or src.get("rowsSha256") != digest(original):
+                raise ValueError("Inconsistent source or headers.")
+            check["rows_match"] = rows == original
+            check["source_rows"] = len(rows) - 1
+            check["embedded_rows"] = len(original) - 1
+            if rows != original:
+                check["status"] = "changed"
+            else:
+                check["status"] = "matched" if same_file else "file_changed"
+        except (ValueError, KeyError, AttributeError, TypeError, IndexError, ArithmeticError, OSError):
+            check["status"] = "blocked"
+    return checks or [{"panel": None, "status": "unmatched"}]
+
+
 def run(args, emit, finding):
     path = Path(args.project)
     if path.stat().st_size > 200_000_000:
         raise ValueError("Project exceeds 200 MB")
-    results = replay(json.loads(path.read_text(encoding="utf-8-sig")))
+    payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    results = replay(payload)
     items = []
     for result in results:
         status = result["status"]
@@ -126,4 +197,21 @@ def run(args, emit, finding):
                              "REPLAY_" + status.upper(), result["id"], message, manual_review=status == "skipped"))
     if all(r["status"] == "skipped" for r in results):
         items.append(finding("FAIL", "REPLAY_EMPTY", "Project", "No comparable analyses"))
-    return emit(items, args.json, {"panels": results, "scope": "active embedded recipes and analysis records"})
+    extra = {"panels": results, "scope": "active embedded recipes and analysis records"}
+    if getattr(args, "source", None):
+        descriptions = {
+            "matched": ("PASS", "Source file and mapped cells match."),
+            "file_changed": ("WARN", "File bytes changed but mapped cells match. Review import choices."),
+            "changed": ("FAIL", "Source cells differ from the saved project. Check local edits and refresh."),
+            "blocked": ("FAIL", "Unable to verify. Review headers, mapping and workbook choices in Studio."),
+            "unmatched": ("FAIL", "No active source matches this filename or file fingerprint."),
+        }
+        extra["sources"] = []
+        for index, supplied in enumerate(args.source, 1):
+            for check in check_external(payload, Path(supplied)):
+                level, message = descriptions[check["status"]]
+                label = f"Source {index}" + (" / " + check["panel"] if check["panel"] else "")
+                items.append(finding(level, "SOURCE_" + check["status"].upper(), label, message,
+                                     manual_review=level != "PASS"))
+                extra["sources"].append({"input": index, **check})
+    return emit(items, args.json, extra)

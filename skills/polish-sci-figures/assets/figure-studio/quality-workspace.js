@@ -1,6 +1,31 @@
 /* Nonmodal local review. All edits use the editor's existing preview transaction. */
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.StudioQualityWorkspace=api;})(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
+  const labelsByCode={
+    'large-text':['字号偏大','Large text'],'journal-font':['指南字体','Font guidance'],
+    'journal-text':['指南字号','Text guidance'],'journal-line':['指南线宽','Line guidance'],
+    'small-text':['字号偏小','Small text'],'outside-canvas':['超出画布','Outside canvas'],'text-overlap':['文字可能重叠','Possible text overlap'],
+    'text-contrast':['文字对比度偏低','Low contrast'],'thin-line':['线条偏细','Thin line'],'notation':['科学记号','Scientific notation'],
+    'mixed-fonts':['字体不统一','Mixed fonts'],'color-merge':['颜色难以区分','Colour separation'],'text-clipped':['文字被裁切','Clipped text'],
+    'stale-statistics':['统计记录已过期','Stale statistics'],'invalid-interval':['置信区间无效','Invalid interval'],'invalid-p':['P 值无效','Invalid P value'],
+    'group-label':['分组名称','Group label'],'group-colour':['分组颜色','Group colours'],'sample-size':['样本量','Sample size'],
+    'sample-label':['图中样本量','Displayed sample size'],'missing-annotation':['统计标注','Statistical annotation'],
+    'data-draft':['数据草稿','Data draft'],'linked-data':['关联数据','Linked data'],'image-dpi':['图像分辨率','Image resolution'],
+    'scale-unavailable':['比例尺或放大图','Scale bar or inset'],'pending-layout':['排版待更新','Layout pending']
+  };
+  function issueMessage(issue,t){const english={
+    'small-text':`Final text size ${Number(issue.sizePt).toFixed(1)} pt is below the current ${issue.thresholdPt} pt threshold.`,
+    'thin-line':`Final line width ${Number(issue.strokePt).toFixed(2)} pt is below the current ${issue.thresholdPt} pt threshold.`,
+    'text-clipped':'Text is truncated by an internal clipping boundary. Locate and inspect.',
+    'outside-canvas':'Content extends beyond the final canvas; check whether it will be clipped.',
+    'text-overlap':'Text bounding boxes intersect. Locate and inspect; rotated text may be a bounding-box false positive.',
+    'text-contrast':`Text contrast against an established background is ${Number(issue.contrast).toFixed(2)}, below ${issue.threshold}.`,
+    'notation':`“${String(issue.text||'').slice(0,60)}” is better set as “${String(issue.suggestion||'').slice(0,60)}”.`,
+    'mixed-fonts':'Visible text uses several font families: '+(issue.families||[]).join(', ')+'.',
+    'color-merge':`${issue.count} colour pair(s) merge in ${({protan:'red-blind',deutan:'green-blind',tritan:'blue-blind',grayscale:'grayscale'})[issue.vision]} viewing: ${(issue.conflicts||[]).slice(0,4).map(c=>c.first+' / '+c.second).join(', ')}. Add shape, line style or direct labels where colour carries meaning.`,
+    'stale-statistics':'The statistical record is stale. Check or recompute using the current data.',
+    'invalid-interval':'The bound confidence interval is invalid. Check the source analysis.'
+  };return t(issue.message,english[issue.code]||issue.english||issue.message);}
   function mount(host){
     const doc=host.document||document,en=()=>host.language?.()==='en',translations=new Map(),labels=new Set(),t=(zh,english)=>{const pair=[zh,english];translations.set(zh,pair);translations.set(english,pair);return en()?english:zh;};
     const localText=text=>{const value=doc.createTextNode(text),pair=translations.get(text);if(pair)labels.add({value,pair});return value;};
@@ -83,19 +108,6 @@
     }
     let controller=null,ticket=0,report=null,reportIdentity=null,previewSession=null;
     const identity=()=>host.identity(),current=before=>{const now=identity();return before.length===now.length&&before.every((v,i)=>v===now[i]);};
-    function issueMessage(issue){const english={
-      'small-text':`Final text size ${Number(issue.sizePt).toFixed(1)} pt is below the current ${issue.thresholdPt} pt threshold.`,
-      'thin-line':`Final line width ${Number(issue.strokePt).toFixed(2)} pt is below the current ${issue.thresholdPt} pt threshold.`,
-      'text-clipped':'Text is truncated by an internal clipping boundary. Locate and inspect.',
-      'outside-canvas':'Content extends beyond the final canvas; check whether it will be clipped.',
-      'text-overlap':'Text bounding boxes intersect. Locate and inspect; rotated text may be a bounding-box false positive.',
-      'text-contrast':`Text contrast against an established background is ${Number(issue.contrast).toFixed(2)}, below ${issue.threshold}.`,
-      'notation':`“${String(issue.text||'').slice(0,60)}” is better set as “${String(issue.suggestion||'').slice(0,60)}”.`,
-      'mixed-fonts':'Visible text uses several font families: '+(issue.families||[]).join(', ')+'.',
-      'color-merge':`${issue.count} colour pair(s) merge in ${({protan:'red-blind',deutan:'green-blind',tritan:'blue-blind',grayscale:'grayscale'})[issue.vision]} viewing: ${(issue.conflicts||[]).slice(0,4).map(c=>c.first+' / '+c.second).join(', ')}. Add shape, line style or direct labels where colour carries meaning.`,
-      'stale-statistics':'The statistical record is stale. Check or recompute using the current data.',
-      'invalid-interval':'The bound confidence interval is invalid. Check the source analysis.'
-    };return t(issue.message,english[issue.code]||issue.english||issue.message);}
     function coverageMessage(entry){const check={
       '最终尺寸、可测文字和线条':['Final size, measurable text and lines',`${report.summary.objects} measured objects, including ${report.summary.texts} text objects.`],
       '文字相交':['Text intersections','Bounding-box screening requires human review; a partial result is not exhaustive.'],
@@ -156,18 +168,6 @@
       if(p.source)summary.append(node('p',t('来源 · ','Source · ')+p.source));if(p.checkedOn)summary.append(node('p',t('核对日期 · ','Checked · ')+p.checkedOn));for(const check of report.submission.checks){const names={width:t('成图宽度','Final width'),dpi:t('栅格分辨率','Raster resolution'),height:t('最大高度','Maximum height'),'review-thresholds':t('本次预检阈值','Review thresholds')};const display=value=>check.id==='review-thresholds'?t('字号 '+value.minTextPt+' pt、线宽 '+value.minLinePt+' pt','Text '+value.minTextPt+' pt, line '+value.minLinePt+' pt'):Number(value).toLocaleString(en()?'en':'zh-CN',{maximumFractionDigits:2})+(check.unit?' '+check.unit:'');summary.append(node('p',(check.ok?'✓ ':'! ')+names[check.id]+': '+display(check.actual)+' / '+t('要求 ','required ')+display(check.required??check.maximum)));}summary.append(node('p',t('以上为配置匹配检查；实际内容问题见下方。没有核实外部期刊要求，也不构成投稿认证。','These checks compare settings. See content findings below. External journal requirements are not verified; this is not submission certification.')));results.append(summary);}
       const small=report.issues.filter(i=>i.code==='small-text'&&i.target?.key);if(canFix&&small.length){const fix=node('button',t('批量预览字号调整','Preview text size adjustments'));fix.onclick=()=>attempt(()=>{if(!current(reportIdentity))throw Error(t('图形已变化，请重新检查','Figure changed. Run review again.'));const planned=host.fixPlan(small,report.profile);if(planned.skipped>=small.length)throw Error(t('没有可安全调整的字号。','No text sizes can be adjusted safely.'));preview(planned.next,t(`字号预览（跳过 ${planned.skipped} 项锁定或不支持对象）`,`Text preview (${planned.skipped} locked or unsupported items skipped)`));});results.append(fix);}
       const notation=report.issues.filter(i=>i.code==='notation'&&i.plain&&(i.target?.key||i.target?.annotation));if(canFix&&host.textPlan&&notation.length){const fix=node('button',t('批量预览记号修正','Preview notation fixes'));fix.id='qualityFixNotation';fix.onclick=()=>attempt(()=>{if(!current(reportIdentity))throw Error(t('图形已变化，请重新检查','Figure changed. Run review again.'));previewText(host.textPlan(notation.map(i=>({target:i.target,from:i.text,to:i.suggestion})),{scripts:true}));});results.append(fix);}
-      const labelsByCode={
-        'large-text':['字号偏大','Large text'],'journal-font':['指南字体','Font guidance'],
-        'journal-text':['指南字号','Text guidance'],'journal-line':['指南线宽','Line guidance'],
-        'small-text':['字号偏小','Small text'],'outside-canvas':['超出画布','Outside canvas'],'text-overlap':['文字可能重叠','Possible text overlap'],
-        'text-contrast':['文字对比度偏低','Low contrast'],'thin-line':['线条偏细','Thin line'],'notation':['科学记号','Scientific notation'],
-        'mixed-fonts':['字体不统一','Mixed fonts'],'color-merge':['颜色难以区分','Colour separation'],'text-clipped':['文字被裁切','Clipped text'],
-        'stale-statistics':['统计记录已过期','Stale statistics'],'invalid-interval':['置信区间无效','Invalid interval'],'invalid-p':['P 值无效','Invalid P value'],
-        'group-label':['分组名称','Group label'],'group-colour':['分组颜色','Group colours'],'sample-size':['样本量','Sample size'],
-        'sample-label':['图中样本量','Displayed sample size'],'missing-annotation':['统计标注','Statistical annotation'],
-        'data-draft':['数据草稿','Data draft'],'linked-data':['关联数据','Linked data'],'image-dpi':['图像分辨率','Image resolution'],
-        'scale-unavailable':['比例尺或放大图','Scale bar or inset'],'pending-layout':['排版待更新','Layout pending']
-      };
       const controls=node('div',null,'quality-filter'),filter=node('select'),list=node('ol');
       filter.setAttribute('aria-label',t('筛选检查项目','Filter findings'));filter.id='qualityIssueFilter';
       const option=(value,text)=>{const o=node('option',text);o.value=value;filter.append(o);};
@@ -192,7 +192,7 @@
           const item=node('li'),target=issue.target,title=t(...(labelsByCode[issue.code]||[issue.code,issue.code]));
           const id=target?.panel,place=id?(host.displayLabel?.(id)||id):target?.annotation;
           item.dataset.issue=issue.code;
-          item.append(node('strong',place?place+' · '+title:title),node('p',issueMessage(issue)));
+          item.append(node('strong',place?place+' · '+title:title),node('p',issueMessage(issue,t)));
           if(target)jump(item,target,t('定位','Locate'));
           if(issue.related)jump(item,issue.related,t('定位另一处','Locate other'));
           if(canFix&&issue.code==='small-text'&&target?.key){
@@ -258,6 +258,78 @@
         if(signal.aborted||own!==ticket||!result)return;
         if(!current(before))return say(t('检查期间图形已变化，请重新检查。','Figure changed during review. Run it again.'));
         accept(result,before);
+      });
+    }
+    // Render a detached SVG in an image document. Filter IDs cannot collide
+    // with the live artboard. No style or DOM node is written into the project.
+    if(host.quality?.VISION){
+      const vision=node('button',t('灰度与色觉预览','Colour vision preview'));
+      vision.type='button';vision.id='qualityVision';actions.append(vision);
+      vision.onclick=()=>attempt(async()=>{
+        const before=identity();vision.disabled=true;
+        let capture,dialog;
+        const urls=new Set(),ns='http://www.w3.org/2000/svg';
+        const release=url=>{if(urls.delete(url))URL.revokeObjectURL(url);};
+        const dispose=()=>{for(const url of urls)release(url);dialog?.remove();};
+        try{
+          capture=await host.capture();
+          if(!current(before))throw Error(t('图形已变化，请重新打开预览。','Figure changed. Reopen the preview.'));
+          const original=capture.svg.cloneNode(true),out=capture.output;
+          capture.cleanup();capture=null;
+          const urlFor=svg=>{
+            const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'}));
+            urls.add(url);return url;
+          };
+          const make=(parent,tag,text='')=>{const el=doc.createElement(tag);el.textContent=text;parent.append(el);return el;};
+          dialog=doc.createElement('dialog');dialog.id='visionDialog';dialog.setAttribute('aria-labelledby','visionTitle');
+          const head=make(dialog,'header');
+          make(head,'h2',t('成图对照','Compare figure')).id='visionTitle';
+          const mode=make(head,'select');mode.id='visionMode';mode.setAttribute('aria-label',t('模拟方式','Simulation'));
+          for(const [key,zh,english]of [['grayscale','灰度','Grayscale'],['protan','红色盲模拟','Protanopia'],['deutan','绿色盲模拟','Deuteranopia'],['tritan','蓝色盲模拟','Tritanopia']]){
+            make(mode,'option',t(zh,english)).value=key;
+          }
+          const zoom=make(head,'select');zoom.id='visionZoom';zoom.setAttribute('aria-label',t('显示比例','Zoom'));
+          for(const [key,label]of [['fit',t('适合窗口','Fit')],['1','100%'],['2','200%'],['4','400%']])make(zoom,'option',label).value=key;
+          make(head,'button',t('关闭','Close')).onclick=()=>dialog.close();
+          const views=make(dialog,'div');views.className='vision-pair';
+          const panels=[0,1].map(()=>{
+            const panel=make(views,'section'),title=make(panel,'strong'),port=make(panel,'div'),img=make(port,'img');
+            img.draggable=false;img.onerror=()=>{title.textContent=t('无法加载成图，请关闭后重新检查。','Image unavailable. Close and review again.');};
+            return {title,port,img};
+          });
+          panels.forEach(({port},index)=>{
+            port.onscroll=()=>{
+              const other=panels[1-index].port;
+              if(other.scrollTop!==port.scrollTop)other.scrollTop=port.scrollTop;
+              if(other.scrollLeft!==port.scrollLeft)other.scrollLeft=port.scrollLeft;
+            };
+          });
+          const left=panels[0],right=panels[1];
+          left.img.alt=left.title.textContent=t('原始配色','Original colours');
+          left.img.src=urlFor(original);
+          const update=()=>{
+            const svg=original.cloneNode(true),id='vision-'+crypto.randomUUID();
+            const defs=doc.createElementNS(ns,'defs'),filter=doc.createElementNS(ns,'filter'),matrix=doc.createElementNS(ns,'feColorMatrix');
+            filter.id=id;filter.setAttribute('color-interpolation-filters','linearRGB');
+            matrix.setAttribute('type','matrix');matrix.setAttribute('values',host.quality.VISION[mode.value].flatMap(row=>[...row,0,0]).concat([0,0,0,1,0]).join(' '));
+            filter.append(matrix);defs.append(filter);
+            const wrapper=doc.createElementNS(ns,'g');wrapper.setAttribute('filter','url(#'+id+')');
+            for(const child of [...svg.children])if(!['defs','metadata','title','desc','style'].includes(child.localName))wrapper.append(child);
+            svg.append(defs,wrapper);
+            release(right.img.src);right.img.alt=right.title.textContent=mode.selectedOptions[0].textContent;
+            right.img.src=urlFor(svg);
+          };
+          const size=()=>{
+            for(const {img}of panels){
+              img.style.width=zoom.value==='fit'?'100%':(out.widthMm*96/25.4*Number(zoom.value))+'px';
+              img.style.height=zoom.value==='fit'?'100%':'auto';
+            }
+          };
+          mode.onchange=update;zoom.onchange=size;dialog.onclose=dispose;
+          make(dialog,'footer',out.widthMm.toFixed(1)+' × '+out.heightMm.toFixed(1)+' mm · '+t('只读模拟，左右同步滚动。100% 按 96 CSS 像素/英寸显示，实际大小取决于屏幕。请配合图形、线型或文字区分组别。','Read-only simulation with linked scrolling. 100% uses 96 CSS pixels/inch. Physical size varies by display. Use shapes, line styles or labels to distinguish groups.'));
+          doc.body.append(dialog);size();update();dialog.showModal();
+        }catch(e){dispose();throw e;}
+        finally{capture?.cleanup();vision.disabled=false;}
       });
     }
     scan.onclick=()=>scanFigure();
@@ -505,5 +577,5 @@
     triggerText();
     return {element:section,close:closePanel,open(){section.hidden=false;triggerText();},showTextPlan(plan){section.hidden=false;triggerText();return attempt(()=>previewText(plan()));},showOperationPlan(plan){section.hidden=false;triggerText();previewOperationPlan(plan);keep.focus();},reviewProfile(profile){font.value=profile.minTextPt;line.value=profile.minLinePt;section.hidden=false;refreshLanguage();return scan.onclick();},dispose(){disposePreflight();closePanel();languageField?.removeEventListener('change',languageChange);labels.clear();section.remove();},refresh(){if(previewSession&&!previewSession.isCurrent())cancelPreview();}};
   }
-  return {mount};
+  return {mount,issueMessage,labelsByCode};
 });

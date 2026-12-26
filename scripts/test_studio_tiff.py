@@ -7,6 +7,7 @@ import http.client
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -62,6 +63,25 @@ def rgb16_bytes():
 
 
 class ScientificTiff(unittest.TestCase):
+    def test_cold_display_does_not_load_font_manager_or_tables(self):
+        # Start in a fresh interpreter, even when the rest of the suite
+        # has already populated Matplotlib's process-wide caches.
+        program = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import studio_tiff
+import numpy as np
+from PIL import Image
+native = np.array([[0, 65535]], dtype=np.uint16)
+display = studio_tiff._display_image(Image.fromarray(native), [0, 65535], 1, 'gray')
+assert display.getpixel((0, 0)) == (0, 0, 0)
+assert display.getpixel((1, 0)) == (255, 255, 255)
+assert 'matplotlib.font_manager' not in sys.modules
+assert 'pandas' not in sys.modules
+"""
+        subprocess.run([sys.executable, "-B", "-c", program, str(Path(tiff.__file__).parent)],
+                       check=True, timeout=60)
+
     def setUp(self):
         self.native = np.array([[0, 256, 1024], [2048, 4095, 65535]], dtype=np.uint16)
 

@@ -45,6 +45,18 @@ function tiff(name,seed=1,z=0){
   await files([f4,f4],5);assert.match(await dlg.innerText(),/重复/);assert.ok(await apply.isDisabled());
   await page.locator('.fl-source button').last().click();await tiles.nth(5).waitFor();
   await page.locator('#fluoPitch').fill('0.5');await page.locator('#fluoBar').fill('10');await page.locator('.fl-bar').first().waitFor();
+  const pixels=()=>tiles.evaluateAll(ns=>ns.map(n=>n.toDataURL()));
+  assert.equal(await page.locator('.fl-histogram').count(),4);
+  const coloured=await pixels();
+  await page.locator('#fluoMono').check();
+  await page.waitForFunction(uri=>document.querySelector('#fluoPreview canvas').toDataURL()!==uri,coloured[0]);
+  const mono=await pixels();assert.notEqual(mono[0],coloured[0]);assert.equal(mono[2],coloured[2]);
+  await page.locator('#fluoClip').check();
+  await page.locator('.fl-channel input[type=number]').nth(1).fill('1000');
+  await page.locator('.fl-clipped.fl-outside').first().waitFor();await shot('clipping');
+  await page.locator('#fluoClip').uncheck();
+  await page.locator('.fl-channel input[type=number]').nth(1).fill('65535');
+  await page.waitForFunction(uri=>document.querySelector('#fluoPreview canvas').toDataURL()===uri,mono[0]);
   await shot('fluo-before');const r=await tiles.first().boundingBox();
   await page.mouse.move(r.x+r.width*.15,r.y+r.height*.15);await page.mouse.down();await page.mouse.move(r.x+r.width*.85,r.y+r.height*.85,{steps:6});await page.mouse.up();
   await page.locator('.fl-group button').first().waitFor();
@@ -58,6 +70,7 @@ function tiff(name,seed=1,z=0){
   await page.locator('#redo').click();assert.equal((await H.save(page)).state.order.length,6);
   await H.loadProject(page,saved);await open();await tiles.nth(5).waitFor();
   assert.ok(await page.locator('#fluoReplace').isChecked());
+  assert.ok(await page.locator('#fluoMono').isChecked());assert.equal(await page.locator('#fluoClip').isChecked(),false);
   await page.locator('.fl-channel input[type=number]').nth(1).fill('32000');await page.waitForTimeout(240);await keep();
   const updated=await H.save(page);assert.equal(updated.state.order.length,6);
   assert.notEqual(updated.state.order[0],saved.state.order[0]);

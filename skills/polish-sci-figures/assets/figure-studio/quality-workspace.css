@@ -34,3 +34,16 @@
 #figureLensBadge[hidden]{display:none}
 .quality-workspace .figure-find-options label{display:flex;align-items:center;gap:6px}.quality-workspace .figure-find-options input{width:auto}
 .quality-workspace .figure-find-results{max-height:220px;overflow:auto;padding-left:22px}.figure-find-results button{width:100%;text-align:left;overflow-wrap:anywhere;margin:2px 0}
+
+#visionDialog{padding:0;width:min(1500px,96vw);height:min(96vh,980px);max-height:96vh;border:1px solid var(--fs-stroke-subtle);border-radius:var(--fs-radius-md);background:var(--fs-surface-1);color:var(--fs-text-primary);overflow:hidden}
+#visionDialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+#visionDialog::backdrop{background:var(--fs-backdrop)}
+#visionDialog header{position:static;height:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 16px;background:var(--fs-surface-1)}
+#visionDialog h2{font-size:16px;margin:0 auto 0 0}
+#visionDialog select{width:auto}
+#visionDialog .vision-pair{display:grid;gap:12px;padding:10px 14px;min-height:0;grid-template-columns:repeat(2,minmax(0,1fr))}
+#visionDialog section{display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px;min-width:0;min-height:0}
+#visionDialog section div{background:white;overflow:auto;overscroll-behavior:contain}
+#visionDialog img{display:block;object-fit:contain;max-width:none}
+#visionDialog footer{font-size:12px;color:var(--fs-text-secondary);padding:8px 14px 13px}
+@media(max-width:660px){#visionDialog .vision-pair{grid-template-columns:1fr;grid-template-rows:repeat(2,minmax(0,1fr))}}

@@ -29,7 +29,7 @@ def demo():
     return json.loads((ROOT / "demo/first-figure/first-figure.json").read_text(encoding="utf-8"))
 
 
-def workbook():
+def workbook(rename=False):
     book = Workbook()
     book.active.title = "Cover"
     book.active.append(["Not for import"])
@@ -38,6 +38,8 @@ def workbook():
     rows = demo()["project"]["panels"][0]["table"]["rows"]
     for row in rows:
         sheet.append(row)
+    if rename:
+        sheet["B2"] = "New identifier"
     sheet["B3"] = 1
     sheet["B3"].number_format = "000"
     sheet["B4"] = "1"
@@ -123,6 +125,56 @@ class TestSources(unittest.TestCase):
             self.assertEqual(report["source"]["choices"],rules["choices"])
             self.assertEqual(report["source"]["headerRow"],2)
 
+    def test_supplied_workbook_uses_saved_sheet_header_and_choices(self):
+        from studio_replay import check_external
+        project = demo()
+        table = project["project"]["panels"][0]["table"]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "source.xlsx"
+            path.write_bytes(workbook())
+            options = {"headerRow":2, "choices":{"hidden":"exclude", "ids":{"2":"display"}}}
+            table["rows"], table["source"] = read_rows(path, Worksheet("Reviewed", options))
+            self.assertEqual([row[1] for row in table["rows"][1:4]], ["001", "1", "NA"])
+            self.assertEqual(check_external(project, path)[0]["status"], "matched")
+            table["source"]["choices"]["hidden"] = "include"
+            self.assertEqual(check_external(project, path)[0]["status"], "changed")
+
+    def test_supplied_source_compare_reuses_mapping_without_overwriting(self):
+        from studio_replay import check_external, digest
+        project = demo()
+        table = project["project"]["panels"][0]["table"]
+        rows = table["rows"]
+        indices = list(reversed(range(len(rows[0]))))
+        headers = list(reversed(rows[0])) + ["Unused"]
+        def contents(note, value=None):
+            body = [headers] + [list(reversed(r)) + [note] for r in rows[1:]]
+            if value:
+                body[1][0] = value
+            return "\n".join("\t".join(r) for r in body)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/"study.tsv"
+            data = contents("omitted").encode()
+            path.write_bytes(data)
+            table["source"] = {"kind":"tsv","name":path.name,"sha256":hashlib.sha256(data).hexdigest(),
+                               "rowsSha256":digest(rows),
+                               "mapping":{"headers":headers, "indices":indices, "targets":rows[0]}}
+            file = Path(folder)/"figure.json"
+            file.write_text(json.dumps(project),encoding="utf8")
+            original = file.read_bytes()
+            status, report = self.cli("replay",file,"--source",path)
+            self.assertEqual(status,0,report)
+            self.assertEqual(report["sources"][0]["status"],"matched")
+            path.write_bytes(contents("updated").encode())
+            self.assertEqual(check_external(project,path)[0]["status"],"file_changed")
+            path.write_bytes(contents("updated","private-sample-123").encode())
+            status, report = self.cli("replay",file,"--source",path)
+            self.assertEqual(status,2)
+            self.assertEqual(report["sources"][0]["status"],"changed")
+            self.assertNotIn("private-sample-123",json.dumps(report))
+            self.assertEqual(file.read_bytes(),original)
+            table["source"]["mapping"]["indices"]=[0]*len(indices)
+            self.assertEqual(check_external(project,path)[0]["status"],"blocked")
+
     def test_replay_does_not_overwrite_or_follow_paths(self):
         from studio_statistics import analyze
         project=demo()
@@ -162,7 +214,7 @@ def browser():
         thread.start()
         try:
             subprocess.run(["node",str(ROOT/"scripts/test_studio_sources_browser.cjs"),f"http://{server.address}/"],
-                           check=True,cwd=ROOT,timeout=300,input=base64.b64encode(workbook()))
+                           check=True,cwd=ROOT,timeout=300,input=b"\n".join(base64.b64encode(workbook(rename)) for rename in (False, True)))
         finally:
             server.shutdown()
             thread.join(5)

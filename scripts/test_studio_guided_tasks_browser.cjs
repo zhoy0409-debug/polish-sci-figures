@@ -10,7 +10,17 @@ try{for(const [width,height,lang]of [[1440,900,'zh-CN'],[910,512,'en'],[1280,720
  const {page:p,context,errors,remote}=await H.browserPage(browser,{viewport:{width,height},recordVideo:{dir:path.join(out,'video')}});p.setDefaultTimeout(12000);
  const r={width,height,lang};report.rounds.push(r);
  try{
-  await p.goto(url);await H.newProject(p,'SYNTHETIC guided acceptance');await H.loadSvg(p,svg);await p.locator('#language').selectOption(lang);
+  // Record time to the local response separately from parsing and enabling the
+  // self-contained editor. Keep the same timeout for each request and action.
+  const start=Date.now();
+  const response=await p.goto(url,{waitUntil:'commit'});
+  r.commitMs=Date.now()-start;
+  if(/^https?:/i.test(url))assert(response?.ok(),'Local editor did not return a successful HTTP response');
+  await p.waitForLoadState('load');
+  r.loadMs=Date.now()-start;
+  await p.waitForFunction(()=>!document.body.inert&&document.querySelector('#projectMenu summary')!==null);
+  r.readyMs=Date.now()-start;
+  await H.newProject(p,'SYNTHETIC guided acceptance');await H.loadSvg(p,svg);await p.locator('#language').selectOption(lang);
   const before=await H.save(p),guide=p.locator('#studioUsageGuide');
   async function open(id){await p.locator('#studioHelpMenu summary').click();await p.locator('#openStudioGuide').click();if(id)await guide.locator('[data-guide-topic="'+id+'"]').click();}
   async function find(query,id){await p.locator('#usageGuideQuery').fill(query);await p.locator('[data-guide-action="'+id+'"]').click();}

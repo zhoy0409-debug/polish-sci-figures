@@ -4,7 +4,7 @@ author: a
 
 # 科研组图、批量修改与论文图集
 
-适用于 Figure Studio 0.5.0。可在顶部“项目”菜单或 Ctrl+K 功能检索中打开下列工具。已有工程可直接使用，编辑前建议保存原工程。
+适用于 Figure Studio 0.6.0。可在顶部“项目”菜单或 Ctrl+K 功能检索中打开下列工具。已有工程可直接使用，编辑前建议保存原工程。
 
 ## 科研组图模板
 
@@ -39,9 +39,9 @@ author: a
 
 打开“论文图集”，选择当前画布、已收录在本机总览中的工程，或另选本地工程 JSON。用箭头调整顺序，选择主图或补图。临时导入只用于本次检查。本机仅记忆已选本地工程的标识、顺序和分区。
 
-“检查所选图”按各自输出尺寸读取工程快照。展开每张图可以查看投稿检查和 SVG 文件复核结果。工具对照有明确名称和颜色的分组，并标出跨图的相同内嵌图片源。原图与有意使用的放大图可能重复，需人工确认。重新压缩、裁剪、旋转或重新着色后的图片可能漏检。无分组元数据的图不会被强行配对。
+“检查所选图”按各自输出尺寸读取工程快照。展开每张图可以查看投稿检查和所选格式的文件复核结果。检查项按小图和类型归并，警告优先，展开可看逐条说明。工具对照有明确名称和颜色的分组，并标出跨图的相同内嵌图片源。原图与有意使用的放大图可能重复，需人工确认。重新压缩、裁剪、旋转或重新着色后的图片可能漏检。无分组元数据的图不会被强行配对。
 
-下载检查记录可保留分组名称、图名、复核结果和图像摘要。对外发送前请核对这些信息。主图和补图分别命名为 `Fig_1.svg` 和 `Fig_S1.svg` 等独立文件。浏览器如限制多次下载，可逐图点击保存。需要 PNG 或 TIFF 时，在对应工程使用常规导出。若数据尚未确认、统计过期、图片关联失效或导出文件无法复核，请先回到相应工程核实。
+下载检查记录可保留分组名称、图名、复核结果和图像摘要。对外发送前请核对这些信息。主图和补图分别命名为 `Fig_1.svg` 和 `Fig_S1.svg` 等独立文件。浏览器如限制多次下载，可逐图点击保存。可选 SVG、PNG 或 TIFF。切换格式后重新检查，位图沿用各工程的尺寸与 DPI。核对入选图数和载入失败的文件后再保存。高分辨率图集占用内存较多，可分批处理。若数据尚未确认、统计过期、图片关联失效或导出文件无法复核，请先回到相应工程核实。
 
 ## English
 
@@ -49,4 +49,4 @@ Open **Project** or use **Ctrl+K**. Choose **Figure templates** to map existing 
 
 In **Batch commands**, try `Font Arial, size 8 pt, protect B and D`, `Control blue, Treatment red` or `Grid 2x3, gap 8 pt`. Commands are parsed locally. Check the target list and preview before applying.
 
-Use **Paper figures** to order local projects, review each at its own size and save separate SVGs. Matching uses named groups and identical embedded image sources. Review every flag manually. A clean report cannot establish image originality or journal acceptance.
+Use **Paper figures** to order local projects, review each at its own size and save separate SVG, PNG or TIFF files. Review findings grouped by panel and category, with warnings first. Check the number of included projects and any rejected files. Run the checks again after changing format. Matching uses named groups and identical embedded image sources. Review every flag manually. A clean report cannot establish image originality or journal acceptance.
