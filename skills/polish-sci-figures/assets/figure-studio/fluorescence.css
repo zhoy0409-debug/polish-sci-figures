@@ -59,3 +59,9 @@
   #fluorescenceDialog .fl-head p{display:none}
   #fluorescenceDialog .fl-head h2{font-size:15px}
 }
+
+#fluorescenceDialog .fl-histogram{position:relative;display:flex;gap:0;align-items:end;height:36px;background:var(--fs-surface-0);margin:9px 1px 5px;border-bottom:1px solid var(--fs-stroke-subtle)}
+#fluorescenceDialog .fl-histogram i{flex:1;background:var(--fs-text-secondary)}
+#fluorescenceDialog .fl-histogram b{position:absolute;width:2px;background:#eaa74d;top:0;bottom:0;transform:translateX(-50%)}
+#fluorescenceDialog .fl-counts,#fluorescenceDialog .fl-clipped{font-size:11px;line-height:1.45;color:var(--fs-text-secondary)}
+#fluorescenceDialog .fl-outside{font-weight:700;color:var(--fs-text-primary)}

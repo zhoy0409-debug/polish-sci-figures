@@ -25,7 +25,12 @@ fs.mkdirSync(out,{recursive:true});
     await H.openImport(page);
     await page.locator('#imageFile').setInputFiles({name:fixture.name,mimeType:'image/tiff',buffer:original});
     await page.locator('#scientificTiffWorkspace').waitFor({state:'visible'});
-    await page.waitForFunction(()=>document.getElementById('tiffKeep')?.disabled===false,{},{timeout:30000});
+    try{
+      await page.waitForFunction(()=>document.getElementById('tiffKeep')?.disabled===false,{},{timeout:30000});
+    }catch(error){
+      report.previewStatus=await page.locator('#tiffStatus').textContent({timeout:1500}).catch(()=>'');
+      console.error('Initial TIFF preview:',report.previewStatus);throw error;
+    }
   }
   async function ready(){await page.waitForFunction(()=>document.getElementById('tiffKeep')?.disabled===false,{},{timeout:30000});}
   try{

@@ -78,6 +78,34 @@ const StudioPaperTools=(()=>{
   function mount(doc,host){
     const t=(zh,en)=>host.en()?en:zh;
     const el=(tag,text='',cls='')=>{const node=doc.createElement(tag);if(cls)node.className=cls;node.textContent=text;return node;};
+    // Keep the original findings in the report. Group only the on-screen list.
+    function renderFindings(details,quality,labels){
+      const groups=new Map();
+      for(const issue of quality.issues){
+        const panel=issue.target?.panel||'',key=JSON.stringify([panel,issue.code,issue.severity]);
+        if(!groups.has(key))groups.set(key,{panel,code:issue.code,warning:issue.severity==='warning',rows:[]});
+        groups.get(key).rows.push(issue);
+      }
+      if(quality.summary.issues>quality.issues.length){
+        details.append(el('p',t('仅列出前 ','Showing the first ')+quality.issues.length+t(' 项，请修正后复查。',' findings. Correct and review again.')));
+      }
+      const ordered=[...groups.values()].sort((a,b)=>Number(b.warning)-Number(a.warning));
+      for(const {panel,code,warning,rows} of ordered){
+        const place=panel?(labels.get(panel)||panel):t('整图','Figure');
+        const title=t(...(host.issueLabels[code]||[code,code]));
+        const group=el('details','','paper-finding-group');
+        const heading=el('summary',(warning?t('警告 · ','Warning · '):'')+place+' · '+title+' × '+rows.length);
+        group.append(heading);
+        // Large figures can have thousands of findings. Defer the detail list until opened.
+        group.ontoggle=()=>{
+          if(!group.open||group.childElementCount>1)return;
+          const list=el('ol');
+          for(const issue of rows)list.append(el('li',host.issueMessage(issue,t)));
+          group.append(list);
+        };
+        details.append(group);
+      }
+    }
     function button(text,action,id=''){
       const node=el('button',text);node.type='button';node.onclick=action;if(id)node.id=id;return node;
     }
@@ -246,25 +274,35 @@ const StudioPaperTools=(()=>{
         const rows=[],list=el('div','','paper-assign'),data=read('order',[]);
         let busy=false,report=null;
         const input=el('input');input.type='file';input.multiple=true;input.accept='.json';input.id='paperFiles';
+        const format=el('select');format.id='paperFormat';
+        for(const [key,title]of [['svg','SVG'],['png','PNG'],['tif','TIFF']])opt(format,key,title);
+        const fmt=()=>format.selectedOptions[0].textContent;
         const run=button(t('检查所选图','Review selected'),inspect,'paperReview');
         const reportButton=button(t('下载检查记录','Save report'),()=>host.download(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}),'paper-review.json'),'paperReport');
         const exportAll=button(t('分别导出 SVG','Save each SVG'),async()=>{
           setBusy(true);
           try{for(const r of rows.filter(r=>r.chosen)){
-            if(!r.blob)break;
-            const ok=await host.download(r.blob,r.label+'.svg');
+            if(!r.blob||!dialog.open)break;
+            const ok=await host.download(r.blob,r.filename);
             if(!ok)return say(t('已取消后续导出。','Remaining exports cancelled.'));
           }say(t('已发起逐个保存。若浏览器限制多次下载，可在各图下单独保存。','Individual downloads requested. If blocked, use each figure’s Save button.'));}
           catch(e){showError(e);}finally{setBusy(false);}
         },'paperExport');
         side.append(el('p',t('选择当前画布和本机工程，可临时加入工程 JSON。仅记住本机工程的入选顺序和主图、补图分区。','Select this canvas or saved projects, or open project JSON files temporarily. Only local ordering and sections are remembered.')),field(t('加入本地工程','Add local projects'),input),list);
+        side.insertBefore(field(t('输出格式 · 各图保留自己的尺寸和分辨率','Format · each figure retains its own size and DPI'),format),list);
+        format.onchange=()=>{redraw();say(t('输出格式已更改，请重新检查。','Format changed. Review again.'));};
+        const count=el('p');count.id='paperCount';count.setAttribute('role','status');side.insertBefore(count,list);
+        const rejected=el('div');rejected.id='paperRejected';side.insertBefore(rejected,list);
         foot.append(run,reportButton,exportAll);
         function setBusy(on){
-          busy=on;run.disabled=on||!rows.some(r=>r.chosen);input.disabled=on;
+          format.disabled=on;busy=on;run.disabled=on||!rows.some(r=>r.chosen);input.disabled=on;
           for(const n of list.querySelectorAll('input,button,select'))n.disabled=on;
           reportButton.disabled=on||!report;exportAll.disabled=on||!report||rows.some(r=>r.chosen&&!r.blob);
         }
         function redraw(){
+          const chosen=rows.filter(r=>r.chosen);
+          count.textContent=t('已选 ','Selected ')+chosen.length+' / '+rows.length+' · '+t('主图 ','Main ')+chosen.filter(r=>!r.supp).length+' · '+t('补图 ','Supplementary ')+chosen.filter(r=>r.supp).length;
+          exportAll.textContent=t('分别导出 ','Save each ')+fmt();
           report=null;list.replaceChildren();main.replaceChildren(el('p',t('逐图按各自的输出尺寸检查。跨图比对有明确组名的配色和内嵌图片的相同源文件，重复使用需人工判断。','Review each figure at its own output size. Compare named group colours and identical embedded image files. Review possible reuse manually.')));
           let a=0,b=0;
           rows.forEach((r,i)=>{
@@ -289,12 +327,14 @@ const StudioPaperTools=(()=>{
               say(t('检查中 ','Reviewing ')+(i+1)+' / '+selected.length);
               const card=el('article');card.append(el('h3',r.label+' · '+r.title));main.append(card);
               try{
-                const result=await session.inspect(r.payload,controller.signal);
+                const result=await session.inspect(r.payload,controller.signal,format.value);
+                if(!dialog.open)return;
                 const {quality,proof,blob,colors,images,output,blocked}=result;
-                const entry={label:r.label,title:r.title,output,colors,images,proof,issues:quality.issues,summary:quality.summary,coverage:quality.coverage,submission:quality.submission,blocked};
+                r.filename=r.label+(format.value==='svg'?'':'-'+output.dpi+'dpi')+'.'+format.value;
+                const entry={label:r.label,filename:r.filename,title:r.title,output,colors,images,proof,issues:quality.issues,summary:quality.summary,coverage:quality.coverage,submission:quality.submission,blocked};
                 results.push(entry);
                 const details=el('details');
-                details.append(el('summary',output.widthMm.toFixed(1)+' × '+output.heightMm.toFixed(1)+' mm · '+quality.summary.issues+t(' 项待复核',' to review')+' · '+(proof.ok?t('SVG 已解析','SVG decoded'):t('文件复核失败','File check failed'))));
+                details.append(el('summary',output.widthMm.toFixed(1)+' × '+output.heightMm.toFixed(1)+' mm · '+quality.summary.issues+t(' 项待复核',' to review')+' · '+(format.value==='svg'?'':output.widthPx+' × '+output.heightPx+' px · '+output.dpi+' dpi · ')+fmt()+(proof.ok?t(' 已解析',' decoded'):t(' 文件复核失败',' file check failed'))));
                 if(quality.submission){
                   const {profile,guidance,checks}=quality.submission;
                   const mismatched=checks.filter(c=>!c.ok);
@@ -303,25 +343,28 @@ const StudioPaperTools=(()=>{
                   for(const c of mismatched)details.append(el('p',c.id+' · '+c.actual+' / '+(c.required??c.maximum)+' '+c.unit));
                   for(const issue of guidance)details.append(el('p',t(issue.zh,issue.en)));
                 }
-                for(const issue of quality.issues)details.append(el('p',issue.code+' · '+t(issue.message,issue.english||issue.message)));
+                renderFindings(details,quality,result.panelLabels);
                 for(const issue of [...proof.issues,...proof.limits])details.append(el('p',t(issue.zh,issue.en)));
                 card.append(details);
                 if(blocked)card.append(el('p',t('数据草稿、过期统计或联动差异需先在原工程处理。','Resolve pending data, stale statistics or inconsistent links in the original project first.')));
                 if(proof.ok&&!blocked){
                   r.blob=blob;
-                  card.append(button(t('保存 ','Save ')+r.label+'.svg',()=>host.download(blob,r.label+'.svg').catch(showError)));
+                  card.append(button(t('保存 ','Save ')+r.filename,()=>host.download(blob,r.filename).catch(showError)));
                 }
               }catch(e){
                 results.push({label:r.label,error:e.message,colors:[],images:[]});card.append(el('p',e.message));
               }
             }
             const differences=compare(results);
-            report={schema:'studio.paper.v1',figures:results,comparisons:differences};
+            report={schema:'studio.paper.v1',format:format.value,figures:results,comparisons:differences};
             const audit=el('article');audit.id='paperComparison';
             audit.append(el('h3',t('跨图复核 ','Cross-figure checks ')+differences.length));
             for(const item of differences)audit.append(el('p',item.a+' ↔ '+item.b+' · '+(item.kind==='colour'?item.name+' '+item.from+' / '+item.to:t('内嵌源图相同，核对是否有意复用。','Identical source image. Check intended reuse.'))));
             audit.append(el('p',t('仅比对可识别组名与相同的图片文件。未筛查旋转、裁剪、调色后的近似图片。','Only named groups and identical embedded images. Rotated, cropped or recoloured copies are outside this check.')));
-            main.prepend(audit);say(t('已检查 ','Reviewed ')+selected.length+t(' 张，导出前请展开复核。',' figures. Expand each review before saving.'));
+            main.prepend(audit);
+            const failed=results.filter(x=>x.error).length;
+            if(failed)showError(t('未完成检查 ','Could not review ')+failed+' / '+selected.length+t(' 张。请查看各图提示。',' figures. See the individual messages.'));
+            else say(t('已检查 ','Reviewed ')+selected.length+t(' 张，导出前请展开复核。',' figures. Expand each review before saving.'));
           }catch(e){showError(e);}finally{setBusy(false);}
         }
         input.onchange=async()=>{
@@ -331,7 +374,12 @@ const StudioPaperTools=(()=>{
             try{const payload=await host.load(file);rows.push({title:file.name,chosen:true,payload});}
             catch(e){failed.push(file.name+' · '+e.message);}
           }
-          redraw();if(failed.length)showError(failed.join(' / '));
+          redraw();
+          if(failed.length){
+            const notice=el('p',t('未载入 · ','Not loaded · ')+failed.join(' / '));notice.setAttribute('role','alert');
+            notice.append(button(t('知道了','Dismiss'),()=>notice.remove()));rejected.append(notice);
+            showError(t('有工程未载入，请核对入选数量。','Some projects were not loaded. Check the selected count.'));
+          }
         };
         rows.push({local:true,id:session.id,title:t('当前画布 · ','Canvas · ')+session.title,chosen:true,payload:null});
         setBusy(true);

@@ -85,6 +85,46 @@
     }
     return {w,h,rgba};
   }
+  // Count native samples in the selected ROI, independent of preview scaling,
+  // display colour and gamma. Cache only the most recent crop per component.
+  const histograms=new WeakMap();
+  function distribution(plane,component,crop,low,high){
+    const {width,values,bits,samples}=plane,levels=1<<bits;
+    const key=[width,samples,bits,crop.x,crop.y,crop.w,crop.h].join('/');
+    let cache=histograms.get(values);
+    if(!cache){cache=new Map();histograms.set(values,cache);}
+    let h=cache.get(component);
+    if(h?.key!==key){
+      const counts=new Uint32Array(levels),bins=new Uint32Array(64);
+      for(let y=crop.y;y<crop.y+crop.h;y++){
+        let k=(y*width+crop.x)*samples+component;
+        for(let x=0;x<crop.w;x++,k+=samples)counts[values[k]]++;
+      }
+      let min=levels,max=-1;
+      for(let i=0;i<levels;i++)if(counts[i]){
+        bins[Math.floor(i*64/levels)]+=counts[i];min=Math.min(i,min);max=i;
+      }
+      h={key,counts,bins,min,max};cache.set(component,h);
+    }
+    let under=0,over=0;
+    for(let i=h.min;i<low&&i<=h.max;i++)under+=h.counts[i];
+    for(let i=h.max;i>high&&i>=h.min;i--)over+=h.counts[i];
+    return {total:crop.w*crop.h,under,over,min:h.min,max:h.max,bins:h.bins,levels};
+  }
+  function markClipped(layer,plane,component,crop,cfg){
+    const rgba=layer.rgba.slice();
+    for(let y=0;y<layer.h;y++)for(let x=0;x<layer.w;x++){
+      const i=(crop.y+Math.floor(y*crop.h/layer.h))*plane.width+crop.x+Math.floor(x*crop.w/layer.w);
+      const v=plane.values[i*plane.samples+component],k=(y*layer.w+x)*4;
+      if(v<cfg.low||v>cfg.high){
+        rgba[k]=v<cfg.low?0:255;rgba[k+1]=v<cfg.low?185:58;rgba[k+2]=v<cfg.low?255:0;
+      }else{
+        const grey=Math.round((rgba[k]+rgba[k+1]+rgba[k+2])/3);
+        rgba[k]=rgba[k+1]=rgba[k+2]=grey;
+      }
+    }
+    return {...layer,rgba};
+  }
   function merge(into,layer){
     if(!into)return {...layer,rgba:layer.rgba.slice()};
     if(into.w!==layer.w||into.h!==layer.h)throw Error('Mismatched image dimensions');
@@ -112,6 +152,7 @@
     if(total>sourceLimit)bad();
     for(const [key,b] of Object.entries(f.batches)){
       if(!hex.test(key)||!b||!Array.isArray(b.inputs)||!b.inputs.length||b.inputs.length>24||!Array.isArray(b.channels)||!b.channels.length||b.channels.length>6||typeof b.merged!=='boolean'||!Array.isArray(b.crops)||b.crops.length>24||JSON.stringify(b).length>100000)bad();
+      if(b.mono!==undefined&&typeof b.mono!=='boolean')bad();
       for(const r of b.inputs){
         if(!hex.test(r.sha)||!sourceFor(owner,r.sha)||!nameOK(r.sample)||!nameOK(r.channel)||!Number.isInteger(r.page)||r.page<0||r.page>127||![0,1,2].includes(r.component)||typeof r.name!=='string'||r.name.length>255||!hex.test(r.nativeHash))bad();
       }
@@ -304,6 +345,8 @@
       const mapping=node('div',work,null,'fl-mapping','fluoMapping'),channelList=node('div',work,null,'fl-channels','fluoChannels');
       const display=node('div',work,null,'fl-display');
       const merged=input(display,t('生成合并图 · RGB 加色，饱和处截断','Add merge · additive RGB, clipped at saturation'),'checkbox',true,'fluoMerged');
+      const mono=input(display,t('单通道用灰度，合并图保留伪彩','Grayscale single channels, colour merge'),'checkbox',false,'fluoMono');
+      const clipping=input(display,t('仅预览 · 标出显示范围外的像素','Preview only · highlight out-of-range pixels'),'checkbox',false,'fluoClip');
       const calibration=node('div',display,null,'fl-line');
       const manual=input(calibration,t('补充标定（μm/像素）','Missing scale (μm/px)'),'number','','fluoPitch');
       const bar=input(calibration,t('比例尺长度（μm）','Bar length (μm)'),'number','','fluoBar');
@@ -330,7 +373,7 @@
       function clear(){
         for(const s of sources)if(s.sourceId)browser.release(s.sourceId);
         sources.clear();planes.clear();configs.clear();crops.clear();inputs=[];plan=null;existing=null;
-        manual.value=bar.value='';notice='';merged.checked=true;replace.checked=false;confirm.checked=false;
+        manual.value=bar.value='';notice='';merged.checked=true;mono.checked=clipping.checked=false;replace.checked=false;confirm.checked=false;
       }
       function reset(){clear();render();}
       function purge(){
@@ -386,7 +429,7 @@
           inputs.push(await row(loaded.get(r.sha),r.page,r));
         }
         configs=new Map(b.channels.map(c=>[c.name,{...c}]));crops=new Map(b.crops);
-        manual.value=b.manual??'';bar.value=b.bar??'';merged.checked=b.merged;
+        manual.value=b.manual??'';bar.value=b.bar??'';merged.checked=b.merged;mono.checked=!!b.mono;clipping.checked=false;
         const ids=base.order.filter(id=>context.info(id)?.batch===active.batch).sort((a,b)=>context.info(a).slot-context.info(b).slot);
         const expected=unique(inputs.map(r=>r.sample)).length*(b.channels.length+Number(b.merged));
         existing=ids.length===expected&&ids.every((id,i)=>context.info(id).slot===i&&context.canReplace(id))?ids:null;
@@ -491,7 +534,7 @@
           if(ratio>39||ratio<.03||cfg.bar&&ratio<.16)m.problems.push(t('裁剪范围过窄，请扩大裁剪范围或取消比例尺。','Crop is too narrow. Enlarge it or remove the bar.'));
         }
         if(m.groups.reduce((n,g)=>n+g.crop.w*g.crop.h*cols,0)>64000000)m.problems.push(t('本次输出超过 6400 万像素，请裁剪后再试。','Output exceeds 64 megapixels. Crop or split the batch.'));
-        return {...m,...cfg,cols,rows,old,channels,selected,merged:merged.checked};
+        return {...m,...cfg,cols,rows,old,channels,selected,merged:merged.checked,mono:mono.checked};
       }
       let refreshChannels=false;
       function schedule(resetChannels=false){
@@ -516,6 +559,8 @@
           show(t('请核对提示。当前工程没有改动。','Check the issues. Your project is unchanged.'),true);return;
         }
         node('p',preview,t('拖动任一图像框选同视野区域。每行独立裁剪，通道和合并图同步。','Drag on a preview to crop that field across all channels and the merge.'));
+        node('p',preview,t('直方图按裁剪区全部原始像素统计，纵轴为对数。低于和高于指超出显示范围，不等于采集饱和。','Histograms use all native pixels in each crop on a log count scale. Outside the display window does not imply detector saturation.'));
+        if(clipping.checked)node('p',preview,t('单通道预览中，蓝色低于下限，橙色高于上限。标记按预览尺寸采样，不进入成图。','Single-channel preview only. Blue is below range, orange above. Markers are sampled at preview size and never exported.'),'fl-alert');
         for(const g of m.groups)previewRow(g,m);
         plan=m;
         const count=m.rows*m.cols;
@@ -528,7 +573,8 @@
         for(const cfg of m.channels){
           const r=g.row.find(r=>r.channel===cfg.name),layer=displayPlane(r,r.component,g.crop,cfg,edge);
           if(m.merged&&cfg.include)sum=merge(sum,layer);
-          visit(layer,cfg.name);
+          const single=m.mono?displayPlane(r,r.component,g.crop,{...cfg,color:'#ffffff'},edge):layer;
+          visit(edge&&clipping.checked?markClipped(single,r,r.component,g.crop,cfg):single,cfg.name,r,cfg);
         }
         if(sum)visit(sum,null);
       }
@@ -538,11 +584,29 @@
         node('small',meta,g.crop.w+' × '+g.crop.h+' px · '+(g.widthUm?(g.method==='ome'?'OME ':'')+g.widthUm+' μm':t('未标定','Uncalibrated')));
         if(crops.has(g.sample))act(meta,t('还原裁剪','Reset crop'),()=>{crops.delete(g.sample);update();});
         const tiles=node('div',row,null,'fl-tiles');tiles.style.setProperty('--fl-cols',m.cols);
-        layers(g,m,480,(layer,channel)=>{
+        layers(g,m,480,(layer,channel,plane,cfg)=>{
           const tile=node('div',tiles,null,'fl-tile');node('strong',tile,channel||'Merge');
           const surface=node('div',tile,null,'fl-surface'),canvas=draw(layer);surface.append(canvas);
           if(m.bar){
             const line=node('span',surface,m.bar+' μm','fl-bar');line.style.width=(m.bar/g.widthUm*100)+'%';
+          }
+          if(channel){
+            const info=distribution(plane,plane.component,g.crop,cfg.low,cfg.high);
+            const graphic=node('div',tile,null,'fl-histogram'),peak=Math.log1p(Math.max(...info.bins));
+            graphic.setAttribute('aria-hidden','true');
+            for(const v of info.bins){
+              const bin=node('i',graphic);bin.style.height=(100*Math.log1p(v)/peak)+'%';
+            }
+            for(const bound of [cfg.low,cfg.high]){
+              const rule=node('b',graphic);rule.style.left=(100*bound/(info.levels-1))+'%';
+            }
+            const report=node('small',tile,null,'fl-counts');
+            const percent=n=>n>0&&100*n/info.total<.01?'<0.01%':(100*n/info.total).toFixed(2)+'%';
+            report.textContent=t('范围 ','Range ')+info.min+'–'+info.max+' · '+info.total+' px';
+            const counts=node('div',tile,t('低于 ','Below ')+percent(info.under)+' · '+t('高于 ','Above ')+percent(info.over),'fl-clipped');
+            counts.dataset.under=info.under;counts.dataset.over=info.over;
+            counts.title=info.under+' / '+info.total+' < '+cfg.low+'\n'+info.over+' / '+info.total+' > '+cfg.high;
+            if(info.under||info.over)counts.classList.add('fl-outside');
           }
           let start,outline;
           const point=e=>{const r=surface.getBoundingClientRect();return [(e.clientX-r.x)/r.width,(e.clientY-r.y)/r.height].map(v=>Math.min(1,Math.max(0,v)));};
@@ -568,7 +632,7 @@
         if(!plan||!confirm.checked)return;
         const m=plan;
         const record={instance:crypto.randomUUID(),inputs:m.selected.map(({sha,name,page,sample,channel,component,nativeHash,position})=>({sha,name,page,sample,channel,component,nativeHash,position:position||null})),
-          channels:m.channels,merged:m.merged,manual:m.manual,bar:m.bar,crops:m.groups.map(g=>[g.sample,g.crop])};
+          channels:m.channels,merged:m.merged,mono:m.mono,manual:m.manual,bar:m.bar,crops:m.groups.map(g=>[g.sample,g.crop])};
         const id=await fingerprint(JSON.stringify(record)),products=[];
         for(const group of m.groups){
           show(t('正在生成原始像素尺寸显示图 · ','Rendering at native resolution · ')+group.sample);
@@ -585,7 +649,7 @@
       file.onchange=()=>{const items=[...file.files];file.value='';run(()=>importFiles(items));};
       dialog.ondragover=e=>{e.preventDefault();e.stopPropagation();};
       dialog.ondrop=e=>{e.preventDefault();e.stopPropagation();const items=[...e.dataTransfer.files];run(()=>importFiles(items));};
-      for(const el of [manual,bar,merged,replace])el.oninput=()=>schedule();
+      for(const el of [manual,bar,merged,mono,clipping,replace])el.oninput=()=>schedule();
       confirm.onchange=refreshButton;
       dialog.onclose=()=>{clearTimeout(timer);signalOwner.abort();browser.destroy();dialog.remove();};
       document.body.append(dialog);dialog.showModal();reset();
@@ -593,5 +657,5 @@
     }
     return {open};
   }
-  return {create,filename,extent,matrix,displayPlane,merge,validate,verify,assemble,panelState};
+  return {create,filename,extent,matrix,distribution,markClipped,displayPlane,merge,validate,verify,assemble,panelState};
 });
