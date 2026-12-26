@@ -9,6 +9,12 @@ Use the bundled suite for scientific data charts, calibrated images, figure refi
 
 At handoff, distinguish charts with data and recipes from editable vector objects and embedded pixels. In Project → Panel sources & editability, show the relevant controls. When needed, use the studio command's repeatable --panel-view NUMBER=NAME and verify explicit inputs with replay --source. Report unresolved source and manual review items separately.
 
+## Start with the research task
+
+When asked to plan a figure from Results, state the question and map each panel to a specific excerpt, supporting data or image, role and independent unit. A vacant slot is preferable to invented evidence. Follow the [research workflow](suite/docs/research-workflow.md). For an existing project use `python suite/sci_figures.py project-ops evidence figure.json --results results.txt --figure 2 --out proposed.json` and preview the proposal in **Project → Plan & review figures → Materials**. Node.js 18+ is required only for this command.
+
+For revised data, compare counts, effect estimates, uncertainty, tests and changed annotations across related panels. For a reviewer request, retain its ID, actual modifications and before/after locations. Never mark planned work complete. Save review notes separately. Distinguish full recovery projects from reviewed PNG previews, editable text copies and the explicitly selected tables containing source data.
+
 ## Start from the user's data
 
 Accept ordinary requests such as “把这个表画成合适的图” or “Make a suitable figure from this table.” Inspect/profile the table once, then produce 2–3 suitable candidates with previews rendered from the actual data when the data support them. Explain briefly what each reveals and identify the recommended starting point. Do not require the user to supply commands, template IDs or statistical terminology.
@@ -61,7 +67,7 @@ The check runs in the host's Python environment and does not upload images to a 
 
 ## Deliver editable outputs
 
-For desktop editing, use [Figure Studio Setup for Windows 10/11 x64](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.11.0/polish-sci-figures-Studio-0.7.0-Setup-x64.exe). Double-click Setup and open Figure Studio from the desktop or Start menu to work offline. For help installing or invoking the AI package, use the [Claude and Codex guide](https://github.com/zhoy0409-debug/polish-sci-figures/blob/main/docs/platform-installation.en.md).
+For desktop editing, use [Figure Studio Setup for Windows 10/11 x64](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.12.0/polish-sci-figures-Studio-0.8.0-Setup-x64.exe). Double-click Setup and open Figure Studio from the desktop or Start menu to work offline. For help installing or invoking the AI package, use the [Claude and Codex guide](https://github.com/zhoy0409-debug/polish-sci-figures/blob/main/docs/platform-installation.en.md).
 
 Generate an editable project from the reviewed SVG or data bundle. In Figure Studio, choose **Project → Open project** and select the JSON. Add the standalone HTML when browser editing is also requested.
 

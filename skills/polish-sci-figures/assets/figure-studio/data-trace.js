@@ -1,0 +1,269 @@
+/* Resolve observations using the renderer's declared rows or the native
+ * workbench's documented, order-preserving category collections. No nearest
+ * point search, arbitrary colour matching or patient identifiers in SVG. */
+'use strict';
+const StudioDataTrace=(()=>{
+ const same=(a,b)=>a===b||JSON.stringify(a)===JSON.stringify(b);
+ const validRow=(n,rows)=>Number.isInteger(n)&&n>0&&n<rows.length;
+ function mapping(asset){
+  const rows=asset?.table?.rows,d=asset?.discovery;
+  if(!Array.isArray(rows)||!Array.isArray(rows[0])||rows.length<2||rows.length>10001)return null;
+  if(d?.sourceRows&&d.tableKey!==asset.table.sha256)return null;
+  const original=d?.sourceRows||rows;
+  if(!Array.isArray(original)||!Array.isArray(original[0])||original.length>10001)return null;
+  if(same(original,rows))return {original,links:rows.map((_,i)=>[i])};
+  const current=rows[0],header=original[0],roles=d?.declarations?.roles||{};
+  if(!current.length||new Set(current).size!==current.length||new Set(header).size!==header.length)return null;
+  const column=k=>header.indexOf(roles[k]);
+  const projection=current.map(column);
+  if(rows.length===original.length&&projection.every(index=>index>=0)&&rows.slice(1).every((r,i)=>
+    r.length===projection.length&&projection.every((index,j)=>r[j]===original[i+1]?.[index]))){
+   return {original,links:rows.map((_,i)=>[i])};
+  }
+  // Long to wide pairing is permitted only for a complete, explicit pair.
+  const order=d?.declarations?.pair_order,u=column('unit'),g=column('group'),v=column('value');
+  if(!Array.isArray(order)||order.length!==2||order[0]===order[1]||Math.min(u,g,v)<0||
+     original.length!==2*rows.length-1||current.length!==3||!['unit','before','after'].every(k=>current.includes(k)))return null;
+  const pairs=new Map(),links=[[]],used=new Set();
+  for(let i=1;i<original.length;i++){
+   const r=original[i],id=r?.[u],side=order.indexOf(r?.[g]);
+   if(!String(id??'').trim()||side<0)return null;
+   if(!pairs.has(id))pairs.set(id,[]);
+   const pair=pairs.get(id);if(pair[side])return null;pair[side]=i;
+  }
+  for(const r of rows.slice(1)){
+   const id=r[current.indexOf('unit')],p=pairs.get(id);
+   if(used.has(id)||!p?.[0]||!p[1]||r[current.indexOf('before')]!==original[p[0]][v]||r[current.indexOf('after')]!==original[p[1]][v])return null;
+   used.add(id);links.push(p);
+  }
+  return {original,links};
+ }
+ function shared(a,b,linked,ma,mb){
+  if(!ma||!mb)return false;
+  if(linked&&same(a.table.rows,b.table.rows)&&same(ma.original,mb.original))return true;
+  const sa=a.table.source,sb=b.table.source;
+  if(!sa||!sb||sa.edited||sb.edited||!sa.sha256||sa.sha256!==sb.sha256||sa.kind!==sb.kind||sa.sheet!==sb.sheet||sa.headerRow!==sb.headerRow)return false;
+  return same(sa.choices,sb.choices)&&same(sa.mapping,sb.mapping)&&same(ma.original,mb.original);
+ }
+ function recordIndex(svg,asset){
+  const map=mapping(asset);
+  if(!map||!svg||!asset.recipe)return null;
+  const rows=asset.table.rows,lookup=new Map(),marks=[],byNode=new Map();
+  for(const node of svg.querySelectorAll('[id]')){
+   const id=node.id.replace(/^(?:f\d+-)+/,'');
+   lookup.set(id,lookup.has(id)?null:node);
+  }
+  const read=name=>{
+   try{return JSON.parse(lookup.get(name)?.textContent||'null');}catch{return null;}
+  };
+  const valid=indices=>Array.isArray(indices)&&indices.length&&indices.length<rows.length&&indices.every(index=>validRow(index,rows))&&new Set(indices).size===indices.length;
+  function add(node,indexes,summary=false){
+   if(!node||!valid(indexes)||node.closest('defs,clipPath,metadata'))return;
+   const mark={node,indexes,summary};
+   if(byNode.has(node)){byNode.set(node,null);return;}
+   byNode.set(node,mark);marks.push(mark);
+  }
+  function points(group,indexes,nativeValues){
+   if(!group||!valid(indexes))return;
+   let dots=[...group.querySelectorAll('use')].filter(node=>!node.closest('defs,clipPath'));
+   if(!dots.length)dots=[...group.querySelectorAll('path')].filter(node=>!node.closest('defs,clipPath'));
+   if(dots.length!==indexes.length)return;
+   if(nativeValues){
+    // Older workbench data are in input order within each declared group.
+    // Independently verify the complete linear y projection before accepting
+    // those indices. Ambiguous or re-ordered collections have no fallback.
+    if(dots.some(n=>!n.hasAttribute('y')))return;
+    const y=dots.map(n=>Number(n.getAttribute('y'))),x=nativeValues;
+    const j=x.findIndex(v=>v!==x[0]);
+    if(!y.every(Number.isFinite))return;
+    if(j<0){if(y.some(v=>Math.abs(v-y[0])>1e-4))return;}
+    else{
+     const scale=(y[j]-y[0])/(x[j]-x[0]);
+     if(!Number.isFinite(scale)||scale>=0||y.some((v,i)=>Math.abs((x[i]-x[0])*scale+y[0]-v)>1e-3))return;
+    }
+   }
+   dots.forEach((node,i)=>add(node,[indexes[i]]));
+  }
+  const meta=read('studio-mark-styles');
+  if(meta?.version===1){
+   for(const point of Array.isArray(meta.pointColors)?meta.pointColors:[]){
+    if(point?.kind==='collection'&&valid(point.recordRows))points(lookup.get(point.id),point.recordRows);
+   }
+   for(const record of Array.isArray(meta.recordSummaries)?meta.recordSummaries:[]){
+    if(record&&valid(record.recordRows))add(lookup.get(record.id),record.recordRows,true);
+   }
+  }
+  const native=read('studio-category-groups'),variant=asset.variants?.[Number(svg.dataset.variant)]?.name;
+  const group=rows[0].indexOf(asset.recipe.group),value=rows[0].indexOf(asset.recipe.value);
+  if(native?.version===1&&['estimation_graphic','raw_points_estimate_ci'].includes(variant)&&
+     asset.recipe.design==='independent'&&group>=0&&value>=0&&Array.isArray(native.axes)){
+   const groups=new Map();
+   for(let i=1;i<rows.length;i++){
+    const r=rows[i],name=r[group];
+    if(!String(name??'').trim()||!String(r[value]??'').trim()||!Number.isFinite(Number(r[value])))continue;
+    if(!groups.has(name))groups.set(name,[]);
+    groups.get(name).push(i);
+   }
+   for(const axis of native.axes)for(const cell of axis.groups||[]){
+    const indexes=groups.get(cell.label),members=cell.members||[];
+    if(!valid(indexes)||indexes.length!==asset.analysis?.group_n?.[cell.label])continue;
+    for(const name of members){
+     const node=lookup.get(name.replace(/^(?:f\d+-)+/,''));
+     if(/-points$/.test(name))points(node,indexes,indexes.map(i=>Number(rows[i][value])));
+     if(/-(?:mean|ci\d*|cap\d+)$/.test(name))add(node,indexes,true);
+    }
+   }
+  }
+  return {map,marks:marks.filter(mark=>byNode.get(mark.node)),find(node){
+   for(let n=node;n&&n!==svg;n=n.parentElement)if(byNode.has(n))return byNode.get(n);
+   return null;
+  }};
+ }
+ function mount(api){
+  const doc=api.doc,t=api.text,$=id=>doc.getElementById(id),art=$('artboard'),strip=$('dataLinkStrip');
+  if(!art||!strip)return;
+  const cache=new WeakMap();
+  const el=(host,tag,text,id)=>{
+   const node=doc.createElement(tag);if(id)node.id=id;
+   if(text!==undefined)node.textContent=text;
+   if(tag==='button')node.type='button';host.append(node);return node;
+  };
+  const area=el(strip,'div',undefined,'traceControls');
+  const pick=el(area,'button',undefined,'dataTracePick'),clear=el(area,'button',undefined,'dataTraceClear');
+  const status=el(area,'div',undefined,'traceStatus');status.setAttribute('role','status');
+  const details=el(area,'div',undefined,'traceResults');
+  let armed=false,active=null,owner=null;
+  const panels=()=>[...art.querySelectorAll('svg[data-panel]')];
+  const frame=id=>panels().find(n=>n.dataset.panel===id);
+  function lookup(node){
+   const id=node?.dataset.panel;if(!id||!api.state().order.includes(id)||api.draft(id)||api.original())return null;
+   if(!cache.has(node)){
+    try{cache.set(node,recordIndex(node,api.asset(id)));}catch{cache.set(node,null);}
+   }
+   return cache.get(node);
+  }
+  function unpaint(){
+   for(const n of art.querySelectorAll('[data-trace-active]'))n.removeAttribute('data-trace-active');
+   for(const row of $('editableData').querySelectorAll('tr[data-trace-row]'))row.removeAttribute('data-trace-row');
+  }
+  const hint=()=>t('点行号定位图形。也可按 Alt 单击图中数据点或汇总标记。','Select a row number or Alt-click a point or an aggregate on the chart.');
+  const unavailable=()=>t('没有可靠的记录对应关系，可在数据关系中核对来源。','No verified row mapping for this mark. Check Data relationships.');
+  function sync(){
+   pick.textContent=armed?t('等待选点 · Esc 退出','Pick a mark · Esc to exit'):t('在图中选点','Pick on chart');
+   pick.setAttribute('aria-pressed',String(armed));clear.textContent=t('清除定位','Clear highlight');
+   clear.hidden=!active&&!armed;art.classList.toggle('trace-picking',armed);
+   pick.disabled=!!api.draft(api.selected())||api.original();
+   if(!active)status.textContent=armed?t('请点数据点、均值或误差线。','Select a point, mean or interval.'):pick.disabled?t('应用或撤销数据修改后可重新定位。','Apply or discard your edits before tracing.'):hint();
+  }
+  function reset(){
+   unpaint();armed=false;active=null;owner=null;details.replaceChildren();sync();
+  }
+  function listRecords(map,rows){
+   const expand=el(details,'details'),records=[...rows];
+   el(expand,'summary',t('查看来源记录','View source records')+' ('+records.length+')');
+   const source=api.asset(active.id).table.source;
+   el(expand,'small',[source?.name,source?.sheet,t('编号为已读入的数据行，不含表头。','Numbers refer to imported data rows, excluding headers.')].filter(Boolean).join(' · '));
+   const tableHost=el(expand,'div');tableHost.className='trace-source';
+   let offset=0;
+   const footer=el(expand,'div'),prev=el(footer,'button',t('上一页','Previous')),label=el(footer,'small'),next=el(footer,'button',t('下一页','Next'));
+   function draw(){
+    tableHost.replaceChildren();const table=el(tableHost,'table');
+    const header=el(table,'tr');el(header,'th','#');
+    for(const cell of map.original[0])el(header,'th',cell);
+    for(const i of records.slice(offset,offset+20)){
+     const row=el(table,'tr');el(row,'th',String(i));for(const value of map.original[i])el(row,'td',String(value));
+    }
+    prev.disabled=offset===0;next.disabled=offset+20>=records.length;
+    label.textContent=(offset+1)+'–'+Math.min(offset+20,records.length)+' / '+records.length;
+    footer.hidden=records.length<=20;
+   }
+   prev.onclick=()=>{offset-=20;draw();};next.onclick=()=>{offset+=20;draw();};
+   expand.ontoggle=()=>{if(expand.open&&!tableHost.children.length)draw();};
+   if(records.length<=20&&map.original[0].length<=10)draw();
+  }
+  function draw(){
+   if(!active)return;
+   if(owner!==api.state()||active.id!==api.selected()||api.draft(active.id)||api.original()){reset();return;}
+   const expanded=details.querySelector('details')?.open;
+   unpaint();details.replaceChildren();
+   const {id,indices,summary}=active,index=lookup(frame(id));
+   if(!index||indices.some(i=>!index.map.links[i])){reset();status.textContent=unavailable();return;}
+   const selected=new Set(indices),sourceRows=new Set(indices.flatMap(i=>index.map.links[i]));
+   let highlights=0;
+   for(const node of panels()){
+    const other=node.dataset.panel,item=lookup(node);if(!item)continue;
+    const link=owner.panels[id]?.dataLink;
+    if(other!==id&&!shared(api.asset(id),api.asset(other),link&&link===owner.panels[other]?.dataLink,index.map,item.map))continue;
+    const match=i=>item.map.links[i]?.every(r=>sourceRows.has(r));
+    const exact=item.marks.filter(mark=>!mark.summary&&mark.indexes.every(match));
+    const aggregates=item.marks.filter(mark=>mark.summary&&mark.indexes.every(match));
+    const matches=[...exact,...aggregates];
+    if(!matches.length)continue;
+    for(const {node:n}of matches)n.setAttribute('data-trace-active',other===id?'current':'related');
+    ++highlights;
+   }
+   for(const button of $('editableData').querySelectorAll('[data-trace-index]'))if(selected.has(+button.dataset.traceIndex)){
+    button.closest('tr').setAttribute('data-trace-row','true');
+   }
+   const what=summary?t('汇总所含记录','Records in this summary'):t('所选记录','Selected record');
+   status.textContent=what+' · '+sourceRows.size+t(' 行',' rows')+' · '+(highlights?t('已定位 ','Highlighted ')+highlights+t(' 张图',' charts'):unavailable());
+   const pages=[...new Set(indices.map(i=>Math.floor((i-1)/20)))];
+   if(pages.length>1){
+    const nav=el(details,'select');nav.setAttribute('aria-label',t('包含记录的页','Pages with records'));
+    for(const page of pages)nav.add(new Option(t('第 ','Page ')+(page+1)+t(' 页',''),String(page)));
+    nav.value=String(api.page());nav.onchange=()=>api.page(Number(nav.value));
+   }
+   listRecords(index.map,sourceRows);
+   if(expanded)details.querySelector('details').open=true;
+   sync();
+  }
+  function select(id,indices,summary,openTable){
+   const table=api.asset(id)?.table?.rows;if(!table||!indices.every(i=>validRow(i,table)))return;
+   armed=false;owner=api.state();active={id,indices,summary};
+   if(openTable){api.reveal(id,Math.floor((indices[0]-1)/20));}
+   draw();
+   if(openTable){
+    const first=$('editableData').querySelector('[data-trace-index="'+indices[0]+'"]');
+    first?.scrollIntoView?.({block:'center'});first?.focus({preventScroll:true});
+    api.say(status.textContent);
+   }
+  }
+  function bindTable(){
+   const id=api.selected(),draft=api.draft(id)||api.original();
+   if(active&&(active.id!==id||owner!==api.state()||draft))reset();
+   sync();
+   for(const tr of $('editableData').querySelectorAll('tr')){
+    const input=tr.querySelector('td input[data-row]'),cell=tr.firstElementChild;if(!input||!cell)continue;
+    const i=Number(input.dataset.row);if(!i||cell.querySelector('[data-trace-index]'))continue;
+    const btn=el(cell,'button',String(i));btn.dataset.traceIndex=String(i);btn.disabled=!!draft;
+    btn.title=t('在图中定位第 ','Trace row ')+i+t(' 行','');
+    btn.setAttribute('aria-label',btn.title);
+    if(cell.firstChild?.nodeType===3)cell.firstChild.remove();cell.prepend(btn);
+    btn.onclick=()=>{
+     if(id!==api.selected()||api.draft(id)||api.original())return;
+     select(id,[i],false,false);api.say(status.textContent);
+    };
+   }
+   if(active)draw();
+  }
+  pick.onclick=()=>{if(armed){reset();return;}reset();armed=true;sync();api.say(status.textContent);};
+  clear.onclick=reset;
+  art.addEventListener('pointerdown',event=>{
+   if((!armed&&!event.altKey)||event.button!==0||api.original())return;
+   const node=event.target.closest?.('svg[data-panel]');if(!node)return;
+   event.preventDefault();event.stopImmediatePropagation();
+   const target=lookup(node)?.find(event.target);
+   if(!target){const again=armed;reset();armed=again;sync();status.textContent=unavailable();api.say(status.textContent);return;}
+   select(node.dataset.panel,target.indexes,target.summary,true);
+  },true);
+  doc.addEventListener('keydown',e=>{
+   if(e.key==='Escape'&&(armed||active)&&!e.isComposing&&!doc.querySelector('dialog[open]:not(.discovery-docked)')){
+    if(armed){e.preventDefault();e.stopPropagation();}reset();
+   }
+  },true);
+  sync();
+  return {bindTable,reset,canvas(){if(active)draw();if(armed&&area.closest('[hidden]'))reset();}};
+ }
+ return {mapping,shared,recordIndex,mount};
+})();
+if(typeof module!=='undefined')module.exports=StudioDataTrace;

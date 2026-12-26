@@ -74,6 +74,25 @@ function sourceFixture(){
   await paste('group\tvalue\nTreatment\t7');await click('tablePasteText');await p.locator('#artboard').getByText(/Treatment/).first().waitFor();
   await H.loadProject(p,sourceFixture());
   await p.click('#projectMenu summary');await click('openDataRelations');await wait('dataRelationsDialog');
+  await p.click('[data-source-chart="panel-0"]');await wait('dataTracePick');
+  await p.click('[data-trace-index="4"]');
+  assert.equal(await p.locator('#artboard [data-trace-active="current"]').count(),1);
+  assert.equal(await p.locator('#artboard [data-trace-active="related"]').count(),1);
+  assert.equal(await p.locator('svg[data-panel="panel-2"] [data-trace-active]').count(),0);
+  await p.click('#traceResults summary');await p.locator('#traceResults td').first().waitFor();assert.match(await p.innerText('#traceResults'),/C04/);
+  await click('dataTraceClear');
+  await p.keyboard.press('Control+k');await p.fill('#commandQuery','图表与数据定位');await p.keyboard.press('Enter');
+  await p.locator('#dataTracePick[aria-pressed="true"]').waitFor();
+  const chart=p.locator('svg[data-panel="panel-0"]');
+  await chart.locator('g[id$="g1-mean"] use').first().click({force:true});
+  assert.match(await p.innerText('#traceStatus'),/12 行/);
+  await p.click('#traceResults summary');
+  await p.locator('#traceResults td').first().waitFor();assert.equal(await p.locator('#traceResults tr').count(),13);
+  await click('dataTraceClear');
+  await chart.locator('g[id$="g1-points"] use').nth(11).click({force:true,modifiers:['Alt']});
+  assert.equal(await p.locator('tr[data-trace-row] [data-trace-index="24"]').count(),1);
+  await click('dataTraceClear');await click('dataRelations');
+  console.log('PASS row to chart, same-source highlighting, aggregate membership and Alt-click across pages');
   await p.click('[data-source-chart="panel-2"]');await wait('dataRelations');
   assert.match(await p.innerText('#dataSourceSummary'),/Beta/);
   await choose(H.openImport.bind(null,p),books[0]);await wait('sourceSheet');await p.keyboard.press('Escape');
@@ -114,6 +133,24 @@ function sourceFixture(){
   assert.deepEqual(panels(result).map(a=>a.table.source.sheet),['Alpha','Alpha','Beta']);
   await click('undo');assert.deepEqual(values(await H.save(p)),values(saved));
   console.log('PASS atomic multi-sheet refresh and preservation of independent table rows');
+  const expanded=sourceFixture();
+  for(const i of [0,1]){
+   expanded.project.panels[i]=structuredClone(panels(saved)[i]);expanded.project.panels[i].id='panel-'+i;
+  }
+  expanded.project.panels[2].table.source.sha256=hash(books[1].buffer);
+  await H.loadProject(p,expanded);await p.click('#projectMenu summary');await click('openDataRelations');
+  const include=p.locator('[data-join-source="panel-2"]'),run=p.locator('[data-workbook-refresh]').first();
+  assert(!await include.isChecked());assert.match(await run.innerText(),/\(2\)/);
+  await include.check();assert.match(await run.innerText(),/\(3\)/);
+  await choose(()=>run.click(),books[2]);
+  for(const sheet of ['Alpha','Beta']){
+   await p.waitForFunction(s=>document.querySelector('#sourceSheet')?.value===s&&!document.querySelector('#sourceApprove')?.disabled,sheet);
+   await click('sourceApprove');
+  }
+  await wait('confirmLinkedUpdate');assert.equal(await p.locator('#dataLinkDialog .linked-row').count(),3);
+  await p.keyboard.press('Escape');await p.locator('#dataLinkDialog').waitFor({state:'detached'});
+  assert.deepEqual(values(await H.save(p)),values(expanded));
+  console.log('PASS new charts from a confirmed workbook revision require explicit inclusion and support cancellation');
   assert.deepEqual(errors,[]);assert.deepEqual(remote,[]);
  }catch(e){
   console.error('Inspection',await p.evaluate(()=>[document.querySelector('#status')?.innerText,...[...document.querySelectorAll('dialog[open]')].map(d=>[d.id,d.innerText.slice(-280)])]),errors);

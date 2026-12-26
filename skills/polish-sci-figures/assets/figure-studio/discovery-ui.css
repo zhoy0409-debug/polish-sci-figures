@@ -69,3 +69,22 @@ dialog.source-picker::backdrop{background:var(--fs-backdrop)}
 .source-branch .source-chart{display:block;width:100%;margin:6px 0 0;text-align:left;white-space:normal;height:auto;min-height:44px;padding:8px 10px;overflow-wrap:anywhere}
 .source-chart[aria-current=true]{border-color:currentColor}
 #dataLinkDialog .source-unchanged{color:var(--fs-text-secondary);overflow-wrap:anywhere}
+#dataLinkDialog .analysis-delta{margin-top:8px}
+#dataLinkDialog .analysis-delta summary,#traceResults summary{cursor:pointer;font-weight:600}
+#dataLinkDialog .analysis-delta>div{max-height:32vh;overflow:auto;overflow-wrap:anywhere}
+#dataLinkDialog .analysis-delta footer{position:static}
+#dataLinkDialog .analysis-delta footer[hidden]{display:none}
+.source-candidates{margin:8px 0;padding:10px;background:var(--fs-surface-1);border-left:3px solid currentColor}
+.source-candidates label{display:flex;align-items:center;gap:6px;cursor:pointer;margin:6px 0}
+.source-candidates input{width:auto;flex:none}
+#traceControls{flex:1 1 100%;min-width:0;border-top:1px solid var(--fs-stroke-subtle);padding-top:8px}
+#traceStatus,#traceResults{font-size:12px;line-height:1.5;overflow-wrap:anywhere;margin-top:6px}
+#traceResults .trace-source{overflow:auto;max-height:180px;max-width:100%}
+.trace-source table{font-size:12px;border-collapse:collapse}
+.trace-source td,.trace-source th{max-width:14em;min-width:3em;padding:4px;text-align:left;border-bottom:1px solid var(--fs-stroke-subtle)}
+#dataTracePick[aria-pressed=true]{outline:2px solid currentColor}
+#editableData button[data-trace-index]{padding:2px 6px;min-height:24px;min-width:26px;line-height:1.2;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+#editableData tr[data-trace-row] input,#editableData tr[data-trace-row] button[data-trace-index]{outline:2px solid #e68719;outline-offset:-2px}
+#artboard.trace-picking *{cursor:crosshair!important}
+#artboard [data-trace-active]{stroke:#c04700!important;stroke-width:2.4px!important;opacity:1!important;filter:drop-shadow(0 0 2px white) drop-shadow(0 0 3px #ff9927);outline:1.5px solid #ff9927;outline-offset:1px}
+#artboard [data-trace-active="related"]{stroke:#2765ce!important;outline-color:#438be7;filter:drop-shadow(0 0 2px white) drop-shadow(0 0 3px #498af4)}

@@ -8,3 +8,30 @@ const w=320,h=180,data=new Uint8ClampedArray(w*h*4);for(let i=0;i<data.length;i+
 console.log('WB contracts: crop geometry, calibration, no extrapolation, unique source lanes, immutable snapshots and declared synthetic detection fixtures passed; no independent accuracy claim.');
 
 const unknown=WB.snapshot(m);unknown.sources[0].exposure='';assert(WB.warnings(unknown,'en').length>0);assert(!/[\u4e00-\u9fff]/.test(WB.warnings(unknown,'en').join(' ')));
+{
+  const model=WB.snapshot(frozen);
+  model.lanes=['a','b','c'];model.conditions=[{name:'Dose',values:['zero','one','two']}];
+  model.groups=[{label:'A',start:1,end:2}];
+  const before=JSON.stringify(model),review=WB.laneReview(model);
+  assert.equal(review.pending,true);
+  assert.equal(review.issues.find(i=>i.column===1).expected,'c');assert.equal(review.rows[0].cells[1].sourceIndex,2);
+  assert.equal(WB.warnings(model,'en').some(v=>v.includes('source lanes')),true);
+  const planned=WB.headerPlan(model,model.rows[0].id);
+  assert.deepEqual(planned.lanes,['a','c','b']);
+  assert.deepEqual(planned.conditions[0].values,['zero','two','one']);
+  assert.deepEqual(planned.groups,model.groups);assert.equal(JSON.stringify(model),before);
+  model.groups=[{label:'A',start:0,end:1}];assert.equal(WB.headerPlan(model,model.rows[0].id),null);
+  Object.assign(model,planned);model.laneApproval=WB.laneReview(model).signature;
+  assert.equal(WB.laneReview(model).confirmed,true);assert.equal(WB.laneReview(model).pending,false);
+  for(const change of [
+    v=>v.conditions[0].values[1]='0',v=>v.lanes[1]='other',v=>v.rows[0].laneOrder=[2,0,1],
+    v=>v.sources[0].lanes[2].name='edited',v=>v.sources[0].lanes[2].left+=1,v=>v.groups[0].end=1
+  ]){
+    const copy=WB.snapshot(model);change(copy);assert.equal(WB.laneReview(copy).pending,true);
+  }
+  const duplicate=WB.snapshot(model);duplicate.lanes[0]='b';assert.equal(WB.headerPlan(duplicate,duplicate.rows[0].id),null);
+  model.sources.push({...model.sources[0],id:'s2',name:'Second',lanes:[...model.sources[0].lanes].reverse()});
+  model.rows.push({...model.rows[0],sourceId:'s2',id:'r2'});
+  assert.ok(WB.laneReview(model).issues.some(i=>i.sourceId==='s2'&&i.kind==='name'));
+  console.log('PASS WB lane order, heading and condition remap, group continuity, review invalidation and per-source checks');
+}

@@ -360,6 +360,11 @@ const StudioI18n = (() => {
 "导入 CSV / TSV":"Import CSV / TSV",
 "导入 Excel / CSV / TSV":"Import Excel / CSV / TSV",
 "数据关系":"Data relationships",
+"移除过期统计关联":"Remove stale statistics",
+"确认移除本图过期的统计记录和相关标注？可撤销。":"Remove the stale statistics and associated annotations from this chart? This can be undone.",
+"已移除过期统计关联":"Removed stale statistics",
+"统计结果已过期。请重新分析或在数据工作台移除过期关联后再导出。":"Statistics are out of date. Recalculate or remove stale statistics in the data table before exporting.",
+"关联图的表格不一致，请先核对多图数据联动。":"Linked charts contain different tables. Review the linked group before exporting.",
 "支持工程 JSON、PDF、SVG、PNG、JPEG、WebP、TIFF、Excel、CSV 或 TSV":"Supported: project JSON, PDF, SVG, PNG, JPEG, WebP, TIFF, XLSX, CSV and TSV",
 "通过智能选图建图":"Create with Figure Discovery",
 "预览更新关联图":"Review chart refresh",
@@ -1052,7 +1057,7 @@ const StudioI18n = (() => {
   "请先另存并打开副本，避免覆盖其他窗口的修改。": "Save and open a copy to avoid overwriting the other window."
 });
   Object.assign(en,{'小图来源与可编辑范围':'Panel sources & editability'});
-  Object.assign(en,{'多通道荧光组图':'Fluorescence panels','科研组图模板':'Figure templates','论文图集':'Paper figures','批量修改指令':'Batch commands',
+  Object.assign(en,{'科研规划与复核':'Plan & review figures','制作分享副本':'Create sharing copy','从结果段规划':'Plan from Results','多通道荧光组图':'Fluorescence panels','科研组图模板':'Figure templates','论文图集':'Paper figures','批量修改指令':'Batch commands',
     '仅按分组名称套用颜色。未匹配的分组、旧预设颜色及锁定对象已保留原样。':'Only exact group names share colours. Unmatched groups, legacy colours and locked objects are unchanged.'});
   Object.assign(en,{  '工程已变化，请重新读取':'The project changed. Read it again.','字号无效':'Invalid text size'});
   // Table links and multi-chart review.
@@ -1119,6 +1124,7 @@ const StudioI18n = (() => {
     '原始 ':'Raw ',
     '校正后 ':'Adjusted '
   });
+  Object.assign(en,{'保存科研规划':'Save figure plan'});
   function t(text,...values){let result=language==='en'?(en[text]??text):text;return result.replace(/\{(\d+)\}/g,(_,n)=>String(values[+n]??''));}
   return {t,choose,setLanguage,panelName,projectTitle,validateDisplayNames,preserveDisplayNames,restoreDisplayNames,get language(){return language;},en};
 })();

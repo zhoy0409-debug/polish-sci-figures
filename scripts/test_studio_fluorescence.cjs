@@ -37,6 +37,28 @@ assert.deepEqual(F.extent(a,0),[0,4095]);assert.deepEqual(a.values,initial);
 assert.deepEqual(F.panelState(.5,'ome',.25,roi,.25).calibrationRecords[0].e1,{method:'ome',widthUm:.5,widthPx:2,heightPx:1,pixelUm:.25});
 assert.throws(()=>F.validate({panels:[{analysis:{fluorescence:{}}}]}));
 console.log('PASS fluorescence mapping, native 16-bit window, crop, gamma, merge, source immutability and calibration guards');
+{
+ const crop={x:0,y:0,w:128,h:96},after={x:16,y:12,w:96,h:72};
+ const a={sha:'data1',page:0,sample:'S1',channel:'A',component:0};
+ const b={...a,sha:'data2',channel:'B'},inputs=[a,b],m={channels:[{name:'A'},{name:'B'}],inputs,crops:[['S1',crop]]};
+ const state=F.panelState(32,'width',.25,crop,4);
+ const overlay={type:'inset',id:'annotation-1',source:{panelId:'p0',key:'e1',variant:0,widthPx:128,heightPx:96},roi:{x:.375,y:.375,w:.25,h:.25}};
+ const ids=['p0','p1','p2'],contexts={owner:{fluorescence:{batches:{old:m}}},base:{panels:{p0:state,p1:state,p2:state},overlays:[overlay]},info(id){return {sample:'S1',channel:['A','B',null][ids.indexOf(id)],batch:'old'};}};
+ const check=(c=after,selected=inputs,options={})=>F.reeditPlan(contexts,ids,[{sample:'S1',crop:c,widthUm:c.w*.25,pitch:.25,method:'width'}],['A','B'],{merged:true,selected,bar:4,...options});
+ const next=check();assert.equal(next.insetCount,1);assert.deepEqual(next.issues,[]);
+ assert.deepEqual(next.cells[0].insets[0].roi,{x:1/3,y:1/3,w:1/3,h:1/3});
+ assert.equal(next.cells[0].annotation.scales[0].e1.calibration,24);
+ assert.equal(next.cells[0].annotation.scales[0].e1.length,4);
+ assert.equal(check(crop,inputs,{bar:3,changeBar:true}).cells[0].annotation.scales[0].e1.length,3);
+ assert.ok(check({...after,x:56}).issues.length);assert.equal(state.scales[0].e1.calibration,32);
+ assert.ok(check(crop,[{...a,sha:'different'},b],{confirmSource:true}).issues.length);
+ const swapped=check(crop,[a,{...b,sha:'other'}]);
+ assert.equal(swapped.sourceCount,2);assert.ok(swapped.issues.length);
+ assert.equal(swapped.cells[1].annotation.scales,undefined);
+ assert.equal(check(crop,[a,{...b,sha:'other'}],{confirmSource:true}).issues.length,0);
+ assert.equal(F.remapInset({...overlay,locked:true},crop,after),null);
+ console.log('PASS current bars, revised calibration, ROI pixel retention, source swaps, locks and explicit re-confirmation');
+}
 
 {
  const crop={x:1,y:0,w:2,h:2},before=a.values.slice(),stats=F.distribution(a,0,crop,255,2048);

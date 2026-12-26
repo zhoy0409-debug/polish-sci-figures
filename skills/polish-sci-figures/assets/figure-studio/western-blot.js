@@ -21,6 +21,7 @@ const StudioWesternBlot=(()=>{
   }
   function segmentCorners(row,source,index){const points=corners(row,source),lane=source.lanes[index],rad=row.angle*Math.PI/180,c=Math.cos(rad),s=Math.sin(rad),left=(lane.left-row.cx)/c+row.width/2,right=(lane.right-row.cx)/c+row.width/2;check(left>=-1e-7&&right<=row.width+1e-7,'所选泳道超出当前行裁切范围 / A selected lane is outside this row crop');return [{x:points[0].x+left*c,y:points[0].y+left*s},{x:points[0].x+right*c,y:points[0].y+right*s},{x:points[3].x+right*c,y:points[3].y+right*s},{x:points[3].x+left*c,y:points[3].y+left*s}];}
   function validate(m,{rendered=false}={}){
+    if(m?.laneApproval!=null)check(typeof m.laneApproval==='string'&&m.laneApproval.length<=500000,'泳道复核记录无效 / Invalid lane review');
     check(m?.schema===SCHEMA&&m.displayOnly===true&&m.quantitativeUse===false,'WB 记录无效 / Invalid WB record');
     check(Array.isArray(m.sources)&&m.sources.length<=MAX_SOURCES&&Array.isArray(m.rows)&&m.rows.length<=MAX_ROWS,'最多 16 张来源和 16 条带行 / Limit: 16 sources and rows');
     const ids=new Set();let size=0;
@@ -44,12 +45,66 @@ const StudioWesternBlot=(()=>{
   function validateDraft(draft){check(draft&&Number.isInteger(draft.version)&&draft.version>=0&&/^panel-\d+$/.test(draft.panelId),'WB 草稿记录无效 / Invalid WB draft');const m=draft.model;validate({...m,rows:[],conditions:[],lanes:[''],groups:undefined,layout:undefined});check(Array.isArray(m.rows)&&m.rows.length<=MAX_ROWS&&m.rows.every(r=>text(r.id)&&text(r.protein)&&text(r.mass)&&m.sources.some(s=>s.id===r.sourceId)&&['cx','cy','width','height','angle'].every(k=>finite(r[k]))),'WB 草稿条带无效 / Invalid WB draft rows');check(!draft.ui||['lanes','conditions','marker'].every(k=>typeof draft.ui[k]==='string'&&draft.ui[k].length<=10000),'WB 草稿字段过长 / WB draft field limit');return true;}
   async function verifyDraft(draft){validateDraft(draft);for(const s of draft.model.sources)check(await hash(s.href)===s.sha256,'WB 草稿原图校验失败 / WB draft source checksum mismatch');return true;}
   function addRow(m,sourceId,box){check(m.rows.length<MAX_ROWS,'最多 16 行 / Limit: 16 rows');const r={id:'r'+Date.now().toString(36)+'-'+m.rows.length,sourceId,protein:'',mass:'',angle:0,...box};corners(r,m.sources.find(x=>x.id===sourceId));m.rows.push(r);return r;}
+  // Read the source map independently for each membrane. Matching column
+  // counts alone cannot verify a permuted lane or a sample-specific condition.
+  function laneReview(m){
+    const issues=[],rows=[],hasTitles=m.lanes.some(name=>name.trim()),hasConditions=m.conditions.length>0||!!m.groups?.length;
+    const signature=JSON.stringify([m.lanes,m.conditions.map(c=>[c.name,c.values]),(m.groups||[]).map(g=>[g.label,g.start,g.end]),
+      m.rows.map(r=>[r.id,r.sourceId,r.protein,r.laneOrder||[],r.cx,r.cy,r.width,r.height,r.angle,r.displayScale??1]),
+      m.sources.filter(s=>m.rows.some(r=>r.sourceId===s.id)).map(s=>[s.id,s.sha256,s.sampleSet,s.exposure,s.lanes?.map(l=>[l.left,l.right,l.name])])]);
+    for(const r of m.rows){
+      const source=m.sources.find(s=>s.id===r.sourceId);
+      if(!source?.lanes?.length)continue;
+      const order=r.laneOrder||source.lanes.map((_,i)=>i),cells=[];
+      const changed=order.length!==source.lanes.length||order.some((index,i)=>index!==i);
+      for(let i=0;i<Math.max(order.length,m.lanes.length);i++){
+        const index=order[i],lane=source.lanes[index],expected=lane?.name?.trim()||'',actual=m.lanes[i]?.trim()||'';
+        const conditions=m.conditions.map(c=>[c.name,c.values[i]??'']);
+        const issue=(kind)=>issues.push({kind,rowId:r.id,sourceId:source.id,column:i,expected,actual});
+        let kind='';
+        if(hasTitles||hasConditions){
+          if(!lane||i>=m.lanes.length)kind='count';
+          else if(hasTitles&&(!expected||!actual))kind='missing';
+          else if(hasTitles&&expected!==actual)kind='name';
+          else if(changed&&hasConditions)kind='conditions';
+          else if(changed&&expected&&order.filter(j=>source.lanes[j]?.name.trim()===expected).length>1)kind='ambiguous';
+        }
+        if(kind)issue(kind);
+        cells.push({column:i,sourceIndex:index,expected,actual,conditions,kind});
+      }
+      rows.push({rowId:r.id,sourceId:source.id,protein:r.protein,sourceName:source.name,cells});
+    }
+    const confirmed=!!issues.length&&m.laneApproval===signature;
+    return {rows,issues,signature,confirmed,pending:!!issues.length&&!confirmed};
+  }
+  // Only remap by an exact, unique permutation. Never infer correspondence
+  // from exposure, lane count, column position or a second membrane.
+  function headerPlan(m,rowId){
+    const r=m.rows.find(r=>r.id===rowId),source=m.sources.find(s=>s.id===r?.sourceId);
+    if(!source?.lanes?.length)return null;
+    const order=r.laneOrder||source.lanes.map((_,i)=>i),lanes=order.map(i=>source.lanes[i]?.name.trim());
+    if(!lanes.length||lanes.some(name=>!name))return null;
+    const old=m.lanes.map(v=>v.trim()),positions=lanes.map(name=>old.indexOf(name));
+    const unique=names=>new Set(names).size===names.length;
+    const bijective=old.length===lanes.length&&unique(old)&&unique(lanes)&&positions.every(i=>i>=0);
+    if((m.conditions.length||m.groups?.length)&&!bijective)return null;
+    const conditions=m.conditions.map(c=>({...c,values:positions.map(i=>c.values[i])}));
+    const groups=[];
+    for(const group of m.groups||[]){
+      const ids=positions.map((old,i)=>old>=group.start&&old<=group.end?i:-1).filter(i=>i>=0);
+      if(!ids.length||ids.at(-1)-ids[0]+1!==ids.length)return null;
+      groups.push({...group,start:ids[0],end:ids.at(-1)});
+    }
+    return {lanes,conditions,groups};
+  }
   function warnings(m,language='zh-CN'){
     const t=(z,e)=>language==='en'?e:z,out=[];
     for(const r of m.rows){const source=m.sources.find(s=>s.id===r.sourceId);if(!source?.exposure||!source.sampleSet)out.push(t('请填写 '+(r.protein||'未命名蛋白')+' 的曝光与样本集合；系统不推断可比性。','Enter the exposure and sample set for '+(r.protein||'the unnamed protein')+'; comparability is not inferred.'));}
     const by=new Map();for(const r of m.rows){if(!r.protein)continue;const source=m.sources.find(s=>s.id===r.sourceId),key=r.protein.trim().toLowerCase(),old=by.get(key);if(old&&(old.exposure!==source.exposure||old.sampleSet!==source.sampleSet))out.push(t(r.protein+' 使用了不同曝光或样本集合，请核对比较条件。',r.protein+' uses different exposures or sample sets. Review the comparison conditions.'));by.set(key,source);}
     const sets=new Set(m.rows.map(r=>m.sources.find(s=>s.id===r.sourceId)?.sampleSet).filter(Boolean));if(sets.size>1)out.push(t('组图使用不同膜／样本集合；请在图注明确区分，系统未确认内参配对。','This figure uses different membranes/sample sets. Distinguish them in the legend; control pairing is unconfirmed.'));
-    for(const r of m.rows){const source=m.sources.find(s=>s.id===r.sourceId),n=r.laneOrder?.length||source?.lanes?.length;if(n&&m.lanes.some(Boolean)&&n!==m.lanes.length)out.push(t((r.protein||'未命名行')+' 的映射泳道数与组图标题数不同，请核对；系统不扭曲条带来强行对齐。',(r.protein||'The unnamed row')+' has a different lane count from the figure headings. Review the mapping; bands are not distorted to force alignment.'));}return [...new Set(out)];
+    for(const r of m.rows){const source=m.sources.find(s=>s.id===r.sourceId),n=r.laneOrder?.length||source?.lanes?.length;if(n&&m.lanes.some(Boolean)&&n!==m.lanes.length)out.push(t((r.protein||'未命名行')+' 的映射泳道数与组图标题数不同，请核对；系统不扭曲条带来强行对齐。',(r.protein||'The unnamed row')+' has a different lane count from the figure headings. Review the mapping; bands are not distorted to force alignment.'));}const review=laneReview(m);
+    if(review.pending)out.push(t('泳道与标题或条件的对应关系需复核。','Review the mapping between source lanes, headings and conditions.'));
+    return [...new Set(out)];
   }
   function estimateMass(anchors,y){
     check(Array.isArray(anchors)&&anchors.length>=2&&anchors.length<=32&&finite(y),'需要同一原图的至少两个已知 Marker 点 / At least two known markers on the same source are required');
@@ -64,7 +119,7 @@ const StudioWesternBlot=(()=>{
   async function render(m,{signal,onProgress}={}){
     validate(m);check(m.rows.length>0,'先框选至少一条带行 / Select a band row first');const value=snapshot(m);
     for(let i=0;i<value.rows.length;i++){if(signal?.aborted)throw new DOMException('Cancelled','AbortError');const r=value.rows[i],source=value.sources.find(s=>s.id===r.sourceId),points=corners(r,source);
-      const key=JSON.stringify([source.sha256,points,r.laneOrder,source.lanes?.map(l=>[l.left,l.right]),source.display]);
+      const key=JSON.stringify([source.sha256,points,r.laneOrder,source.lanes?.map(l=>[l.left,l.right,l.name]),source.display]);
       if(r.output?.key!==key){const width=Math.min(4096,Math.round(r.width)),height=Math.max(1,Math.round(width*r.height/r.width)),result=await StudioImageRectify.rectify(source.href,{corners:points,width,height,signal});r.output={key,...await displayResult(result,source,signal),width:result.width,height:result.height,audit:result.audit};
         if(r.laneOrder){const segments=[],rad=r.angle*Math.PI/180,c=Math.cos(rad),s=Math.sin(rad);for(const index of r.laneOrder){const lane=source.lanes[index],left=(lane.left-r.cx)/c+r.width/2,right=(lane.right-r.cx)/c+r.width/2;check(left>=-1e-7&&right<=r.width+1e-7,'所选泳道超出当前行裁切范围 / A selected lane is outside this row crop');const quad=[{x:points[0].x+left*c,y:points[0].y+left*s},{x:points[0].x+right*c,y:points[0].y+right*s},{x:points[3].x+right*c,y:points[3].y+right*s},{x:points[3].x+left*c,y:points[3].y+left*s}],w=Math.max(1,Math.round((right-left)*width/r.width)),v=await StudioImageRectify.rectify(source.href,{corners:quad,width:w,height,signal});segments.push({sourceLane:index,name:lane.name,sourceBounds:{left:lane.left,right:lane.right},...await displayResult(v,source,signal),width:w,height,audit:v.audit});}r.output.segments=segments;}
       }
@@ -95,6 +150,6 @@ const StudioWesternBlot=(()=>{
     return {width,height,svg,objects};
   }
   function asset(result){return {name:'Western blot',variants:[{name:'western_blot',svg:result.svg,width:result.width,height:result.height,viewBox:[0,0,result.width,result.height],size:'original',preserveAspect:true}],initialVariant:0,recipe:{source:'WB composition',operation:'western-blot',version:1},analysis:{westernBlot:snapshot(result.model)},table:null,provenance:'user-import'};}
-  return {SCHEMA,empty,validate,validateDraft,verify,verifyDraft,hash,blob,snapshot,addSource,addRow,corners,warnings,estimateMass,render,compose,asset,escape,clearCaches(){checked.clear();hashes.clear();}};
+  return {SCHEMA,empty,validate,validateDraft,verify,verifyDraft,hash,blob,snapshot,addSource,addRow,corners,warnings,laneReview,headerPlan,estimateMass,render,compose,asset,escape,clearCaches(){checked.clear();hashes.clear();}};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=StudioWesternBlot;

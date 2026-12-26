@@ -195,6 +195,96 @@
     }
     return {groups,marks,checkedN,recordedN,annotations,images:images.length,measured,minimumDpi:minimum,calibrated};
   }
+  // Do not replace Béziers, arcs or complex paths with their bounding
+  // diagonal. Only measured, straight SVG primitives enter these checks.
+  function pathSegments(d){
+    if(!d||d.length>4096||/[^\s,.\d+\-eEmMlLhHvV]/.test(d))return [];
+    const parts=d.match(/[mMlLhHvV]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g)||[];
+    if(!parts.length||!/^m$/i.test(parts[0]))return [];
+    const out=[];let x=0,y=0,cmd,i=0;
+    while(i<parts.length){
+      if(/^[mMlLhHvV]$/.test(parts[i]))cmd=parts[i++];
+      const k=cmd.toLowerCase(),relative=cmd===k;
+      const nx=k==='v'?x:(relative?x:0)+Number(parts[i++]);
+      const ny=k==='h'?y:(relative?y:0)+Number(parts[i++]);
+      if(!Number.isFinite(nx)||!Number.isFinite(ny))return [];
+      if(k==='m')cmd=relative?'l':'L';
+      else if(x!==nx||y!==ny)out.push([x,y,nx,ny]);
+      x=nx;y=ny;
+      if(out.length>96)return [];
+    }
+    return out;
+  }
+  function lineGeometry(node,m,scale){
+    let segments=[];
+    const val=k=>node[k].baseVal.value;
+    if(node.localName==='path')segments=pathSegments(node.getAttribute('d'));
+    else if(node.localName==='line')segments=[[val('x1'),val('y1'),val('x2'),val('y2')]];
+    else if(node.localName==='polyline'&&node.points.numberOfItems<=97){
+      for(let i=1;i<node.points.numberOfItems;i++){
+        const a=node.points.getItem(i-1),b=node.points.getItem(i);
+        segments.push([a.x,a.y,b.x,b.y]);
+      }
+    }else if(node.localName==='rect'&&!val('rx')&&!val('ry')){
+      const x=val('x'),y=val('y'),r=x+val('width'),b=y+val('height');
+      segments=[[x,y,r,y],[r,y,r,b],[r,b,x,b],[x,b,x,y]];
+    }
+    const pt=(x,y)=>[(m.a*x+m.c*y+m.e)*scale,(m.b*x+m.d*y+m.f)*scale];
+    return segments.map(([x,y,u,v])=>[...pt(x,y),...pt(u,v)]);
+  }
+  function crossesBox([x,y,u,v],box,clip){
+    // Segment length inside the glyph-line core. This excludes merely
+    // touching the outer box, underlines and most adjacent leader lines.
+    const dx=u-x,dy=v-y;
+    let first=0,last=1;
+    for(const [pos,delta,key,length,margin]of [[x,dx,'x','width',.14],[y,dy,'y','height',.23]]){
+      const low=Math.max(box[key]+box[length]*margin,clip[key]);
+      const high=Math.min(box[key]+box[length]*(1-margin),clip[key]+clip[length]);
+      if(low>high)return false;
+      if(Math.abs(delta)<1e-9){if(pos<low||pos>high)return false;continue;}
+      const a=(low-pos)/delta,b=(high-pos)/delta;
+      first=Math.max(first,Math.min(a,b));last=Math.min(last,Math.max(a,b));
+      if(first>=last)return false;
+    }
+    return (last-first)*Math.hypot(dx,dy)>=Math.max(.8,Math.min(2.2,box.height*.32,box.width*.28));
+  }
+  function checkCollisions(items,buckets,cell,add,coverage,full){
+    let comparisons=0,limited=!full,checked=0;
+    const order=new Map(items.map((item,i)=>[item,i]));
+    shapes:for(const item of items){
+      if(!item.segments?.length&&!item.coveringAnnotation)continue;
+      const b=item.box,nearby=new Set();
+      const x1=Math.floor(b.x/cell),x2=Math.floor((b.x+b.width)/cell);
+      const y1=Math.floor(b.y/cell),y2=Math.floor((b.y+b.height)/cell);
+      if((x2-x1+1)*(y2-y1+1)>1024||![x1,x2,y1,y2].every(Number.isSafeInteger)){limited=true;continue;}
+      for(let x=x1;x<=x2;x++)for(let y=y1;y<=y2;y++)for(const text of buckets.get(x+':'+y)||[])nearby.add(text);
+      checked++;
+      for(const text of nearby){
+        comparisons+=1+(item.segments?.length||0);
+        if(comparisons>180000){limited=true;break shapes;}
+        if(text.rotated||text.clipped||!text.box.height||!text.box.width)continue;
+        if(text.target&&sameTarget(text.target,item.target))continue;
+        const drawnAfter=order.get(item)>order.get(text);
+        if(!drawnAfter&&text.background)continue;
+        const overlap=item.coveringAnnotation&&drawnAfter&&intersection(b,text.box)>.5*text.box.width*text.box.height;
+        const crossed=item.segments?.some(segment=>crossesBox(segment,text.box,b));
+        if(!overlap&&!crossed)continue;
+        const annotation=!!item.target?.annotation;
+        const caption=(text.text||'').slice(0,60);
+        add(annotation?'annotation-overlap':'text-line-crossing',text,
+          '“'+caption+'”'+(annotation?' 可能被标注遮挡。':' 可能被线条穿过。')+'请定位两处并按成图尺寸核实。',
+          {english:'“'+caption+'” may be '+(annotation?'covered by an annotation.':'crossed by a line.')+' Locate both objects and review at final size.',related:item.target||null});
+      }
+    }
+    if(checked||limited)coverage.push({check:'文字与线条、标注',title:'Text, lines and annotations',status:limited?'partial':'measured',
+      detail:(limited?'达到比较上限。':'')+'筛查可测直线段与文字框内部相交及前景矩形标注遮挡。曲线、虚线、斜排文字、复杂裁切和图片内部需目视检查。',
+      english:(limited?'Comparison limit reached. ':'')+'Tests straight segments and foreground annotation rectangles against text cores. Inspect curves, dashed lines, angled text, complex clips and image contents visually.'});
+  }
+  function sameTarget(a,b){
+    if(!b)return false;
+    if(a.annotation)return a.annotation===b.annotation;
+    return a.panel===b.panel&&!!a.key&&a.key===b.key&&a.variant===b.variant;
+  }
   function inspect(manifest,settings={}){
     const p=profile(settings),issues=[],items=manifest.items||[],paper=manifest.paper;let findingCount=0;
     if(!paper||!['x','y','width','height'].every(k=>Number.isFinite(paper[k]))||paper.width<=0||paper.height<=0)throw Error('缺少真实画布测量');
@@ -218,7 +308,7 @@
         if(item.background&&item.opaque){const ratio=contrast(item.color,item.background);if(ratio!==null&&ratio<p.minContrast)add('text-contrast',item,`文字与已确认背景的对比度 ${ratio.toFixed(2)}，低于 ${p.minContrast}。`,{contrast:ratio,threshold:p.minContrast});}
         const startX=Math.floor(b.x/cell),endX=Math.floor((b.x+b.width)/cell),startY=Math.floor(b.y/cell),endY=Math.floor((b.y+b.height)/cell),neighbours=new Set();
         // Pathological huge boxes are not inserted into millions of cells.
-        if(!pairLimit&&(endX-startX+1)*(endY-startY+1)<=1024){
+        if(!pairLimit&&[startX,endX,startY,endY].every(Number.isSafeInteger)&&(endX-startX+1)*(endY-startY+1)<=1024){
           for(let x=startX;x<=endX;x++)for(let y=startY;y<=endY;y++)for(const old of buckets.get(x+':'+y)||[])neighbours.add(old);
           for(const old of neighbours){if(++comparisons>100000){pairLimit=true;break;}if(item.target&&old.target&&JSON.stringify(item.target)===JSON.stringify(old.target))continue;const area=intersection(b,old.box),minArea=Math.min(b.width*b.height,old.box.width*old.box.height);if(area>1&&area/minArea>.15){const id=[item.id,old.id].sort().join('|');if(!pairs.has(id)){pairs.add(id);add('text-overlap',item,'两段文字的外接框相交，请定位检查；斜排文字可能只是外接框相交。',{related:old.target,otherText:old.text});}}}
           if(!pairLimit)for(let x=startX;x<=endX;x++)for(let y=startY;y<=endY;y++){const key=x+':'+y;if(!buckets.has(key))buckets.set(key,[]);buckets.get(key).push(item);}
@@ -230,6 +320,7 @@
         add('journal-line',item,'线宽低于指南的 '+p.guide.minLine+' pt。',{english:'Line is thinner than the recommended '+p.guide.minLine+' pt.'});
       }else if(item.kind==='line'&&Number.isFinite(item.strokePt)&&item.strokePt>0&&item.strokePt<p.minLinePt-.005)add('thin-line',item,`最终线宽 ${item.strokePt.toFixed(2)} pt，小于当前阈值 ${p.minLinePt} pt。`,{strokePt:item.strokePt,thresholdPt:p.minLinePt});
     }
+    checkCollisions(items,buckets,cell,add,coverage,!pairLimit&&!manifest.lineLimit);
     const families=new Map();for(const item of texts)if(item.family)families.set(item.family.toLowerCase(),item.family);
     if(families.size>1)add('mixed-fonts',{id:'figure',target:null},'可见文字使用了多种字体：'+[...families.values()].join('、')+'。',{families:[...families.values()]});
     const painted=new Map();for(const item of items)if(item.kind!=='text')for(const c of item.paints||[])if(c&&!painted.has(c))painted.set(c,item);
@@ -246,17 +337,17 @@
   function rgb(value){const match=/^rgba?\(\s*(\d+)\s*[, ]\s*(\d+)\s*[, ]\s*(\d+)(?:\s*[,/]\s*([\d.]+))?\s*\)$/.exec(value||'');return match&&(!match[4]||+match[4]===1)?'#'+match.slice(1,4).map(n=>Math.min(255,+n).toString(16).padStart(2,'0')).join(''):null;}
   async function measure(svg,{signal,panels=[],readImage,validateGroups,output,yieldTask=()=>new Promise(r=>setTimeout(r,0))}={}){
     const doc=svg.ownerDocument,view=doc.defaultView,rootMatrix=svg.getScreenCTM();if(!rootMatrix)throw Error('画布尚未渲染');
-    const inv=rootMatrix.inverse(),vb=svg.viewBox.baseVal,scale=svg.width.baseVal.value/Math.max(1e-12,vb.width)*72/96,items=[],styles=new WeakMap(),matrices=new WeakMap(),byId=new Map([...svg.querySelectorAll('[id]')].map(n=>[n.id,n]));let unmeasured=0,unverifiedClips=0;
+    const inv=rootMatrix.inverse(),vb=svg.viewBox.baseVal,scale=svg.width.baseVal.value/Math.max(1e-12,vb.width)*72/96,items=[],styles=new WeakMap(),matrices=new WeakMap(),byId=new Map([...svg.querySelectorAll('[id]')].map(n=>[n.id,n]));let unmeasured=0,unverifiedClips=0,segmentBudget=35000;
     const styleOf=node=>{if(!styles.has(node))styles.set(node,view.getComputedStyle(node));return styles.get(node);},matrixOf=node=>{if(!matrices.has(node))matrices.set(node,inv.multiply(node.getScreenCTM()));return matrices.get(node);};
     const transformedBox=(b,m)=>{const points=[[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]].map(([x,y])=>({x:m.a*x+m.c*y+m.e,y:m.b*x+m.d*y+m.f})),xs=points.map(p=>p.x),ys=points.map(p=>p.y);return {x:Math.min(...xs)*scale,y:Math.min(...ys)*scale,width:(Math.max(...xs)-Math.min(...xs))*scale,height:(Math.max(...ys)-Math.min(...ys))*scale};};
     const boxOf=node=>transformedBox(node.getBBox(),matrixOf(node));
-    function clipping(node,box){let result={...box},unknown=false;for(let ancestor=node;ancestor&&ancestor!==svg;ancestor=ancestor.parentElement){
+    function clipping(node,box){let result={...box},unknown=false,excluded=false;for(let ancestor=node;ancestor&&ancestor!==svg;ancestor=ancestor.parentElement){
       const value=ancestor.getAttribute('clip-path')||styleOf(ancestor).clipPath;if(!value||value==='none')continue;
       const id=/url\(\s*["']?[^"'()]*#([^"'()#]+)["']?\s*\)/.exec(value)?.[1],clip=byId.get(id),rect=clip?.children.length===1&&clip.firstElementChild;
       if(!rect||rect.localName!=='rect'||clip.getAttribute('clipPathUnits')==='objectBoundingBox'||Number(rect.getAttribute('rx')||0)>0||Number(rect.getAttribute('ry')||0)>0){unknown=true;continue;}
       let m=matrixOf(ancestor);for(const part of [clip,rect]){const transform=part.transform?.baseVal?.consolidate()?.matrix;if(transform)m=m.multiply(transform);}if(Math.abs(m.b)>1e-8||Math.abs(m.c)>1e-8){unknown=true;continue;}
-      const bounds=transformedBox(rect.getBBox(),m),x=Math.max(result.x,bounds.x),y=Math.max(result.y,bounds.y),right=Math.min(result.x+result.width,bounds.x+bounds.width),bottom=Math.min(result.y+result.height,bounds.y+bounds.height);result={x,y,width:Math.max(0,right-x),height:Math.max(0,bottom-y)};
-    }if(unknown)unverifiedClips++;return {box:result,clipped:result.width<box.width-.05||result.height<box.height-.05};}
+      const bounds=transformedBox(rect.getBBox(),m),x=Math.max(result.x,bounds.x),y=Math.max(result.y,bounds.y),right=Math.min(result.x+result.width,bounds.x+bounds.width),bottom=Math.min(result.y+result.height,bounds.y+bounds.height);if(right<x||bottom<y)excluded=true;result={x,y,width:Math.max(0,right-x),height:Math.max(0,bottom-y)};
+    }if(unknown)unverifiedClips++;return {box:result,excluded:excluded||unknown,clipped:result.width<box.width-.05||result.height<box.height-.05};}
     // Only labelled chart artists with validated category metadata can
     // participate. Imported artwork and legend swatches alone are ambiguous.
     const roles=new WeakMap(),panelInfo=new Map(panels.map(panel=>[panel.id,{...panel,renderedAnnotations:0,visibleGroups:[]}]));
@@ -333,10 +424,20 @@
         // Only a containing, opaque, unfiltered, axis-aligned rectangle behind
         // the text can establish its actual background. No assumed white canvas.
         if(text){let previous=node.previousElementSibling;for(let count=0;previous&&count++<12;previous=previous.previousElementSibling){if(['metadata','title','desc','defs'].includes(previous.localName))continue;const previousStyle=view.getComputedStyle(previous);if(previousStyle.display==='none'||previousStyle.visibility==='hidden'||Number(previousStyle.opacity)===0)continue;if(previous.localName!=='rect')break;const bs=view.getComputedStyle(previous),bm=inv.multiply(previous.getScreenCTM()),bb=boxOf(previous);if(Math.abs(bm.b)>1e-6||Math.abs(bm.c)>1e-6||previous.hasAttribute('filter')||bs.filter!=='none'||bs.clipPath!=='none'||Number(previous.getAttribute('rx')||0)>0||Number(previous.getAttribute('ry')||0)>0||Number(bs.opacity)!==1||Number(bs.fillOpacity)!==1)continue;if(bb.x<=box.x&&bb.y<=box.y&&bb.x+bb.width>=box.x+box.width&&bb.y+bb.height>=box.y+box.height){background=rgb(bs.fill);break;}}}
-        items.push({id:'object-'+i,kind:text?'text':stroked?'line':'graphic',target,box,paints:text?[]:[filled&&node.localName!=='line'?rgb(style.fill):null,stroked?rgb(style.stroke):null].filter(Boolean),...(text?{text:node.textContent.slice(0,500),plain:plainText(node),family:style.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g,''),sizePt:parseFloat(style.fontSize)*factor,color:rgb(style.fill),background,opaque:opacity===1&&Number(style.fillOpacity)===1,clipped:clipped.clipped}:stroked?{strokePt:parseFloat(style.strokeWidth)*(style.vectorEffect==='non-scaling-stroke'?72/96:factor)}:{})});
+        const geometry={};
+        if(text)geometry.rotated=Math.abs(m.a*m.b)+Math.abs(m.c*m.d)>1e-7;
+        else if(!clipped.excluded&&opacity>.4){
+          if(stroked&&Number(style.strokeOpacity)*opacity>.4&&style.strokeDasharray==='none'&&parseFloat(style.strokeWidth)>0&&segmentBudget>0){
+            const segments=lineGeometry(node,m,scale);
+            if(segments.length){geometry.segments=segments;segmentBudget-=segments.length;}
+          }
+          if(annotation&&node.localName==='rect'&&filled&&Number(style.fillOpacity)*opacity>.7&&
+             Math.abs(m.b)+Math.abs(m.c)<1e-6)geometry.coveringAnnotation=true;
+        }
+        items.push({id:'object-'+i,kind:text?'text':stroked?'line':'graphic',target,box,...geometry,paints:text?[]:[filled&&node.localName!=='line'?rgb(style.fill):null,stroked?rgb(style.stroke):null].filter(Boolean),...(text?{text:node.textContent.slice(0,500),plain:plainText(node),family:style.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g,''),sizePt:parseFloat(style.fontSize)*factor,color:rgb(style.fill),background,opaque:opacity===1&&Number(style.fillOpacity)===1,clipped:clipped.clipped}:stroked?{strokePt:parseFloat(style.strokeWidth)*(style.vectorEffect==='non-scaling-stroke'?72/96:factor)}:{})});
       }catch{unmeasured++;}
     }
-    return {paper:{x:vb.x*scale,y:vb.y*scale,width:vb.width*scale,height:vb.height*scale},items,panels:[...panelInfo.values()],images,insetWarnings,output,unmeasured,unverifiedClips};
+    return {paper:{x:vb.x*scale,y:vb.y*scale,width:vb.width*scale,height:vb.height*scale},items,panels:[...panelInfo.values()],images,insetWarnings,output,unmeasured,lineLimit:segmentBudget<=0,unverifiedClips};
   }
-  return {VERSION,PROFILES,VISION,profile,bindingSummary,effectiveDpi,inspect,measure,contrast,lab,deltaE,colorConflicts,suggestNotation,scriptRuns,plainText};
+  return {VERSION,PROFILES,VISION,profile,pathSegments,crossesBox,bindingSummary,effectiveDpi,inspect,measure,contrast,lab,deltaE,colorConflicts,suggestNotation,scriptRuns,plainText};
 });

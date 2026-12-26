@@ -90,10 +90,13 @@ const StudioStatisticalMetadata = (() => {
     const finite=n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<1e8,coordinate=p=>Array.isArray(p)&&p.length===2&&p.every(finite);
     const ref=v=>v===undefined||keys(v,['id','paint'])&&typeof v.id==='string'&&ID.test(v.id)&&['fill','stroke'].includes(v.paint);
     const ids=values=>Array.isArray(values)&&values.length<=10000&&values.every(v=>typeof v==='string'&&ID.test(v))&&new Set(values).size===values.length;
-    if(!keys(value,['version','points','pointColors','errors'])||value.version!==1||!ids(value.points)||!Array.isArray(value.pointColors)||value.pointColors.length!==value.points.length||!Array.isArray(value.errors)||value.errors.length>10000)throw Error('Invalid marks');
+    const records=rows=>Array.isArray(rows)&&rows.length>0&&rows.length<=10000&&rows.every(i=>Number.isInteger(i)&&i>0&&i<=10000)&&new Set(rows).size===rows.length;
+    if(!keys(value,['version','points','pointColors','errors','recordSummaries'])||value.version!==1||!ids(value.points)||!Array.isArray(value.pointColors)||value.pointColors.length!==value.points.length||!Array.isArray(value.errors)||value.errors.length>10000)throw Error('Invalid marks');
+    if(value.recordSummaries!==undefined&&(!Array.isArray(value.recordSummaries)||!ids(value.recordSummaries.map(m=>m?.id))||value.recordSummaries.some(m=>!keys(m,['id','recordRows'])||!records(m.recordRows))))throw Error('Invalid summary records');
     const points=new Set(value.points),seen=new Set(),errors=new Set();let segments=0;
     for(const point of value.pointColors){
-      if(!keys(point,['id','kind','colorSource','centers'])||!points.has(point.id)||seen.has(point.id)||!['collection','line'].includes(point.kind)||!ref(point.colorSource)||point.centers!==undefined&&(point.kind!=='collection'||!Array.isArray(point.centers)||point.centers.length>100000||!point.centers.every(coordinate)))throw Error('Invalid point colour');seen.add(point.id);
+      if(!keys(point,['id','kind','colorSource','centers','recordRows'])||!points.has(point.id)||seen.has(point.id)||!['collection','line'].includes(point.kind)||!ref(point.colorSource)||point.centers!==undefined&&(point.kind!=='collection'||!Array.isArray(point.centers)||point.centers.length>100000||!point.centers.every(coordinate)))throw Error('Invalid point colour');seen.add(point.id);
+      if(point.recordRows!==undefined&&(!records(point.recordRows)||point.recordRows.length!==point.centers?.length))throw Error('Invalid point records');
     }
     for(const error of value.errors){
       if(!keys(error,['id','caps','segments','capWidth','lineWidth','colorSource'])||typeof error.id!=='string'||!ID.test(error.id)||errors.has(error.id)||!ids(error.caps)||!Array.isArray(error.segments)||!ref(error.colorSource))throw Error('Invalid interval');errors.add(error.id);
@@ -104,7 +107,7 @@ const StudioStatisticalMetadata = (() => {
     return value;
   }
   function markReferences(value){
-    const ids=[...value.points];
+    const ids=[...value.points,...(value.recordSummaries||[]).map(m=>m.id)];
     for(const p of value.pointColors){ids.push(p.id);if(p.colorSource)ids.push(p.colorSource.id);}
     for(const e of value.errors){ids.push(e.id,...e.caps);if(e.colorSource)ids.push(e.colorSource.id);for(const s of e.segments)if(s.colorSource)ids.push(s.colorSource.id);}
     return [...new Set(ids)];
@@ -139,6 +142,7 @@ const StudioStatisticalMetadata = (() => {
       }
       const mapSource=record=>{if(record.colorSource)record.colorSource.id=mapped.get(record.colorSource.id);};
       next.points=next.points.map(id=>mapped.get(id));
+      for(const m of next.recordSummaries||[])m.id=mapped.get(m.id);
       for(const p of next.pointColors){p.id=mapped.get(p.id);mapSource(p);}
       for(const e of next.errors){e.id=mapped.get(e.id);e.caps=e.caps.map(id=>mapped.get(id));mapSource(e);e.segments.forEach(mapSource);}
       // Only the metadata payload changes. Artwork, saved keys, and manually

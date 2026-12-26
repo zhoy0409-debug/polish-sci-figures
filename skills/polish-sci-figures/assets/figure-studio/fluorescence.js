@@ -221,7 +221,82 @@
     }
     return p;
   }
-  async function makePanel(layer,group,channel,batch,bar,slot){
+  // A batch's original bar is not authoritative after a canvas edit. Resolve
+  // each active panel from the current project, separately from its source ID.
+  function measures(p){
+    const scale=p?.scales?.[0]?.e1||null;
+    return {scale,width:p?.imageCalibrations?.[0]?.e1??scale?.calibration??null,record:p?.calibrationRecords?.[0]?.e1||null};
+  }
+  function remapInset(a,before,after){
+    if(a.type!=='inset'||a.locked||a.source?.variant!==0||a.source?.key!=='e1'||
+      before.w!==a.source.widthPx||before.h!==a.source.heightPx)return null;
+    const old=a.roi,x=before.x+old.x*before.w-after.x,y=before.y+old.y*before.h-after.y,w=old.w*before.w,h=old.h*before.h;
+    if(x< -1e-8||y< -1e-8||x+w>after.w+1e-8||y+h>after.h+1e-8)return null;
+    return {x:Math.max(0,x/after.w),y:Math.max(0,y/after.h),w:w/after.w,h:h/after.h};
+  }
+  function planeKey(list,sample,channel){
+    return JSON.stringify(list.filter(r=>r.sample===sample&&(!channel||r.channel===channel))
+      .map(r=>[r.sha,r.page,r.component]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))));
+  }
+  function reeditPlan(context,ids,groups,channels,{merged,bar,changeBar,changePitch,confirmSource,selected}){
+    const cells=[],issues=[],changes=[],{base,owner}=context;
+    let insetCount=0,sourceCount=0,cropCount=0;
+    for(const g of groups){
+      for(const channel of [...channels,...(merged?[null]:[])]){
+        const id=ids[cells.length],ref=context.info(id),p=base.panels[id];
+        const batch=owner.fluorescence.batches[ref.batch],before=new Map(batch.crops).get(ref.sample),after=g.crop;
+        const who=g.sample+' · '+(channel||'Merge');
+        const problem=(cn,en)=>issues.push(who+' · '+t(cn,en));
+        if(!before){issues.push(t('缺少原始裁剪记录。','Original crop unavailable.'));return {issues,cells};}
+        const newSource=planeKey(batch.inputs,ref.sample,ref.channel)!==planeKey(selected,g.sample,channel);
+        const newCrop=['x','y','w','h'].some(key=>before[key]!==after[key]);
+        const known=measures(p),overlays=(base.overlays||[]).filter(a=>a.source?.panelId===id);
+        const cell={id,source:newSource,crop:newCrop,insets:[],annotation:panelState(g.widthUm,g.method,g.pitch,after,bar)};
+        if(newSource){
+          sourceCount++;
+          if(overlays.length)problem('替换原图前请先处理关联的局部放大图。','Review linked insets before replacing a source.');
+          if(Object.keys(p.edits||{}).some(k=>Object.keys(p.edits[k]||{}).length))
+            problem('原图有对象编辑，替换来源时请新增一组。','Edited objects depend on the original. Add a new group for replacement.');
+          if(g.method!=='ome'&&!confirmSource){
+            cell.annotation=panelState(null,null,null,after,null);
+            if(bar)problem('新来源需重新标定。请确认实际像素尺寸，或清空尺长后再添加。','Confirm pixel size for the replacement or clear the bar length.');
+          }
+        }else{
+          if(newCrop)cropCount++;
+          let width=changePitch?g.widthUm:known.width;
+          let record=changePitch?cell.annotation.calibrationRecords?.[0]?.e1:known.record;
+          if(!changePitch&&newCrop&&width){
+            if(!record)problem('旧工程缺少标定依据，请重新标定。','Reconfirm the calibration before cropping this older project.');
+            const pitch=width/before.w;
+            width=Number((pitch*after.w).toPrecision(14));
+            // Preserve the original physical pixel pitch. A traced segment
+            // outside the new crop is not a valid trace in the new panel.
+            record=record?.method==='ome'?{method:'ome',pixelUm:record.pixelUm,widthPx:after.w,heightPx:after.h,widthUm:width}:{method:'width',widthUm:width};
+          }
+          const length=changeBar?bar:known.scale?.length;
+          const next=cell.annotation=panelState(width,'width',null,after,length);
+          if(width&&record)next.calibrationRecords[0].e1=copy(record);
+          if(length&&(!width||length>width*.8))problem('尺长超出新范围，请修改尺长或先清空。','Change or clear the bar length for this crop.');
+          if(length&&width&&known.scale)next.scales[0].e1={...copy(known.scale),calibration:width,length};
+          if(!width&&known.width&&changePitch)problem('重新标定不能清除原有依据，请填写有效标定。','Enter a valid replacement calibration.');
+          if(newCrop&&p.edits?.[0]?.e1&&Object.keys(p.edits[0].e1).length)problem('原图有对象编辑，重新裁剪前请核对。','Check image edits before recropping.');
+          for(const overlay of overlays){
+            const roi=remapInset(overlay,before,after);
+            if(!roi){problem('裁剪超出局部放大选区或放大图已锁定，请保留完整选区并解锁。','Keep the entire inset ROI inside the crop and unlock it first.');continue;}
+            if(overlay.scaleLengthUm&&(!width||overlay.scaleLengthUm>width*roi.w*.8*(1+1e-8))){
+              problem('局部放大图的比例尺超出范围，请先调整。','Adjust the linked inset scale bar before updating.');continue;
+            }
+            cell.insets.push({id:overlay.id,roi:newCrop?roi:copy(overlay.roi),widthPx:after.w,heightPx:after.h});insetCount++;
+          }
+        }
+        const v=measures(cell.annotation);
+        changes.push({slot:cells.length,kind:newSource?'replace-source':newCrop?'crop':'same-plane',beforeWidth:known.width,width:v.width,beforeBar:known.scale?.length??null,bar:v.scale?.length??null,linked:cell.insets.length});
+        cells.push(cell);
+      }
+    }
+    return {cells,issues,changes,insetCount,sourceCount,cropCount};
+  }
+  async function makePanel(layer,group,channel,batch,bar,slot,cell){
     const {sample,pitch,crop,method,widthUm}=group;
     const w=360,h=w*layer.h/layer.w,title=sample+' · '+(channel||'Merge'),label=escape(title);
     const c=draw(layer),url=c.toDataURL('image/png');c.width=c.height=1;
@@ -230,10 +305,10 @@
     const font=Math.min(18,18*348/Math.max(1,ctx.measureText(title).width));
     if(font<6)throw Error(t('请缩短样本或通道名，确保图中文字可读。','Shorten the sample or channel name for legibility.'));
     const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'pt" height="'+(h+28)+'pt" viewBox="0 0 '+w+' '+(h+28)+'"><image x="0" y="28" width="'+w+'" height="'+h+'" href="'+url+'"/><text x="180" y="20" text-anchor="middle" font-family="Arial" font-weight="bold" font-size="'+font+'" fill="#17212b">'+label+'</text></svg>';
-    const state=panelState(widthUm,method,pitch,crop,bar);
+    const state=cell?.annotation||panelState(widthUm,method,pitch,crop,bar);
     const display=await fingerprint(JSON.stringify([batch,sample,channel,slot,state,svg]));
     const asset={name:title,provenance:'user-import',initialVariant:0,recipe:{},table:null,analysis:{fluorescence:{batch,sample,channel,slot,display,initial:copy(state)}},variants:[{name:'fluorescence',size:'original',preserveAspect:true,width:w,height:h+28,viewBox:[0,0,w,h+28],svg}]};
-    return {asset,state};
+    return {asset,state,cell};
   }
   async function readFile(file,browser,signal){
     if(file.size<8||file.size>64000000)throw Error(t('单个原始文件需小于 64 MB。','Each source must be at most 64 MB.'));
@@ -311,6 +386,18 @@
         const old=replacing[i];
         next.grid.places[id]=next.grid.places[old];delete next.grid.places[old];
         for(const prop of ['label','frameOffset','geometry'])if(next.panels[old][prop]!=null)p[prop]=next.panels[old][prop];
+        if(products[i].cell){
+          const cell=products[i].cell;
+          if(cell.id!==old)bad();
+          if(!cell.source)p.edits=copy(next.panels[old].edits||{});
+          for(const update of cell.insets){
+            const inset=next.overlays?.find(a=>a.id===update.id&&a.source?.panelId===old);
+            if(!inset||inset.locked)bad();
+            inset.source={...inset.source,panelId:id,widthPx:update.widthPx,heightPx:update.heightPx};
+            inset.roi=copy(update.roi);
+          }
+        }
+        if(next.researchPlan?.rows)for(const row of next.researchPlan.rows)if(row.panel===old)row.panel=id;
         delete next.panels[old];next.order[next.order.indexOf(old)]=id;
       }else{
         next.grid.places[id]={row:start+Math.floor(i/cols),col:i%cols,rs:1,cs:1};
@@ -329,9 +416,8 @@
       const canReplace=id=>{
         const p=base.panels[id],orig=info(id)?.initial;
         if(!orig||locked(id)||base.panelGroups?.some(g=>g.includes(id))||base.objectBorders?.some(b=>b.target?.panelId===id)||
-           base.imageLinks?.some(l=>l.parent.panelId===id||l.child.panelId===id)||base.overlays?.some(a=>a.source?.panelId===id))return false;
-        return Object.keys(p).every(k=>['label','frameOffset','geometry'].includes(k)||JSON.stringify(p[k])===JSON.stringify(orig[k]))&&
-          Object.keys(orig).every(k=>Object.hasOwn(p,k));
+           base.imageLinks?.some(l=>l.parent.panelId===id||l.child.panelId===id))return false;
+        return Object.keys(p).every(k=>['label','frameOffset','geometry','edits','scales','imageCalibrations','calibrationRecords'].includes(k)||JSON.stringify(p[k])===JSON.stringify(orig[k]));
       };
       const fixed=!!base.masterFrame||base.order.some(locked);
       const id=base.order[0],blank=!fixed&&base.order.length===1&&owner.panels.find(p=>p.id===id)?.provenance==='blank-canvas'&&
@@ -393,6 +479,8 @@
       const calibration=node('div',display,null,'fl-line');
       const manual=input(calibration,t('补充标定（μm/像素）','Missing scale (μm/px)'),'number','','fluoPitch');
       const bar=input(calibration,t('比例尺长度（μm）','Bar length (μm)'),'number','','fluoBar');
+      const reconfirm=input(display,t('已按采集记录重新核实替换来源的像素尺寸','I rechecked the replacement pixel size against acquisition records'),'checkbox',false,'fluoReconfirm');
+      reconfirm.parentElement.hidden=true;
       manual.placeholder=t('仅已知时','If known');bar.placeholder=t('选填','Optional');
       node('p',display,t('优先使用完整 OME 中可信的方形像素标定。补充标定仅适用于采集设置相同的图像。尺长留空可稍后添加。','Uses verified square OME pixel sizes. Supply a common calibration only for matching acquisitions. Leave length blank to add bars later.'));
       const stageHead=node('div',right,null,'fl-line fl-stage-head'),title=node('h3',stageHead);
@@ -409,6 +497,7 @@
       const keep=act(actions,t('加入画布','Add to canvas'),()=>run(apply),'fluoApply','primary');
       const browser=StudioScientificTiffBrowser.create(),signalOwner=new AbortController(),signal=signalOwner.signal;
       let inputs=[],configs=new Map(),crops=new Map(),busy=false,plan=null,existing=null,notice='',timer,pendingCell=null,subset=null;
+      let changeBar=false,changePitch=false;
       const sourceCards=new Map();
       function namedRows(){
         const eligible=inputs.filter(r=>r.enabled&&r.src.pages.length===1&&!r.src.ome&&inputs.filter(k=>k.enabled&&k.src===r.src).length===1);
@@ -449,6 +538,7 @@
         for(const s of sources)if(s.sourceId)browser.release(s.sourceId);
         sources.clear();planes.clear();configs.clear();crops.clear();inputs=[];plan=null;existing=null;pendingCell=null;subset=null;
         manual.value=bar.value='';notice='';merged.checked=true;mono.checked=clipping.checked=false;replace.checked=false;confirm.checked=false;
+        changeBar=changePitch=reconfirm.checked=false;reconfirm.parentElement.hidden=true;bar.placeholder=t('选填','Optional');
       }
       function reset(){clear();render();}
       function purge(){
@@ -472,7 +562,7 @@
         return {...data,src,sha:src.sha,name:saved?.name||src.name,page,enabled:true,sample:saved?.sample??sample,channel:saved?.channel??channel,component:saved?.component??(data.samples===1?0:-1)};
       }
       async function importFiles(files,cell=null){
-        if(cell&&(files.length!==1||inputs.some(r=>r.enabled&&r.sample===cell.sample&&r.channel===cell.channel))){
+        if(cell&&(files.length!==1||cell.prior&&!inputs.includes(cell.prior)||!cell.prior&&inputs.some(r=>r.enabled&&r.sample===cell.sample&&r.channel===cell.channel))){
           show(t('请选择一个文件填入一个空格。','Choose one file per empty cell.'),true);return;
         }
         const errors=[];confirm.checked=false;
@@ -499,11 +589,15 @@
               if(ome&&(ome.sizes.Z>1||ome.sizes.T>1)||!ome&&src.pages.length>1)item.unconfirmed=true;
               added.push(item);
             }
-            inputs.push(...added);
+            if(cell?.prior){
+              inputs.splice(inputs.indexOf(cell.prior),1,...added);
+              purge();
+            }else inputs.push(...added);
+            reconfirm.checked=false;
           }catch(e){if(signal.aborted)return;errors.push(file.name+' · '+e.message);purge();}
         }
         notice=errors.join('\n');render();
-        if(cell&&!errors.length)focusSources([inputs.at(-1)]);
+        if(cell&&!errors.length)focusSources(inputs.filter(r=>r.sample===cell.sample&&r.channel===cell.channel));
       }
       async function loadGroup(){
         const b=owner.fluorescence.batches[active.batch],loaded=new Map();
@@ -521,8 +615,22 @@
         const ids=base.order.filter(id=>context.info(id)?.batch===active.batch).sort((a,b)=>context.info(a).slot-context.info(b).slot);
         const expected=unique(inputs.map(r=>r.sample)).length*(b.channels.length+Number(b.merged));
         existing=ids.length===expected&&ids.every((id,i)=>context.info(id).slot===i&&context.canReplace(id))?ids:null;
+        const current=ids.map(id=>measures(base.panels[id]));
+        const lengths=unique(current.map(v=>v.scale?.length??null));
+        bar.value=lengths.length===1?(lengths[0]??''):'';
+        if(lengths.length>1)bar.placeholder=t('各图保留原尺长','Keep individual bars');
+        if(existing){
+          const pitches=unique(current.map((v,i)=>{
+            const crop=crops.get(context.info(ids[i]).sample);
+            return crop&&v.width?Number((v.width/crop.w).toPrecision(12)):null;
+          }));
+          if(pitches.length!==1||pitches[0]!==b.manual)manual.value='';
+        }
         replace.checked=!!existing;
-        if(!existing)notice=t('原组有锁定、后续编辑或缺失面板，仅可新增，原组保留。','Existing edits, locks or missing panels. Add a new group to preserve them.');
+        if(!existing){
+          const fixed=ids.filter(id=>!context.canReplace(id)).map(id=>owner.panels.find(p=>p.id===id)?.name||id);
+          notice=t('原组有锁定、对象关联或缺失面板。解除相关限制后可更新，也可以另加一组。','Locked, linked or missing panels. Resolve these first or add a new group.')+' '+fixed.join(' / ');
+        }
         render();
         const found=inputs.filter(r=>r.sample===active.sample&&(!active.channel||r.channel===active.channel));
         if(found.length)focusSources(found,false);
@@ -564,6 +672,9 @@
           const card=node('div',mapping,null,'fl-source'),header=node('div',card,null,'fl-line');
           sourceCards.set(r,card);
           const check=input(header,r.name,'checkbox',r.enabled);check.onchange=()=>{r.enabled=check.checked;render();};
+          if(r.enabled&&nameOK(r.sample)&&nameOK(r.channel))act(header,t('换源','Replace'),()=>{
+            pendingCell={sample:r.sample,channel:r.channel,prior:r};fill.click();
+          },null,'fl-replace-source');
           act(header,'×',()=>remove(r)).setAttribute('aria-label',t('移除 ','Remove ')+r.name);
           const meta=node('div',card,null,'fl-line fl-meta');
           node('small',meta,r.width+' × '+r.height+' · '+r.bits+' bit'+(r.pixelUm?' · '+r.pixelUm+' μm/px':'')+(r.position?' · C'+r.position.C+' Z'+r.position.Z+' T'+r.position.T:''));
@@ -631,7 +742,7 @@
       function settings(){
         const selected=inputs.filter(r=>r.enabled);
         const cfg={manual:manual.value?manual.valueAsNumber:null,bar:bar.value?bar.valueAsNumber:null,crops};
-        const m=matrix(inputs,cfg);
+        const m=matrix(inputs,replace.checked&&existing?{...cfg,bar:null}:cfg);
         if(selected.some(r=>r.unconfirmed))m.problems.unshift(t('请逐项选择原生层面。OME 的 Z/T 编号从 0 开始。','Choose each native plane. OME Z/T indices start at zero.'));
         for(const v of [manual,bar])if(v.validity.badInput||v.value&&!(v.valueAsNumber>0))m.problems.push(t('请填写正数或留空。','Enter a positive value or leave blank.'));
         const channels=m.channels.map(name=>configs.get(name));
@@ -650,7 +761,11 @@
           if(ratio>39||ratio<.03||cfg.bar&&ratio<.16)m.problems.push(t('裁剪范围过窄，请扩大裁剪范围或取消比例尺。','Crop is too narrow. Enlarge it or remove the bar.'));
         }
         if(m.groups.reduce((n,g)=>n+g.crop.w*g.crop.h*cols,0)>64000000)m.problems.push(t('本次输出超过 6400 万像素，请裁剪后再试。','Output exceeds 64 megapixels. Crop or split the batch.'));
-        return {...m,...cfg,cols,rows,old,channels,selected,merged:merged.checked,mono:mono.checked};
+        const revision=old&&!m.problems.length?reeditPlan(context,old,m.groups,m.channels,{
+          merged:merged.checked,selected,bar:cfg.bar,changeBar,changePitch,confirmSource:reconfirm.checked
+        }):null;
+        if(revision)m.problems.push(...revision.issues);
+        return {...m,...cfg,cols,rows,old,channels,selected,merged:merged.checked,mono:mono.checked,revision};
       }
       function cellMatrix(m){
         const fields=unique(m.selected.map(r=>r.sample)).filter(nameOK);
@@ -715,7 +830,7 @@
         refreshChannels||=resetChannels;
         timer=setTimeout(()=>{if(refreshChannels)renderChannels();refreshChannels=false;update();},140);
       }
-      function render(){clearTimeout(timer);refreshChannels=false;renderRows();renderChannels();update();}
+      function render(){clearTimeout(timer);reconfirm.checked=false;refreshChannels=false;renderRows();renderChannels();update();}
       function update(){
         plan=null;confirm.checked=false;preview.replaceChildren();refreshButton();
         const empty=!inputs.length;display.hidden=confirm.parentElement.hidden=jumps.hidden=empty;
@@ -726,6 +841,22 @@
           show(t('仅在本机处理 · 保留原始文件','Processed locally · originals retained'));return;
         }
         const m=settings();
+        reconfirm.parentElement.hidden=!m.revision?.sourceCount||!m.manual;
+        if(m.revision){
+          const revision=m.revision,fields=[
+            t('原位更新','Update in place'),t('更换来源 ','New sources ')+revision.sourceCount,
+            t('裁剪变化 ','Recropped ')+revision.cropCount,t('同步放大图 ','Linked insets ')+revision.insetCount
+          ];
+          const audit=node('details',preview,null,'fl-revision','fluoRevision');
+          node('summary',audit,fields.join(' · '));
+          for(const entry of revision.changes||[]){
+            const cell=revision.cells[entry.slot],name=owner.panels.find(p=>p.id===cell.id)?.name||cell.id;
+            const describe=(width,bar)=>width?Number(width.toPrecision(8))+' μm / '+(bar?bar+' μm':'—'):t('未标定','Uncalibrated');
+            node('p',audit,name+' · '+(entry.kind==='replace-source'?t('更换来源','Source changed'):entry.kind==='crop'?t('裁剪改变','Crop changed'):t('原平面','Same plane'))+
+              t(' · 全宽 / 尺长 ',' · Width / bar ')+describe(entry.beforeWidth,entry.beforeBar)+' → '+describe(entry.width,entry.bar));
+          }
+          if(revision.sourceCount||revision.cropCount)node('p',preview,t('来源或裁剪已改变。请展开上方对照，确认标定、选区和图像归属。','Source or crop changed. Expand the comparison above to verify calibration, ROI and attribution.'),'fl-note');
+        }
         if(subset)act(preview,t('恢复分批前的勾选','Restore preceding selection'),()=>{
           for(const r of subset)if(inputs.includes(r))r.enabled=true;subset=null;render();
         },'fluoRestoreBatch');
@@ -767,7 +898,8 @@
         const row=node('div',preview,null,'fl-group'),meta=node('div',row,null,'fl-line');
         row.dataset.sample=g.sample;
         node('strong',meta,g.sample);
-        node('small',meta,g.crop.w+' × '+g.crop.h+' px · '+(g.widthUm?(g.method==='ome'?'OME ':'')+g.widthUm+' μm':t('未标定','Uncalibrated')));
+        let slot=m.groups.indexOf(g)*m.cols;
+        node('small',meta,g.crop.w+' × '+g.crop.h+' px'+(m.revision?'':' · '+(g.widthUm?(g.method==='ome'?'OME ':'')+g.widthUm+' μm':t('未标定','Uncalibrated'))));
         if(crops.has(g.sample))act(meta,t('还原裁剪','Reset crop'),()=>{crops.delete(g.sample);update();});
         const tiles=node('div',row,null,'fl-tiles');tiles.style.setProperty('--fl-cols',m.cols);
         layers(g,m,480,(layer,channel,plane,cfg)=>{
@@ -776,8 +908,18 @@
           locate.title=t('定位左侧原文件','Locate source files');
           locate.setAttribute('aria-label',g.sample+' · '+(channel||'Merge')+' · '+locate.title);
           const surface=node('div',tile,null,'fl-surface'),canvas=draw(layer);surface.append(canvas);
-          if(m.bar){
-            const line=node('span',surface,m.bar+' μm','fl-bar');line.style.width=(m.bar/g.widthUm*100)+'%';
+          const cell=m.revision?.cells[slot++],info=cell&&measures(cell.annotation);
+          const length=info?info.scale?.length:m.bar,width=info?info.width:g.widthUm;
+          if(info)node('small',tile,width?t('全宽 ','Width ')+Number(width.toPrecision(7))+' μm':t('未标定','Uncalibrated'));
+          if(length&&width){
+            const line=node('span',surface,length+' μm','fl-bar');line.style.width=(length/width*100)+'%';
+            const pos=info?.scale?.position||'br';
+            if(pos.startsWith('t')){line.style.bottom='auto';line.style.top='3%';}
+            if(pos.endsWith('l')){line.style.right='auto';line.style.left='4%';}
+          }
+          for(const inset of cell?.insets||[]){
+            const outline=node('div',surface,null,'fl-inset-roi');
+            Object.assign(outline.style,{left:inset.roi.x*100+'%',top:inset.roi.y*100+'%',width:inset.roi.w*100+'%',height:inset.roi.h*100+'%'});
           }
           if(channel){
             const info=distribution(plane,plane.component,g.crop,cfg.low,cfg.high);
@@ -822,12 +964,16 @@
         const m=plan;
         const record={instance:crypto.randomUUID(),inputs:m.selected.map(({sha,name,page,sample,channel,component,nativeHash,position})=>({sha,name,page,sample,channel,component,nativeHash,position:position||null})),
           channels:m.channels,merged:m.merged,mono:m.mono,manual:m.manual,bar:m.bar,crops:m.groups.map(g=>[g.sample,g.crop])};
+        if(m.revision)record.revision={previous:active.batch,changes:m.revision.changes};
         const id=await fingerprint(JSON.stringify(record)),products=[];
         for(const group of m.groups){
           show(t('正在生成原始像素尺寸显示图 · ','Rendering at native resolution · ')+group.sample);
           await new Promise(resolve=>setTimeout(resolve,0));if(signal.aborted)return;
           const pending=[];
-          layers(group,m,0,(layer,channel)=>pending.push(makePanel(layer,group,channel,id,m.bar,products.length+pending.length)));
+          layers(group,m,0,(layer,channel)=>{
+            const slot=products.length+pending.length;
+            pending.push(makePanel(layer,group,channel,id,m.bar,slot,m.revision?.cells[slot]));
+          });
           products.push(...await Promise.all(pending));
         }
         if(signal.aborted)return;
@@ -839,7 +985,12 @@
       fill.onchange=()=>{const items=[...fill.files],cell=pendingCell;fill.value='';pendingCell=null;if(items.length&&cell)run(()=>importFiles(items,cell));};
       dialog.ondragover=e=>{e.preventDefault();e.stopPropagation();};
       dialog.ondrop=e=>{e.preventDefault();e.stopPropagation();const items=[...e.dataTransfer.files];run(()=>importFiles(items));};
-      for(const el of [manual,bar,merged,mono,clipping,replace])el.oninput=()=>schedule();
+      mapping.addEventListener('input',()=>{reconfirm.checked=false;},true);
+      for(const el of [manual,bar,merged,mono,clipping,replace,reconfirm])el.oninput=()=>{
+        if(el===bar)changeBar=true;
+        if(el===manual){changePitch=true;reconfirm.checked=false;}
+        schedule();
+      };
       confirm.onchange=refreshButton;
       dialog.onclose=()=>{clearTimeout(timer);signalOwner.abort();browser.destroy();dialog.remove();};
       document.body.append(dialog);dialog.showModal();reset();
@@ -847,5 +998,5 @@
     }
     return {open};
   }
-  return {create,filename,parseRule,splitFields,extent,matrix,distribution,markClipped,displayPlane,merge,validate,verify,assemble,panelState};
+  return {create,filename,parseRule,splitFields,extent,matrix,distribution,markClipped,displayPlane,merge,validate,verify,assemble,panelState,reeditPlan,remapInset};
 });

@@ -216,10 +216,14 @@ jobs:
           node scripts/test_studio_chart_painter.cjs
           node scripts/test_studio_export_proof.cjs
           node scripts/test_studio_paper_tools.cjs
+          node scripts/test_studio_data_trace.cjs
           node scripts/test_studio_fluorescence.cjs
           python scripts/test_studio_sources.py
           python scripts/test_studio_handoff.py
           node scripts/test_studio_paper_review.cjs
+          node scripts/test_studio_research.cjs
+          node scripts/test_studio_revision_review.cjs
+          python sci_figures.py project-ops evidence demo/first-figure/first-figure.json
           python scripts/check_readme_figures.py
           node scripts/test_figure_lens.cjs
           node scripts/test_submission_profiles.cjs
@@ -474,6 +478,8 @@ jobs:
           python scripts/test_studio_table_intake.py
           python scripts/test_studio_data_links.py .cache/selection-checks/linked
           python desktop/build_starter.py --out .cache/selection-checks/starter.html
+          node scripts/test_studio_research.cjs .cache/selection-checks/starter.html
+          node scripts/test_studio_revision_review_browser.cjs .cache/selection-checks/starter.html .cache/selection-checks/revision
           node scripts/test_studio_preflight_browser.cjs .cache/selection-checks/starter.html .cache/selection-checks/preflight
           node scripts/test_studio_chart_painter_browser.cjs "file://$GITHUB_WORKSPACE/.cache/selection-checks/starter.html" .cache/selection-checks/painter
           node scripts/test_studio_export_proof_browser.cjs "file://$GITHUB_WORKSPACE/.cache/selection-checks/starter.html" .cache/selection-checks/encoded

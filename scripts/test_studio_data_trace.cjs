@@ -1,0 +1,98 @@
+'use strict';
+const assert=require('node:assert/strict');
+const sources=require('../skills/polish-sci-figures/assets/figure-studio/data-sources.js');
+const trace=require('../skills/polish-sci-figures/assets/figure-studio/data-trace.js');
+const hash=digit=>digit.repeat(64);
+const sheet=sha256=>({kind:'xlsx',sheet:'A',name:'same.xlsx',sha256});
+const first=sheet(hash('1'));
+const second=sources.revision(sheet(hash('2')),first.sha256,[{source:first}]);
+const third=sources.revision(sheet(hash('3')),first.sha256,[{source:second}]);
+const imported=sheet(hash('2'));
+const candidates=sources.candidates([third,imported,sheet(hash('4')),
+ {...imported,workbookFamily:hash('f')},{...imported,kind:'csv'}].map(source=>({source})),first.sha256);
+assert.deepEqual(candidates,[{source:imported}]);
+assert.equal(sources.workbookKey(third),first.sha256);
+assert.equal(sources.workbookKey({kind:'xlsx',sheet:'A',name:'same.xlsx'}),'');
+const analysis=v=>({
+ summary:Array.from({length:59},(_,i)=>i+v),source_file:'path'+v,
+ group_n:{alpha:5+v},primary_test:{p_value:.02*v}
+});
+const delta=sources.compare(analysis(1),analysis(2));
+assert.equal(delta.length,62);
+assert.match(delta[1],/^primary_test\.p_value/);
+assert.match(delta[2],/^group_n\.alpha/);
+assert.match(delta.at(-1),/^summary\.58 /);
+const element=tag=>({tag,children:[],append(node){this.children.push(node);},replaceChildren(){this.children=[];}});
+global.document={createElement:element};
+const comparison=element('section');
+sources.showComparison(comparison,delta);
+const details=comparison.children.at(-1);
+assert.equal(details.tag,'details');
+assert.equal(comparison.children.length,8);
+details.open=true;details.ontoggle();
+const [,list,footer]=details.children;
+const [prev,,next]=footer.children;
+assert.equal(list.children.length,50);
+assert.equal(prev.disabled,true);
+next.onclick();
+assert.equal(list.children.length,11);
+assert.equal(next.disabled,true);
+assert.equal(list.children.at(-1).textContent,delta.at(-1));
+prev.onclick();
+assert.equal(list.children[0].textContent,delta[1]);
+delete global.document;
+assert.equal(sources.compare({p:1e-30},{p:1e-31}).length,2);
+const original=[['id','arm','v'],['b','X','3'],['a','Y','2'],['a','X','1'],['b','Y','4']];
+const rows=[['unit','before','after'],['a','1','2'],['b','3','4']];
+const roles={unit:'id',group:'arm',value:'v'};
+const pairing={roles,pair_order:['X','Y']};
+const asset=(data,src=original,declarations=pairing)=>({
+ table:{rows:data,source:first,sha256:hash('a')},
+ discovery:{sourceRows:src,tableKey:hash('a'),declarations},recipe:{}
+});
+const paired=asset(rows);
+const direct=asset(original);
+const project=asset([['group','value'],...original.slice(1).map(r=>r.slice(1))]);
+assert.deepEqual(trace.mapping(paired).links,[[],[3,2],[1,4]]);
+assert.deepEqual(trace.mapping(project).links,[[0],[1],[2],[3],[4]]);
+assert.equal(trace.mapping(asset(rows,original.slice(0,-1))),null);
+assert.equal(trace.mapping(asset(rows,[...original.slice(0,-1),original[1]])),null);
+assert.equal(trace.mapping(asset(rows,original,{roles})),null);
+assert.equal(trace.mapping(asset([rows[0],rows[1],rows[1]])),null);
+assert.equal(trace.mapping(asset([rows[0],rows[1],['b','4','3']])),null);
+assert.equal(trace.mapping(asset([project.table.rows[0],...project.table.rows.slice(1).reverse()])),null);
+const stale=asset(rows);stale.discovery.tableKey=hash('b');
+assert.equal(trace.mapping(stale),null);
+const shared=(a,b,linked=false)=>trace.shared(a,b,linked,trace.mapping(a),trace.mapping(b));
+assert.ok(shared(paired,direct));
+assert.ok(shared(paired,project));
+for(const diff of [{sheet:'B'},{edited:true},{sha256:hash('b')},{headerRow:2},{choices:{hidden:'omit'}}]){
+ const other=asset(original);other.table.source={...first,...diff};
+ assert.equal(shared(paired,other),false);
+ assert.equal(shared(paired,other,true),false);
+}
+assert.equal(shared(paired,stale),false);
+
+// Renderer indices are 1-based data rows. A path without a valid declaration,
+// duplicate IDs or a changed mark count must never use a nearest-value guess.
+const node=id=>({id,closest:()=>null});
+const pointA=node('one'),pointB=node('two'),summary=node('f1-mean');
+const group={...node('f1-points'),querySelectorAll:tag=>tag==='use'?[pointA,pointB]:[]};
+const meta=node('studio-mark-styles');
+const svg={dataset:{variant:'0'},querySelectorAll:()=>[meta,group,summary]};
+const index=(recordRows,aggregate=[1,2])=>{
+ meta.textContent=JSON.stringify({version:1,pointColors:[{kind:'collection',id:'points',recordRows}],
+   recordSummaries:[{id:'mean',recordRows:aggregate}]});
+ return trace.recordIndex(svg,paired);
+};
+let lookup=index([2,1]);
+assert.deepEqual(lookup.find(pointA).indexes,[2]);
+assert.deepEqual(lookup.find(pointB).indexes,[1]);
+assert.deepEqual(lookup.find(summary).indexes,[1,2]);
+assert.equal(lookup.find(summary).summary,true);
+for(const indexes of [[],[0,1],[2,3],[1,1],[1],['1','2'],null])
+ assert.equal(index(indexes).find(pointA),null);
+assert.equal(index([1,2],[3]).find(summary),null);
+svg.querySelectorAll=()=>[meta,group,summary,node('points')];
+assert.equal(index([1,2]).find(pointB),null);
+console.log('PASS workbook history, comparison priorities, source projection, paired records, verified mark mapping and ambiguous input rejection');

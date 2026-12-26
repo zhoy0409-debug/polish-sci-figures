@@ -75,6 +75,11 @@
 #fluorescenceDialog .fl-rule-info{margin:8px 0;max-height:144px;overflow:auto}
 #fluorescenceDialog .fl-original[open]{width:100%}
 #fluorescenceDialog .fl-original{margin:0;padding:0;border:0}
+#fluorescenceDialog .fl-revision{margin:10px 0;padding:9px 12px;background:var(--fs-surface-raised);border:1px solid var(--fs-stroke-subtle);border-radius:8px}
+#fluorescenceDialog .fl-revision summary{font-weight:600;line-height:1.5}
+#fluorescenceDialog .fl-revision p{padding:3px 0;border-top:1px solid var(--fs-stroke-subtle)}
+#fluorescenceDialog .fl-inset-roi{position:absolute;pointer-events:none;outline:2px dashed #fff;box-shadow:0 0 0 2px #111}
+#fluorescenceDialog .fl-note{font-weight:600;color:var(--fs-text-primary)}
 #fluorescenceDialog .fl-original canvas{margin-top:5px;max-height:250px;object-fit:contain;background:black}
 #fluorescenceDialog .fl-focused{outline:2px solid var(--fs-accent);outline-offset:-2px}
 #fluorescenceDialog .fl-group{scroll-margin-top:74px}

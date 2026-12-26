@@ -2,6 +2,7 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.StudioQualityWorkspace=api;})(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
   const labelsByCode={
+    'text-line-crossing':['文字可能被线条穿过','Line across text'],'annotation-overlap':['标注可能遮挡文字','Annotation over text'],
     'large-text':['字号偏大','Large text'],'journal-font':['指南字体','Font guidance'],
     'journal-text':['指南字号','Text guidance'],'journal-line':['指南线宽','Line guidance'],
     'small-text':['字号偏小','Small text'],'outside-canvas':['超出画布','Outside canvas'],'text-overlap':['文字可能重叠','Possible text overlap'],
@@ -29,6 +30,20 @@
   const needsReview=entry=>entry.status==='partial'||entry.status==='unverifiable';
   // A canvas review, an encoded file check and an explicit human decision
   // have different evidence. Never infer one from the absence of another.
+  function reviewBasis(profile,submission){
+    return {minTextPt:profile.minTextPt,minLinePt:profile.minLinePt,maxTextPt:profile.maxTextPt??null,
+      ruleId:submission?.ruleId||null,name:submission?.name||null};
+  }
+  function basisText(value,t){
+    const name=value.name||t('本次阈值','Review thresholds');
+    return name+' · '+t('最小字号 ','Min. text ')+value.minTextPt+' pt · '+t('最小线宽 ','Min. line ')+value.minLinePt+' pt';
+  }
+  function matchesOutput(report,out,panel,format,basis){
+    const tested=report?.output;
+    return !!tested&&(tested.panel||null)===(panel||null)&&tested.dpi===out.dpi&&
+      (!tested.format||tested.format===format)&&['widthMm','heightMm'].every(k=>Math.abs(tested[k]-out[k])<.00001)&&
+      JSON.stringify(report.reviewBasis)===JSON.stringify(basis);
+  }
   function reviewSummary(report,proof=null,blocked=false){
     const manual=report?.manualReview||[],limits=report?.coverage?.filter(needsReview)||[];
     const confirmed=limits.reduce((n,item,index)=>n+Number(!!manual[index]?.confirmed),0);
@@ -58,9 +73,10 @@
   const decisions=new WeakMap();
   function attachReview(report,snapshot,proof=null,blocked=false){
     const out=report.output||{},items=report.coverage.filter(needsReview);
+    report.reviewBasis=reviewBasis(report.profile||{},report.submission?.profile);
     let records=decisions.get(snapshot);
     if(!records){records=new Map();decisions.set(snapshot,records);}
-    const key=JSON.stringify([out.panel||'',out.widthMm,out.heightMm,out.dpi,report.profile?.minTextPt,report.profile?.minLinePt,items.map(c=>[c.panel,c.check,c.status,c.detail])]);
+    const key=JSON.stringify([out.panel||'',out.widthMm,out.heightMm,out.dpi,report.reviewBasis,items.map(c=>[c.panel,c.check,c.status,c.detail])]);
     if(!records.has(key)){
       if(records.size>=16)records.delete(records.keys().next().value);
       records.set(key,items.map(item=>({check:item.check,panel:item.panel||null,confirmed:false,note:''})));
@@ -189,6 +205,18 @@
       downloadPlan.onclick=()=>attempt(async()=>{if(!planned?.ready||!current(bindings))throw Error(t('请重新生成当前工程规划','Regenerate a plan for the current project'));await host.download({...planned,author:'a',createdAt:new Date().toISOString()},'figure-studio-result-plan.json');});
     }
     let controller=null,ticket=0,report=null,reportIdentity=null,previewSession=null,lastPreflight=null;
+    let policyKey=null;
+    function syncSettings(){
+      const profile=host.keptProfile?.(),key=JSON.stringify([host.captionProject?.(),profile||null]);
+      if(policyKey!==key){
+        policyKey=key;
+        font.value=profile?.minTextPt??8;line.value=profile?.minLinePt??.25;
+      }
+    }
+    function activeSettings(){
+      syncSettings();
+      return host.quality.profile({minTextPt:font.valueAsNumber,minLinePt:line.valueAsNumber,maxTextPt:host.keptProfile?.()?.maxTextPt});
+    }
     const identity=()=>host.identity(),current=before=>{const now=identity();return before.length===now.length&&before.every((v,i)=>v===now[i]);};
     const coverageLabel=entry=>coverageMessage(entry,report,t,host.displayLabel);
     const say=text=>status.textContent=text;
@@ -228,7 +256,7 @@
         intro.append(node('strong',scope+' · '+dim(output.widthMm)+' × '+dim(output.heightMm)+' mm · '+output.dpi+' dpi'));
       }
       const totals=node('p'),refresh=()=>{totals.textContent=reviewText(report.review,t);};
-      refresh();intro.append(totals);
+      refresh();intro.append(totals,node('p',basisText(report.reviewBasis,t)));
       if(output?.custom)intro.append(node('p',t('此报告按导出窗口中的尺寸检查。点击「检查当前图形」可按工程尺寸重新检查整图并预览修改。','This report uses the export dialog dimensions. Review the current figure at project size to preview changes.')));
       results.append(intro);
       if(report.manualReview.length)results.append(manualChecks(doc,report,t,refresh,host.displayLabel));
@@ -326,7 +354,7 @@
         const signal=controller.signal,own=++ticket,before=identity();
         report=null;exportReport.disabled=true;results.replaceChildren();
         say(t('正在测量最终尺寸；仍可编辑画布…','Measuring final size; the canvas remains editable…'));
-        const settings=host.quality.profile({minTextPt:font.valueAsNumber,minLinePt:line.valueAsNumber});
+        const settings=activeSettings();
         const result=await inspectOutput(scope,settings,signal,()=>say(t('正在本地后台检查结构与文字…','Checking geometry and text in a local background worker…')));
         if(signal.aborted||own!==ticket||!result)return;
         if(!current(before))return say(t('检查期间图形已变化，请重新检查。','Figure changed during review. Run it again.'));
@@ -422,7 +450,7 @@
       const enabled=entry=>entry.owner.open&&entry.button.getClientRects().length;
       const currentScope=entry=>entry.owner===dialog?host.dialogScope():null;
       const valid=(entry,scope)=>entry.owner!==dialog||!!scope&&scope.widthMm>=1&&scope.widthMm<=2000&&[300,600,900,1200].includes(scope.dpi);
-      const settings=()=>{const p=host.keptProfile?.();return p?host.quality.profile({minTextPt:p.minTextPt,minLinePt:p.minLinePt}):host.quality.profile();};
+      const settings=activeSettings;
       const show=(entry,phase,zh,en)=>{
         entry.button.dataset.phase=phase;
         entry.name.textContent=t('投稿预检','Preflight');
@@ -432,11 +460,12 @@
         const {automatic:n,manual:m,profile:p}=result.review;
         show(entry,'ready','自动 '+n+' · 人工待核 '+m.pending+(p?' · 配置 '+p:'')+' ›',
           'Findings '+n+' · Manual '+m.pending+(p?' · Profile '+p:'')+' ›');
-        entry.button.title=reviewText(result.review,t);
+        entry.button.title=reviewText(result.review,t)+' · '+basisText(result.reviewBasis,t);
       }
-      const cached=scope=>cache&&cache.key===JSON.stringify(scope)&&current(cache.before);
+      const cacheKey=scope=>JSON.stringify([scope,font.value,line.value,policyKey]);
+      const cached=scope=>cache&&cache.key===cacheKey(scope)&&current(cache.before);
       function schedule(){
-        clearTimeout(timer);running?.abort();
+        clearTimeout(timer);running?.abort();syncSettings();
         const active=controls.filter(enabled);
         if(!active.length)return;
         const entries=dialog.open?active.filter(e=>e.owner===dialog):active;
@@ -452,7 +481,7 @@
             const before=identity(),result=await inspectOutput(scope,settings(),signal);
             if(signal.aborted||!result)return;
             if(!current(before))return schedule();
-            cache=lastPreflight={before,key:JSON.stringify(scope),result};
+            cache=lastPreflight={before,key:cacheKey(scope),result};
             entries.forEach(e=>display(e,result));
           }catch{
             if(!signal.aborted)entries.forEach(e=>show(e,'limited','未完成 · 查看原因','Incomplete · Details'));
@@ -471,7 +500,7 @@
           if(dialog.open)return;
           if(section.hidden)host.trigger.click();
           if(previewSession)return say(t('请先保留或取消当前预览。','Keep or cancel the existing preview first.'));
-          const profile=settings();font.value=profile.minTextPt;line.value=profile.minLinePt;
+          try{settings();}catch{return say(t('请检查最小字号和线宽。','Check minimum text and line sizes.'));}
           if(cached(scope)){
             controller?.abort();ticket++;
             accept(cache.result,cache.before);
@@ -484,6 +513,7 @@
       add(options,'optionsPreflight',options.querySelector('p'));
       add(dialog,'dialogPreflight',doc.getElementById('imageExportDetail'));
       for(const entry of controls)entry.owner.addEventListener('toggle',schedule,{signal});
+      for(const field of [font,line])field.addEventListener('input',schedule,{signal});
       dialog.addEventListener('input',schedule,{signal});
       const observed=new MutationObserver(()=>{
         captions?.refresh();
@@ -642,7 +672,7 @@
     close.onclick=closePanel; // Draft Escape handling stays with the editor's IME-aware transaction manager.
     host.trigger.onclick=()=>{
       if(!section.hidden)return closePanel();
-      captions?.refresh();
+      captions?.refresh();syncSettings();
       section.hidden=false;triggerText();
       (previewSession?(keep.disabled?scientificConfirmed:keep):scan).focus();
     };
@@ -651,12 +681,11 @@
     // Attaching a preflight must never delay or trigger an export. A different
     // panel, geometry or revision is explicitly recorded as unchecked.
     function exportReview(out,panel,format,proof){
-      const match=[{before:reportIdentity,result:report},lastPreflight].find(entry=>{
-        const tested=entry?.result?.output;
-        return tested&&(tested.panel||null)===(panel||null)&&tested.dpi===out.dpi&&
-          (!tested.format||tested.format===format)&&['widthMm','heightMm'].every(k=>Math.abs(tested[k]-out[k])<.00001)&&current(entry.before);
-      })?.result;
-      return {review:reviewSummary(match,proof),manualReview:match?.manualReview.map(item=>({...item}))||[]};
+      let basis;
+      try{basis=reviewBasis(activeSettings(),host.keptProfile?.());}catch{/* Invalid inputs never reuse a previous review. */}
+      const match=[lastPreflight,{before:reportIdentity,result:report}].find(entry=>
+        entry&&matchesOutput(entry.result,out,panel,format,basis)&&current(entry.before))?.result;
+      return {review:reviewSummary(match,proof),reviewBasis:match?.reviewBasis||null,manualReview:match?.manualReview.map(item=>({...item}))||[]};
     }
     function refreshReview(){
       if(report&&current(reportIdentity)&&!previewSession){
@@ -677,7 +706,7 @@
       section.hidden=false;triggerText();section.scrollTop=0;
     }
     triggerText();
-    return {element:section,close:closePanel,exportReview,refreshReview,previewIssue,open(){section.hidden=false;triggerText();},showTextPlan(plan){section.hidden=false;triggerText();return attempt(()=>previewText(plan()));},showOperationPlan(plan){section.hidden=false;triggerText();previewOperationPlan(plan);keep.focus();},reviewProfile(profile){font.value=profile.minTextPt;line.value=profile.minLinePt;section.hidden=false;refreshLanguage();return scan.onclick();},dispose(){disposePreflight();closePanel();languageField?.removeEventListener('change',languageChange);labels.clear();section.remove();},refresh(){if(previewSession&&!previewSession.isCurrent())cancelPreview();}};
+    return {element:section,close:closePanel,activeSettings,exportReview,refreshReview,previewIssue,open(){section.hidden=false;triggerText();},showTextPlan(plan){section.hidden=false;triggerText();return attempt(()=>previewText(plan()));},showOperationPlan(plan){section.hidden=false;triggerText();previewOperationPlan(plan);keep.focus();},reviewProfile(profile){syncSettings();font.value=profile.minTextPt;line.value=profile.minLinePt;section.hidden=false;refreshLanguage();return scan.onclick();},dispose(){disposePreflight();closePanel();languageField?.removeEventListener('change',languageChange);labels.clear();section.remove();},refresh(){if(previewSession&&!previewSession.isCurrent())cancelPreview();}};
   }
-  return {mount,issueMessage,labelsByCode,reviewSummary,reviewText,attachReview,manualChecks};
+  return {mount,issueMessage,labelsByCode,basisText,reviewBasis,matchesOutput,reviewSummary,reviewText,attachReview,manualChecks};
 });

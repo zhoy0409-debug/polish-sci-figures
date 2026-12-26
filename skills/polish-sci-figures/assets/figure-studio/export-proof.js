@@ -158,6 +158,7 @@
       const close=el('button',t('关闭','Close'));close.onclick=()=>dialog.close();
       el('h2',t('成品复检','Export check'));
       if(proof.review&&typeof StudioQualityWorkspace!=='undefined')el('p',StudioQualityWorkspace.reviewText(proof.review,t));
+      if(proof.reviewBasis&&typeof StudioQualityWorkspace!=='undefined')el('p',StudioQualityWorkspace.basisText(proof.reviewBasis,t));
       el('p',name+' · '+(proof.bytes/1e6).toFixed(2)+' MB · '+new Date(proof.checkedAt).toLocaleString());
       const a=proof.actual;
       if(a.widthMm)el('p',a.widthMm+' × '+a.heightMm+' mm'+(a.dpi?' · '+a.widthPx+' × '+a.heightPx+' px · '+a.dpi+' × '+a.dpiY+' dpi · '+a.colour+' '+a.depth+' bit':''));
