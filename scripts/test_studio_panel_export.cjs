@@ -82,6 +82,14 @@ async function testHandlers(){
   const expectReject=async(run,pattern)=>{const before=downloads.length;await assert.rejects(run,pattern);eq(downloads.length,before,'Rejected exports never trigger a download');eq(ctx.exportBusy,false,'Every failure releases the busy lock');};
   await expectReject(()=>ctx.exportFigure('jpg'),/文件格式/);await expectReject(()=>ctx.exportFigure('svg','missing'),/目标小图/);
   ctx.dataDrafts={b:[['draft']]};for(const format of ['svg','png','tif'])await expectReject(()=>ctx.exportFigure(format,'b'),/数据修改/);
+  ctx.dataDrafts={};
+  active=copy(state);active.panels.b.statistics.stale=true;
+  await expectReject(()=>ctx.exportFigure('svg','b'),/统计结果已过期/);
+  await expectReject(()=>ctx.exportFigure('png'),/统计结果已过期/);
+  ctx.assertExportReady('a');
+  active=copy(state);active.panels.b.statistics.tableKey='previous';
+  await expectReject(()=>ctx.exportFigure('tif','b'),/统计结果已过期/);
+  active=state;
   ctx.dataDrafts={a:[['draft']]};await expectReject(()=>ctx.exportFigure('svg'),/数据修改/);
   await ctx.exportFigure('svg','b');eq(downloads.at(-1).name,'figure-studio-panel-B.svg','Unrelated panel draft does not block a current panel export');eq(control('export').disabled,true);eq(control('tiff').disabled,true);ctx.dataDrafts={};
   for(const format of ['svg','png','tif'])for(const id of [null,'b']){

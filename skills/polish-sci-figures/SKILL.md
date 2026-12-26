@@ -1,6 +1,6 @@
 ---
 name: polish-sci-figures
-description: Scientific figure polishing, multipanel assembly and Figure Studio visual editing for existing figures, editable SVGs, manuscripts, slides and posters. Use for SCI figures, 论文配图, 组图, 图片查重, duplicate-image screening, editable templates, direct object/text editing, final-size typography, collision checks, publication export and source portability. Keep the AI-only workflow available; route raw-data analysis to make-sci-data-figures and calibrated image preparation to standardize-sci-images.
+description: Scientific figure polishing, multipanel assembly and Figure Studio visual editing for existing figures, editable SVGs, manuscripts, slides and posters. Use for SCI figures, 论文配图, 组图, 图片查重, duplicate-image screening, editable templates, direct object/text editing, final-size typography, collision checks, publication export and source portability. Keep the AI-only workflow available; route raw-data analysis to make-sci-data-figures and calibrated image preparation to standardize-sci-images. Also use for Results-to-figure planning, 图表返修, 面板证据 and checked sharing copies.
 ---
 
 # Polish Scientific Figures
@@ -10,6 +10,14 @@ Deliver the near-final figure in one internal pass: establish the claim and fina
 Accept everyday requests such as “帮我把这张表画成适合论文的图”. Inspect the input first, present a few suitable candidates with plain-language explanations, and ask only for consequential facts the data cannot establish. Let users make routine appearance changes directly in Studio without another model call; do not require specialist vocabulary or a structured prompt.
 
 At handoff, distinguish charts with data and recipes from editable vector objects and embedded pixels. In Project → Panel sources & editability, show the relevant controls. When needed, use the studio command's repeatable --panel-view NUMBER=NAME and verify explicit inputs with replay --source. Report unresolved source and manual review items separately.
+
+## Manuscript evidence and revisions
+
+For a Results excerpt, existing figure or review letter, identify the question, named panel, evidence role, independent unit, analysis source and exact text location. Reuse confirmed design facts from the data workflow and calibration from the image workflow. Keep multiple views of the same observations linked. Ask only about missing information that affects a decision. Leave missing evidence unassigned.
+
+With a Studio project, use `python sci_figures.py project-ops evidence figure.json --results results.txt --figure 2 --out proposed.json` from the suite root. Omit `--results` and `--figure` to export existing links. In **Project → Plan & review figures → Materials**, preview and import the plan, then review panel links, text, counts and methods. See [the walkthrough](../../docs/research-workflow.md). Reassign an old panel only from verified identity or source, never by position. Do not overwrite a project or mark imported claims confirmed.
+
+For a revision, keep a stable comment ID, the original quote, old and current figure locations, evidence for the change and a separate response draft. Distinguish completed, proposed and unverifiable changes. Reopen the final rendering and inspect text crossing lines and brackets. Keep author notes separate. For collaboration, explain lost editability in a rendering copy and confirm what the recipient can see. Never assume a full project is safe to share after deleting a visible panel.
 
 ## Read what the task needs
 

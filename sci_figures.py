@@ -575,11 +575,18 @@ def parser():
         return run_cli(args)
     p.set_defaults(func=pdf_image_duplicates)
     p=sub.add_parser('project-ops',help='Inspect a local Studio project or apply revision-checked operations to a new file (Node.js 18+)')
-    p.add_argument('operation',choices=['inspect','apply','plan']);p.add_argument('project');p.add_argument('--patch');p.add_argument('--assignments');p.add_argument('--out');p.add_argument('--confirm-scientific-change',action='store_true')
+    p.add_argument('operation',choices=['inspect','apply','plan','evidence']);p.add_argument('project');p.add_argument('--patch');p.add_argument('--assignments');p.add_argument('--out');p.add_argument('--confirm-scientific-change',action='store_true')
+    p.add_argument('--results', help='Local UTF-8 Results excerpt to propose a new plan')
+    p.add_argument('--figure',help='Scope explicit figure references to e.g. 2 or S1')
     def project_operations(args):
         node=shutil.which('node')
         if not node:raise ValueError('Project operations CLI requires Node.js 18+; use Figure Studio for browser-only preflight.')
         command=[node,str(POLISH/'scripts'/'studio_operations.cjs'),args.operation,args.project]
+        if args.operation=='evidence':
+            if args.figure and not args.results:raise ValueError('--figure requires --results')
+            command.extend([args.results or '',args.out or '',args.figure or ''])
+        elif args.figure or args.results:
+            raise ValueError('--results and --figure apply only to evidence')
         if args.operation=='plan':
             if not args.assignments:raise ValueError('plan requires --assignments with confirmed existing-result roles and questions')
             command.append(args.assignments)

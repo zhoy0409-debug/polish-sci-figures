@@ -4,7 +4,36 @@
 // preflighted in Studio using the editor's actual sanitizer and source snapshot.
 const fs=require('node:fs'),path=require('node:path'),ops=require('../assets/figure-studio/project-operations.js'),planning=require('../assets/figure-studio/figure-planning.js'),core=require('../assets/figure-studio/studio.js');
 function read(file){if(fs.statSync(file).size>200000000)throw Error('Input exceeds 200 MB');return JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));}
-async function main(){const [command,input,patchFile,output,confirmation]=process.argv.slice(2);if(!['inspect','apply','plan'].includes(command)||!input||command==='apply'&&(!patchFile||!output)||command==='plan'&&!patchFile)throw Error('Usage: node studio_operations.cjs inspect PROJECT | plan PROJECT ASSIGNMENTS | apply PROJECT PATCH NEW_OUTPUT [--confirm-scientific-change]');const payload=read(input);core.validateState(payload.state,payload.project);
+async function main(){const [command,input,patchFile,output,confirmation]=process.argv.slice(2);if(!['inspect','apply','plan','evidence'].includes(command)||!input||command==='apply'&&(!patchFile||!output)||command==='plan'&&!patchFile)throw Error('Usage: node studio_operations.cjs inspect PROJECT | plan PROJECT ASSIGNMENTS | apply PROJECT PATCH NEW_OUTPUT [--confirm-scientific-change]');const payload=read(input);core.validateState(payload.state,payload.project);
+ if(command==='evidence'){
+   const R=require('../assets/figure-studio/research-workspace.js'),C=require('../assets/figure-studio/figure-caption.js');
+   const quality=require('../assets/figure-studio/figure-quality.js');
+   const {state,project}=payload,inspected=await ops.inspect(payload);
+   const panels=inspected.panels.map(p=>{
+     const asset=project.panels.find(x=>x.id===p.id),s=state.panels[p.id],stats=s.statistics;
+     const pending=!!payload.dataDrafts?.[p.id]||!!stats&&(!!stats.stale||stats.tableKey!==(asset.table?.sha256||''));
+     const analysis=stats?stats.analysis:asset.analysis,table=asset.table?.rows;
+     const summary=!pending&&analysis&&table?quality.bindingSummary(analysis,asset.recipe,table):null;
+     const groups=(summary?.groups||[]).filter(g=>g.n>0&&(g.observed==null||g.observed===g.n)).map(({name,n})=>({name,n}));
+     return {id:p.id,label:core.displayedPanelLabel(state,p.id)?.text||'',revision:p.revision,groups,pending,
+       blank:asset.provenance==='blank-canvas'&&!Object.values(s.insertedElements||{}).some(v=>v.length),
+       method:groups.length&&typeof analysis.primary_test?.name==='string'?analysis.primary_test.name.slice(0,120):''};
+   });
+   let plan=state.researchPlan||{schema:R.PLAN,number:'',question:'',results:'',rows:panels.filter(r=>!r.blank).map(r=>R.entry(r.id))};
+   if(patchFile){
+     if(fs.statSync(patchFile).size>72000)throw Error('Results too long, select one figure.');
+     const results=fs.readFileSync(patchFile,'utf8').replace(/^\uFEFF/,'').replace(/\r\n/g,'\n');
+     if(!results.trim()||results.length>18000)throw Error('Provide 1–18000 characters of Results.');
+     const number=confirmation||'';
+     if(number&&!/^[Ss]?\d{1,10}$/.test(number))throw Error('Use a figure number such as 2 or S1.');
+     const rows=R.propose(results,number,panels,C.references);
+     if(!rows.length)throw Error('No matching Results. Check the figure number.');
+     plan={schema:R.PLAN,number,results,question:'',rows};
+   }
+   const text=JSON.stringify(R.exportPlan(plan,panels,project.id),null,2)+'\n';
+   if(output)fs.writeFileSync(output,text,{flag:'wx'});else process.stdout.write(text);
+   return;
+ }
  if(command==='plan'){process.stdout.write(JSON.stringify(planning.plan(await ops.inspect(payload),read(patchFile)),null,2)+'\n');return;}
  if(command==='inspect'){const result=await ops.inspect(payload);result.capabilities.operations=['panel.label.style','panel.candidate'];result.capabilities.elementStyles='Export element references and preflight in the editor';process.stdout.write(JSON.stringify(result,null,2)+'\n');return;}
  if(path.resolve(input)===path.resolve(output)||path.resolve(patchFile)===path.resolve(output))throw Error('Output must be a new file');

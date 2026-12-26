@@ -19,6 +19,25 @@
 .wb-workspace h2{font-size:var(--fs-font-lg)}
 .wb-workspace h3{font-size:var(--fs-font-sm)}
 .wb-workspace :is(label,button,summary,.wb-note,.wb-status){font-size:var(--fs-font-xs)}
+.wb-lane-strip:not([hidden]){display:flex;gap:10px;align-items:center;justify-content:space-between;padding:5px 14px;border-top:1px solid var(--fs-stroke-subtle);font-size:12px}
+.wb-lane-strip.wb-pending{color:var(--fs-error);font-weight:600}
+.wb-lane-strip button{min-height:30px;white-space:normal}
+.wb-lane-review{width:min(900px,95vw);max-height:92vh;overflow:auto;padding:18px;border:1px solid var(--fs-stroke-default);background:var(--fs-surface-1);color:var(--fs-text-primary);border-radius:var(--fs-radius-dialog);box-shadow:var(--fs-shadow-dialog)}
+.wb-lane-review::backdrop{background:#0b151e96}
+.wb-lane-review h2{font-size:18px;margin:0}
+.wb-lane-review h3{font-size:14px;margin:0 0 8px}
+.wb-lane-review p,.wb-lane-review label,.wb-lane-review table{font-size:13px;line-height:1.5}
+.wb-lane-review .wb-map-list{max-height:52vh;overflow:auto;padding:1px 4px}
+.wb-lane-review section{border:1px solid var(--fs-stroke-subtle);padding:12px;border-radius:8px;margin-bottom:12px;background:var(--fs-surface-raised);overflow-wrap:anywhere}
+.wb-lane-review table{border-collapse:collapse;text-align:left;width:100%;table-layout:fixed}
+.wb-lane-review :is(th,td){border-bottom:1px solid var(--fs-stroke-subtle);padding:6px 5px;overflow-wrap:anywhere}
+.wb-lane-review th:first-child{width:7%}
+.wb-lane-review .wb-check-lane td:last-child{color:var(--fs-error);font-weight:600}
+.wb-lane-review button{font-size:13px;white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.wb-lane-review .wb-review-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between;margin-top:14px}
+.wb-lane-review .wb-review-actions label{display:flex;gap:8px;align-items:center;flex:1;min-width:200px}
+.wb-lane-review .wb-review-actions input{width:16px;height:16px;flex:none;accent-color:var(--fs-accent)}
+@media(max-width:600px){.wb-lane-review table{min-width:500px}.wb-lane-review section{overflow:auto}}
 .wb-workspace details{border:0;border-top:1px solid var(--fs-stroke-subtle);border-radius:0;padding:10px 0;margin:12px 0}
 .wb-workspace details>summary{line-height:1.5;color:var(--fs-text-secondary)}
 .wb-workspace details[open]>summary{margin-bottom:8px;color:var(--fs-text-primary)}

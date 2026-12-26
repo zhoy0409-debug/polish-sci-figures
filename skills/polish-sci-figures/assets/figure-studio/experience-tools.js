@@ -172,6 +172,8 @@ const StudioExperienceTools=(()=>{
     for(const [id,target,zh,eng,terms] of [
       ['fluorescence','openFluorescence','多通道荧光组图','Fluorescence panels','免疫荧光 共聚焦 合并通道 多通道 IF DAPI merge channels microscopy'],
       ['panel-templates','openPanelTemplates','科研组图模板','Figure templates','模板 测序 组图 病理 布局 组图排版 科研模板 template grid panels'],
+      ['research','researchOpen','科研规划与复核','Plan & review figures','Results 结果段 证据链 面板 论文组图 模拟审稿 科研复核 图例 source data 源数据 panel evidence peer review'],
+      ['share-copy','shareOpen','制作分享副本','Create sharing copy','隐私 只读 分享副本 协作 合作者 交付 privacy share copy'],
       ['paper-figures','openPaperFigures','论文图集','Paper figures','论文 多画板 补图 主图 批量导出 核对 配色 图集 manuscript paper figures'],
       ['local-edits','openLocalEdits','批量修改指令','Batch commands','自然语言 指令 修改 字体 配色 行 列 保护 undo batch edits commands']
     ])if(doc.getElementById(target))actions.push({id,zh,en:eng,terms,dialogOnly:true,run:()=>doc.getElementById(target).click()});
@@ -179,7 +181,7 @@ const StudioExperienceTools=(()=>{
       ['data','数据与图表','Data & charts'],['style','文字与对象样式','Text & object style'],['image','图片处理','Image processing'],
       ['layout','排版与画布','Layout & canvas'],['annotation','标注与测量','Annotations & measurement'],['export','检查与导出','Review & export'],['project','工程与界面','Project & interface']
     ];
-    const categoryIds={data:['discovery','axes','statistics','data-table','category-spacing','chart-variants','marks','bars','heatmap','legend-style'],style:['edit','text-color','label-color','typography','border','fonts','paragraph','colour-lines','palette','local-edits'],image:['images','fluorescence','rectify','color','western-blot'],layout:['layout','panel-templates','paper-figures','layers','canvas-tools','group','lock','clipboard','aspect','guides','object-align','panel-geometry'],annotation:['links','inset','scale-bar','calibrate','panel-label','annotations','stat-annotation'],export:['export','review','submission-profile','duplicates'],project:['appearance','checkpoints','open-project','save-project','history-undo','history-redo','feedback','download-metrics','preferences']};
+    const categoryIds={data:['discovery','axes','statistics','data-table','category-spacing','chart-variants','marks','bars','heatmap','legend-style'],style:['edit','text-color','label-color','typography','border','fonts','paragraph','colour-lines','palette','local-edits'],image:['images','fluorescence','rectify','color','western-blot'],layout:['layout','panel-templates','paper-figures','layers','canvas-tools','group','lock','clipboard','aspect','guides','object-align','panel-geometry'],annotation:['links','inset','scale-bar','calibrate','panel-label','annotations','stat-annotation'],export:['export','review','submission-profile','research','share-copy','duplicates'],project:['appearance','checkpoints','open-project','save-project','history-undo','history-redo','feedback','download-metrics','preferences']};
     for(const action of actions)action.category=categories.find(([id])=>categoryIds[id].includes(action.id))?.[0]||'project';
     const nav=doc.createElement('nav');nav.id='workflowNavigation';nav.className='workflow-navigation';nav.setAttribute('aria-label','Figure Studio workflows');
     doc.querySelector('.workspace')?.before(nav);
@@ -467,6 +469,12 @@ const StudioExperienceTools=(()=>{
       const dedicated=[
         ['paint-figure','style','整图格式刷','Chart style painter','图表格式刷 格式刷 复制样式 复制格式 copy style format painter',()=>activate('chartStylePainter')],
         ['relations','data','多图联动与数据关系','Linked figures & data sources','多图联动 多图数据联动 数据联动 工作簿关系 关联图 数据源 linked charts',()=>activate('openDataRelations')],
+        ['data-trace','data','图表与数据定位','Trace chart records','在图中选点 定位数据点 高亮来源 原始行 数据定位 trace source row highlight data point',()=>{
+          workbench?.openTool('data-table');
+          const target=byId('dataTracePick');
+          if(!target||byId('dataLinkStrip')?.hidden||target.disabled)return host.say(t('请选择有已应用数据的图表。','Select a chart with an applied data table.'));
+          if(target.getAttribute('aria-pressed')!=='true')target.click();
+        }],
         ['refresh-source','data','从文件刷新','Refresh from file','更新 Excel 更新Excel 刷新数据 更换数据源 更换数据 refresh data update excel update data',()=>byId('refreshDataSource')&&!byId('refreshDataSource').disabled?activate('refreshDataSource'):activate('openDataRelations')],
         ['swap-image','image','替换当前小图','Replace current panel','换图 替换图片 换图片 replace image',()=>activate('importImage')],
         ['vision','export','灰度与色觉预览','Grayscale & colour vision preview','灰度预览 灰度 色盲 色觉预览 色盲模拟 color blindness grayscale preview',()=>reviewTask('qualityVision')],

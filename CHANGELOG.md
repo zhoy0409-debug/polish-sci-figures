@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v1.12.0 — Figure Studio 0.8.0
+
+- Associate Results excerpts with panels, review evidence and exchange plans with the local CLI.
+- Trace plotted observations and summary marks to table rows. Review workbook relationships and key changes before replacing data.
+- Reopen fluorescence groups after a scale update and resolve mismatched blot headings against source lanes.
+- Scope sample counts by figure, preserve revision drafts and flag text crossed by lines. Match export checks to their settings.
+- Separate editable render copies, read-only previews, selected source data and full projects.
+
 ## v1.11.0 — Figure Studio 0.7.0
 
 - Protect conflicting edits, compare revisions, pin commands and check alignment feasibility.

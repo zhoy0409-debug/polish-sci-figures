@@ -240,6 +240,12 @@ const StudioDataSources=(()=>{
   // allowed to vary between a CLI bundle and a local recomputation.
   const skip=new Set(['data_revision','source_file','source_sha256','source_sheet','source_options','axis_controls','font','synthetic_example','input','data_sha256','updated_at','generated_at']);
   const changes=[],examples=[];
+  const priority=key=>{
+   if(/(^|\.)(p_value|pvalue|p|p_adj|adjusted_p|p_adjusted|q_value|adjusted_p_value|padj|q|fdr)$/.test(key))return /sensitivity|pairwise|comparisons/.test(key)?3:0;
+   if(/(^|\.)(primary_estimand|effect|effect_size|estimate|ci95|confidence_interval|group_n|sample_size|n_total|n|test_name|method)(\.|$)/.test(key)&&!/bootstrap|sensitivity/.test(key))return 1;
+   if(/(^|\.)(primary_test|multiplicity|adjustment|group_order|rows_dropped_for_missing_group_or_outcome)(\.|$)/.test(key))return 2;
+   return /statistics\./.test(key)?4:5;
+  };
   function visit(a,b,path){
    if(a&&b&&typeof a==='object'&&typeof b==='object'){
     for(const key of new Set([...Object.keys(a),...Object.keys(b)])){
@@ -251,12 +257,34 @@ const StudioDataSources=(()=>{
    if(typeof a==='number'&&typeof b==='number'&&Math.abs(a-b)<=1e-10*Math.max(Math.abs(a),Math.abs(b)))return;
    if(a!==b){
     const short=v=>String(v??'∅').slice(0,55);
-    changes.push(path+' · '+short(a)+' → '+short(b));
+    changes.push({rank:priority(path),line:path+' · '+short(a)+' → '+short(b)});
    }
   }
   visit(before||{},after||{},'');
-  return changes.length?[t('变更项 ','Changes ')+changes.length,...changes.slice(0,6)]:
+  return changes.length?[t('变更项 ','Changes ')+changes.length,...changes.sort((a,b)=>a.rank-b.rank).map(change=>change.line)]:
    [t('分析记录一致','Analysis records match'),...examples];
+ }
+ function showComparison(parent,lines){
+  const count=lines.length-1;
+  for(const line of lines.slice(0,7))element(parent,'div',line);
+  if(count<=6)return;
+  const more=element(parent,'details',undefined,'analysis-delta');
+  element(more,'summary',t('查看全部 ','Review all ')+count+t(' 项变化',' changes'));
+  // Lazily page long result series. Every item is reachable without creating
+  // thousands of DOM nodes when recalculating a large or multi-panel figure.
+  const list=element(more,'div'),pages=element(more,'footer');
+  const prev=element(pages,'button',t('上一页','Previous')),label=element(pages,'span'),next=element(pages,'button',t('下一页','Next'));
+  let first=0;
+  function render(){
+   list.replaceChildren();
+   for(const line of lines.slice(first+1,first+51))element(list,'div',line);
+   label.textContent=(first+1)+'–'+Math.min(first+50,count)+' / '+count;
+   prev.disabled=first===0;next.disabled=first+50>=count;pages.hidden=count<=50;list.scrollTop=0;
+  }
+  prev.type=next.type='button';
+  prev.onclick=()=>{first=Math.max(0,first-50);render();};
+  next.onclick=()=>{first+=50;render();};
+  more.ontoggle=()=>{if(more.open)render();};
  }
  function carry(previous,rows){
   if(previous&&drafts.has(previous)&&!drafts.has(rows))drafts.set(rows,drafts.get(previous));
@@ -327,6 +355,20 @@ const StudioDataSources=(()=>{
   if(source?.kind!=='xlsx'||!source.sheet||!/^[a-f0-9]{64}$/.test(source.sha256))return '';
   return /^[a-f0-9]{64}$/.test(source.workbookFamily)?source.workbookFamily:source.sha256;
  }
+ // Previously confirmed versions allow detection of a chart newly imported
+ // from a revised file. Detection alone is never consent to merge sources.
+ function versionList(src){
+  return [...new Set([src?.sha256,workbookKey(src),...(Array.isArray(src?.workbookVersions)?src.workbookVersions:[])].filter(v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)))].slice(0,24);
+ }
+ function revision(source,book,items){
+  const workbookVersions=[...new Set([source.sha256,book,...items.flatMap(item=>versionList(item.source))])].slice(0,24);
+  return {...source,workbookFamily:book,workbookVersions};
+ }
+ function candidates(items,book){
+  if(!book)return [];
+  const known=new Set(items.filter(item=>workbookKey(item.source)===book).flatMap(item=>versionList(item.source)));
+  return items.filter(({source:s})=>workbookKey(s)&&workbookKey(s)!==book&&!s.workbookFamily&&known.has(s.sha256));
+ }
  function workbookSets(items){
   const groups=new Map();
   for(const item of items){
@@ -358,11 +400,36 @@ const StudioDataSources=(()=>{
     const name=src?src.name||t('粘贴数据','Pasted data'):t('工程内表格','Embedded table');
     element(heading,'strong',name+(src?' · '+String(book||src.sha256||'').slice(0,10):''));
     const sets=book?[...books.get(book).values()]:[],ids=sets.flat();
-    if(ids.length>1){
+    const pending=candidates(items,book),include=new Map();
+    const canAdd=pending.length>0;
+    if(ids.length>1||canAdd){
      const input=element(heading,'input');input.type='file';input.accept='.xlsx';input.hidden=true;
      const run=element(heading,'button',t('核对整本更新','Review workbook changes')+' ('+ids.length+')');
      run.dataset.workbookRefresh=book;run.disabled=!enabled;run.onclick=()=>input.click();
-     input.onchange=()=>{if(input.files[0])accept({file:input.files[0],sets,book});};
+     const incoming=pending.filter(item=>!item.source.edited);
+     if(canAdd){
+      const prompt=element(group,'div',undefined,'source-candidates');
+      element(prompt,'strong',t('发现同一工作簿版本的新图','New charts from a reviewed workbook version'));
+      element(prompt,'small',t('默认不加入。请核对工作表和指纹，勾选后纳入本次更新。手改数据需单独核对。','Excluded by default. Verify the sheet and fingerprint, then select charts for this refresh. Review edited tables separately.'));
+      for(const item of pending){
+       const label=element(prompt,'label'),check=element(label,'input');check.type='checkbox';
+       check.dataset.joinSource=item.id;check.disabled=!incoming.includes(item);include.set(item.id,check);
+       element(label,'span',item.label+' · '+item.source.sheet+' · '+item.source.sha256.slice(0,10)+(check.disabled?' · '+text.edited():''));
+       check.onchange=()=>{
+        const n=ids.length+[...include.values()].filter(box=>box.checked).length;
+        run.textContent=t('核对整本更新','Review workbook changes')+' ('+n+')';run.disabled=!enabled||n<2;
+       };
+      }
+      run.disabled=!enabled||ids.length<2;
+     }
+     input.onchange=()=>{
+      if(!input.files[0])return;
+      const joined=pending.filter(item=>include.get(item.id)?.checked&&!item.source.edited);
+      // Keep previously independent charts separate until their sheet choices
+      // and the final recalculation have both been explicitly confirmed.
+      const more=[...workbookSets(joined).values()].flatMap(groups=>[...groups.values()]);
+      accept({file:input.files[0],sets:[...sets,...more],book,joined:joined.map(item=>item.id)});
+     };
     }
     for(const [sheet,list] of sheets){
      if(sheet)element(group,'h3',sheet+' · '+list.length+t(' 张图',' charts'));
@@ -380,6 +447,6 @@ const StudioDataSources=(()=>{
    }
   });
  }
- return {text,t,digest,delimiter,decode,snapshot,describe,reviewLines,originalRows,columnPlan,resolveColumns,reviewColumns,mapSource,read,remember,bind,attach,inherit,controls,compare,carry,clipboardTable,chooseInput,workbookKey,workbookSets,relations};
+ return {text,t,digest,delimiter,decode,snapshot,describe,reviewLines,originalRows,columnPlan,resolveColumns,reviewColumns,mapSource,read,remember,bind,attach,inherit,controls,compare,showComparison,carry,clipboardTable,chooseInput,workbookKey,workbookSets,candidates,revision,relations};
 })();
 if(typeof module!=='undefined')module.exports=StudioDataSources;

@@ -502,10 +502,12 @@ const StudioPaperTools=(()=>{
                 r.filename=r.label+(format.value==='svg'?'':'-'+output.dpi+'dpi')+'.'+format.value;
                 const entry={label:r.label,filename:r.filename,title:r.title,output,colors,images,proof,issues:quality.issues,summary:quality.summary,coverage:quality.coverage,submission:quality.submission,blocked};
                 entry.manualReview=quality.manualReview;
+                entry.reviewBasis=quality.reviewBasis;
                 Object.defineProperty(entry,'review',{enumerable:true,get:()=>quality.review});
                 const details=el('details');
                 const heading=el('summary',output.widthMm.toFixed(1)+' × '+output.heightMm.toFixed(1)+' mm · '+(format.value==='svg'?'':output.widthPx+' × '+output.heightPx+' px · '+output.dpi+' dpi · ')+fmt()+' · '+t('展开检查详情','Review details'));
                 details.append(heading);
+                details.append(el('p',host.review.basisText(quality.reviewBasis,t)));
                 if(quality.submission){
                   const {profile,guidance,checks}=quality.submission;
                   const mismatched=checks.filter(c=>!c.ok);

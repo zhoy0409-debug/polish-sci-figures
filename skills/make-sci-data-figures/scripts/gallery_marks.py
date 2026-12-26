@@ -223,8 +223,29 @@ def _embed_stat_groups(svg, fig):
     return svg.replace('</svg>', f'<metadata id="studio-stat-anchors">{payload}</metadata>\n</svg>')
 
 
+def bind_records(artist, table, displayed):
+    """Attach positions in the input table, without embedding IDs or cell data."""
+    if not table.index.is_unique or not displayed.index.is_unique:
+        return
+    indices = table.index.get_indexer(displayed.index)
+    if len(indices) and np.all(indices >= 0) and len(indices) <= 10000:
+        artist._studio_record_rows = [int(i + 1) for i in indices]
+
+
+def bind_summary(table, displayed, *artists):
+    """Remember only the member rows of explicitly identified aggregate marks."""
+    for artist in artists:
+        if isinstance(artist, ErrorbarContainer):
+            marker, caps, stems = artist.lines
+            bind_summary(table, displayed, marker, *caps, *stems)
+        elif artist is not None:
+            bind_records(artist, table, displayed)
+            artist._studio_summary = True
+
+
 def embed_marks(svg, fig):
     points, point_colors, errors = [], [], []
+    summaries = []
     scale = 72 / fig.dpi
     height = fig.get_figheight() * 72
     for ax in fig.axes:
@@ -281,6 +302,9 @@ def embed_marks(svg, fig):
                 centers = _point_centers(artist, ax, scale, height)
                 if centers is not None:
                     point_colors[-1]['centers'] = centers
+                    indexes = getattr(artist, '_studio_record_rows', None)
+                    if indexes and len(indexes) == len(centers) == len(artist.get_offsets()):
+                        point_colors[-1]['recordRows'] = indexes
                 source = _color_source_record(getattr(artist, '_studio_color_source', None))
                 if source:
                     point_colors[-1]['colorSource'] = source
@@ -291,8 +315,14 @@ def embed_marks(svg, fig):
                 source = _color_source_record(getattr(artist, '_studio_color_source', (artist, 'stroke')))
                 if source:
                     point_colors[-1]['colorSource'] = source
-    payload = html.escape(json.dumps({'version': 1, 'points': points, 'pointColors': point_colors,
-                                    'errors': errors}, allow_nan=False), quote=False)
+        for artist in ax.get_children():
+            if (getattr(artist, '_studio_summary', False) and artist.get_gid()
+                    and getattr(artist, '_studio_record_rows', None)):
+                summaries.append({'id': artist.get_gid(), 'recordRows': artist._studio_record_rows})
+    metadata = {'version': 1, 'points': points, 'pointColors': point_colors, 'errors': errors}
+    if summaries:
+        metadata['recordSummaries'] = summaries
+    payload = html.escape(json.dumps(metadata, allow_nan=False), quote=False)
     svg = svg.replace('</svg>', f'<metadata id="studio-mark-styles">{payload}</metadata>\n</svg>')
     return _embed_stat_groups(svg, fig)
 

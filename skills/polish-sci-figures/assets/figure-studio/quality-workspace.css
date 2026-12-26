@@ -21,6 +21,15 @@
 .quality-workspace .figure-caption textarea[hidden]{display:none}
 .quality-workspace .figure-caption li,#exportProof,#submissionSource{overflow-wrap:anywhere}
 .quality-workspace .figure-caption li{padding:.45rem 0}
+.quality-workspace .figure-caption [hidden]{display:none!important}
+.quality-workspace .caption-buttons{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.quality-workspace .figure-caption button{white-space:normal;height:auto;min-height:32px;margin:3px}
+.quality-workspace #captionResults{list-style:none;padding:0}
+.quality-workspace #captionResults li{border-left:3px solid var(--fs-stroke-default);background:var(--fs-surface-2);padding:9px 12px;margin:10px 0;border-radius:5px}
+.quality-workspace #captionResults li[data-status=done]{border-color:var(--fs-accent)}
+.quality-workspace #captionResults label{display:flex;gap:6px;align-items:center;padding-top:6px}
+.quality-workspace #captionResults input[type=checkbox]{flex:none;width:16px;height:16px}
+.quality-workspace #captionProposed{background:var(--fs-surface-2);padding:8px 12px;border:1px solid var(--fs-accent);border-radius:6px}
 .quality-workspace .figure-caption button,#exportProof button{margin:.3rem .4rem .3rem 0}
 .quality-workspace .figure-caption input[type=checkbox]{width:auto;margin-right:.45rem}
 #exportProof{max-width:min(30rem,90vw);max-height:80vh;overflow:auto}

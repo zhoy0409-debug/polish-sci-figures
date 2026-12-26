@@ -93,7 +93,7 @@ const {clickQuick,openImport}=require('./test_studio_carbon_helpers.cjs');
     const panel=handoff.panels[0],text=panel.elements.find(el=>el.tag==='text'&&!el.locked);
     const patch={schema:'figure-studio-operations/1',projectId:handoff.projectId,base:{[c]:panel.revision},
       operations:[{type:'element.style',panel:c,variant:panel.variant,key:text.key,style:{fill:'#176b5d'}}]};
-    const input=review.locator('input[type=file]');
+    const input=review.locator('#qualityPatchFile');
     const upload=value=>input.setInputFiles({name:'operations.json',mimeType:'application/json',buffer:Buffer.from(value)});
     await upload(JSON.stringify(patch));
     await review.locator('.quality-preview-bar').waitFor();

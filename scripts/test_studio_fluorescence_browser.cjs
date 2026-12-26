@@ -89,6 +89,18 @@ function tiff(name,seed=1,z=0){
    assert.equal(changed.state.panels[id].scales[0].e1.calibration,dims[i]*.5);
    assert.deepEqual(changed.state.panels[id].calibrationRecords,saved.state.panels[id].calibrationRecords);
   }
+  await mergeImage.dblclick();await tiles.nth(5).waitFor();
+  assert.equal(await page.locator('#fluoBar').inputValue(),'5');assert.ok(await page.locator('#fluoReplace').isChecked());
+  await page.locator('.fl-channel input[type=number]').nth(1).fill('33500');
+  await page.waitForTimeout(300);await keep();
+  const reedited=await H.save(page);assert.equal(reedited.state.order.length,6);
+  for(const [i,id] of reedited.state.order.entries()){
+    assert.deepEqual(reedited.state.panels[id].scales,changed.state.panels[changed.state.order[i]].scales);
+    assert.deepEqual(reedited.state.panels[id].calibrationRecords,changed.state.panels[changed.state.order[i]].calibrationRecords);
+  }
+  const revised=reedited.project.panels.find(p=>p.id===reedited.state.order[0]).analysis.fluorescence;
+  assert.ok(reedited.project.fluorescence.batches[revised.batch].revision.changes.every(c=>c.kind==='same-plane'));
+  await page.locator('#undo').click();assert.deepEqual((await H.save(page)).state.panels,changed.state.panels);
   await page.locator('#undo').click();assert.deepEqual((await H.save(page)).state.panels,saved.state.panels);
   await page.locator('#undo').click();assert.equal((await H.save(page)).state.order.length,1);
   await page.locator('#redo').click();assert.equal((await H.save(page)).state.order.length,6);

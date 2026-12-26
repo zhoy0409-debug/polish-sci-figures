@@ -15,6 +15,10 @@ For multiple endpoints or evidence types, read [evidence and reporting workflow]
 
 For a saved workbench analysis, run `python scripts/export_analysis_report.py RUN/analysis_plan.json --out statistical-report.html` from this skill folder. Export a report from the analysis record even if the figure intentionally omits statistical labels. Keep the original plan alongside it. In a supported Studio build, **Export statistical report** in the analysis dialog saves the current validated preview as HTML before applying figure annotations.
 
+When a revised workbook arrives, inspect all related panels and include newly added charts from the confirmed version. Record changed, unchanged and unlinked inputs separately. Before applying, compare analytical units, eligible counts, effects, intervals, primary tests, adjusted comparisons and any annotations that would disappear. Never pair rows by their order. Resolve stale external results with the author. For supported views trace a plotted point to its source row and a summary to all participating rows. Explain which records contribute and what cannot be traced.
+
+Pass confirmed panel roles and units to the [figure plan](../../docs/research-workflow.md). Export only selected plotting tables as Source Data. Inspect identifiers, exclusions, missing values, scope and journal requirements separately. A different chart from the same units is another view of the same evidence.
+
 ## Shared Figure Discovery
 
 When a user says “不知道这些数据该怎么画”, call the same deterministic engine used by Figure Studio, from the suite root:

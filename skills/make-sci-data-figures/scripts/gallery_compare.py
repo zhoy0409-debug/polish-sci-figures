@@ -12,7 +12,7 @@ from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator, FuncFormatter
 from scipy import stats
-from gallery_marks import tag_color_source, tag_stat_group
+from gallery_marks import bind_records, bind_summary, tag_color_source, tag_stat_group
 
 PALETTE = ['#426B9D', '#C35E70', '#93A8C4', '#947DAB', '#A8864F', '#5F728A']
 CONTRACTS = {}
@@ -244,8 +244,10 @@ def render(data,view,colors=None,figsize=(4.8,3.6)):
                 color_bar=ax.bar(i,mean,width=bar_width,color=color,alpha=.75,zorder=2)[0]
                 error=ax.errorbar(i,mean,yerr=sd,fmt='none',ecolor='#33445A',capsize=3,lw=1)
                 tag_color_source(error,color_bar)
+                bind_summary(d,d[d.group==names[i]],color_bar,error)
             if view in {'compare_mean_sd','compare_mean_ci','compare_swarm'}:
-                ax.errorbar(i,mean,yerr=ci if view=='compare_mean_ci' else sd,fmt='o',mfc='white' if view=='compare_swarm' else color,mec=color,color=color,capsize=4,ms=5,lw=1.3,zorder=5)
+                error=ax.errorbar(i,mean,yerr=ci if view=='compare_mean_ci' else sd,fmt='o',mfc='white' if view=='compare_swarm' else color,mec=color,color=color,capsize=4,ms=5,lw=1.3,zorder=5)
+                bind_summary(d,d[d.group==names[i]],error)
             if view in {'compare_box','compare_box_points','compare_notched_box','compare_violin_box','compare_raincloud'}:
                 offset=-.03 if view=='compare_raincloud' else 0
                 bp=ax.boxplot([v],positions=[i+offset],widths=.10 if view in {'compare_violin_box','compare_raincloud'} else .45,notch=view=='compare_notched_box',patch_artist=True,showfliers=view in {'compare_box','compare_notched_box'},manage_ticks=False,medianprops=dict(color='#23344C',lw=1.25),boxprops=dict(facecolor='white' if view in {'compare_violin_box','compare_raincloud'} else color,alpha=.65,edgecolor=color),whiskerprops=dict(color=color),capprops=dict(color=color),flierprops=dict(marker='o',markersize=3,markeredgecolor=color,alpha=.6))
@@ -256,7 +258,10 @@ def render(data,view,colors=None,figsize=(4.8,3.6)):
             if view in {'compare_bar_points','compare_box_points','compare_strip_median','compare_raincloud','compare_log_points','compare_bracket_stars','compare_bracket_p','compare_control_symbols'}:
                 points=_points(ax,v,i+(.18 if view=='compare_raincloud' else 0),color,spread=.07 if view=='compare_raincloud' else min(.13,.4*bar_width) if view=='compare_bar_points' else .13)
                 if color_bar is not None:tag_color_source(points,color_bar)
-            if view=='compare_swarm':ax.scatter(i+_swarm(v),v,s=14,color=color,alpha=.7,edgecolors='white',linewidth=.4)
+                bind_records(points,d,d[d.group==names[i]])
+            if view=='compare_swarm':
+                points=ax.scatter(i+_swarm(v),v,s=14,color=color,alpha=.7,edgecolors='white',linewidth=.4)
+                bind_records(points,d,d[d.group==names[i]])
             if view in {'compare_strip_median','compare_log_points','compare_bracket_stars','compare_bracket_p','compare_control_symbols'}:ax.plot([i-.19,i+.19],[np.median(v)]*2,color='#23344C',lw=1.4,zorder=4)
         _style(ax,y='Value');_categorical(ax,names);ax.set_xlim(-.62,len(names)-.38);ax.margins(y=.12)
         if view.startswith('compare_bar'):ax.set_ylim(bottom=min(0,float(d.value.min())*1.1))
@@ -294,7 +299,10 @@ def render(data,view,colors=None,figsize=(4.8,3.6)):
     elif view in {'compare_paired_lines','compare_paired_change'}:
         if view=='compare_paired_change':fig.delaxes(ax);ax,b=fig.subplots(1,2,gridspec_kw={'width_ratios':[1.45,1]})
         for row in d.itertuples():ax.plot([0,1],[row.before,row.after],color='#ADB8C7',alpha=.5,lw=.7,zorder=1)
-        ax.scatter(np.zeros(len(d)),d.before,color=c[0],s=15,edgecolors='white',linewidth=.3);ax.scatter(np.ones(len(d)),d.after,color=c[1],s=15,edgecolors='white',linewidth=.3);_style(ax,y='Value');_categorical(ax,['Before','After']);ax.set_xlim(-.25,1.25);ax.margins(y=.14)
+        for i,values in enumerate((d.before,d.after)):
+            dots=ax.scatter(np.full(len(d),i),values,color=c[i],s=15,edgecolors='white',linewidth=.3)
+            bind_records(dots,d,d)
+        _style(ax,y='Value');_categorical(ax,['Before','After']);ax.set_xlim(-.25,1.25);ax.margins(y=.14)
         if view=='compare_paired_change':delta=d.after-d.before;_points(b,delta,0,c[1]);b.axhline(0,color='#ADB7C4',ls='--',lw=.8);b.plot([-.18,.18],[delta.mean()]*2,color='#33445A',lw=1.4);_style(b,y='After − before');_categorical(b,['Change']);b.set_xlim(-.4,.4);b.margins(y=.16)
     elif view in {'compare_interaction','compare_facet_boxes'}:
         factors=list(d.factor.unique())
@@ -366,7 +374,8 @@ def render(data,view,colors=None,figsize=(4.8,3.6)):
         obs=d[d.role=='observation'] if 'role' in d else d
         if view in {'relation_group_regression','relation_marginal_box'}:
             for i,g in enumerate(names):
-                dd=d[d.group==g];ax.scatter(dd.x,dd.y,s=17,color=c[i],alpha=.65,marker=['o','s','^','D','v','P'][i],label=g,lw=0)
+                dd=d[d.group==g];sc=ax.scatter(dd.x,dd.y,s=17,color=c[i],alpha=.65,marker=['o','s','^','D','v','P'][i],label=g,lw=0)
+                bind_records(sc,d,dd)
                 if view=='relation_group_regression':fit=stats.linregress(dd.x,dd.y);xx=np.array([dd.x.min(),dd.x.max()]);ax.plot(xx,fit.intercept+fit.slope*xx,color=c[i],lw=1.3,ls=['-','--',':','-.','-','--'][i])
                 else:top.boxplot([dd.x],positions=[i],vert=False,widths=.5,patch_artist=True,manage_ticks=False,showfliers=False,boxprops=dict(facecolor=c[i],alpha=.3,edgecolor=c[i]),medianprops=dict(color=c[i]));right.boxplot([dd.y],positions=[i],widths=.5,patch_artist=True,manage_ticks=False,showfliers=False,boxprops=dict(facecolor=c[i],alpha=.3,edgecolor=c[i]),medianprops=dict(color=c[i]))
             if joint:
@@ -382,7 +391,9 @@ def render(data,view,colors=None,figsize=(4.8,3.6)):
             xpad=np.ptp(d.x)*.15;ypad=np.ptp(d.y)*.15;xx,yy=np.meshgrid(np.linspace(d.x.min()-xpad,d.x.max()+xpad,65),np.linspace(d.y.min()-ypad,d.y.max()+ypad,65));density=stats.gaussian_kde(d[['x','y']].to_numpy().T)(np.vstack([xx.ravel(),yy.ravel()])).reshape(xx.shape);levels=np.linspace(density.max()*.12,density.max()*.95,5)
             if view=='relation_density_fill':ax.contourf(xx,yy,density,levels=np.r_[0,levels,density.max()*1.01],cmap=LinearSegmentedColormap.from_list('studio_density',['#FFFFFF','#D7E2EF',c[0]]))
             ax.contour(xx,yy,density,levels=levels,colors=c[0],linewidths=.7,alpha=.8);ax.scatter(d.x,d.y,s=6,color=c[0],alpha=.18,lw=0)
-        else:ax.scatter(obs.x,obs.y,s=10 if view=='relation_transparent' else 18,color=c[0],alpha=.20 if view=='relation_transparent' else .65,edgecolors='white',lw=.3)
+        else:
+            sc=ax.scatter(obs.x,obs.y,s=10 if view=='relation_transparent' else 18,color=c[0],alpha=.20 if view=='relation_transparent' else .65,edgecolors='white',lw=.3)
+            bind_records(sc,d,obs)
         if view=='relation_regression_ci':
             x=d.x.to_numpy();y=d.y.to_numpy();fit=stats.linregress(x,y);gx=np.linspace(x.min(),x.max(),100);gy=fit.intercept+fit.slope*gx;se=np.sqrt(np.sum((y-fit.intercept-fit.slope*x)**2)/(len(x)-2));ci=stats.t.ppf(.975,len(x)-2)*se*np.sqrt(1/len(x)+(gx-x.mean())**2/np.sum((x-x.mean())**2));ax.fill_between(gx,gy-ci,gy+ci,color=c[0],alpha=.18);ax.plot(gx,gy,color=c[0],lw=1.4)
         if view=='relation_identity':

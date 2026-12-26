@@ -5,21 +5,46 @@
   else root.StudioFigureCaption=api;
 })(typeof globalThis==='object'?globalThis:this,function(){
   'use strict';
-  // Only explicit panel references are recognised. Naked letters and ambiguous
-  // sample-size claims must be left for human review.
-  function references(line,number=''){
-    const labels=new Set(),figures=new Set();
-    const ref=/(?:\b(?:[Ff]ig(?:ure)?s?\.?)|图)\s*([Ss]?\d+)\s*[(（]?([A-Za-z])?(?![a-zA-Z0-9])(?:[)）]?\s*[-–—~至]\s*[(（]?([A-Za-z])(?![a-zA-Z0-9]))?|(?:\b[Pp]anels?|面板|小图)\s*[(（]?([A-Za-z])(?![a-zA-Z0-9])(?:[)）]?\s*[-–—~至]\s*[(（]?([A-Za-z])(?![a-zA-Z0-9]))?|[(（]([A-Z])[)）]/g;
-    const matches=Array.from(line.matchAll(ref));
-    for(const m of matches)if(m[1])figures.add(m[1].toUpperCase());
-    for(const m of matches){
-      if(number&&(m[1]?m[1].toUpperCase()!==number:figures.size&&(!figures.has(number)||figures.size>1)))continue;
-      const first=(m[2]||m[4]||m[6])?.toUpperCase(),last=(m[3]||m[5])?.toUpperCase();
-      if(!first)continue;
-      labels.add(first);
-      if(last&&last>=first)for(let i=first.charCodeAt(0)+1;i<=last.charCodeAt(0);i++)labels.add(String.fromCharCode(i));
+  // The whole sequence of references is tokenised BEFORE choosing one
+  // figure. The end of a clause cannot consume counts from the next figure.
+  function spans(line,number=''){
+    const marker=/(?:\bfig(?:ure)?s?\.?|图)\s*([sS]?\d+)(?!\d)|\bpanels?\b|面板|小图|[(（]([A-Z])[)）]/gi;
+    const list=[];let m,figure='';
+    while((m=marker.exec(line))){
+      if(m[1])figure=m[1].toUpperCase();
+      const group={figure,labels:[],start:m.index,end:marker.lastIndex};
+      const add=v=>{v=v.toUpperCase();if(!group.labels.includes(v))group.labels.push(v);};
+      if(m[2]){
+        // Standalone lowercase parentheticals such as (n) are not panel IDs.
+        if(!/^[A-Z]$/.test(m[2]))continue;
+        add(m[2]);group.at=m.index+1;
+      }else{
+        const head=/^\s*[(（]?([a-z])(?![a-z0-9])[)）]?/i.exec(line.slice(group.end));
+        if(head&&!(/^\s+[a-z](?:\s|$)/.test(head[0])&&m[1]&&head[1]==='a')){
+          add(head[1]);group.at=group.end+head[0].indexOf(head[1]);group.end+=head[0].length;
+        }
+      }
+      while(group.labels.length){
+        const more=/^\s*(?:([-–—~至]|to\b)|[,，、&]\s*(?:and\s+)?|and\b|及|和|与)\s*[(（]?([A-Za-z])(?![A-Za-z0-9])[)）]?/i.exec(line.slice(group.end));
+        if(!more||(!more[1]&&more[2]==='a'&&/\s+a\s/i.test(more[0]+' ')))break;
+        const last=more[2].toUpperCase(),prev=group.labels.at(-1);
+        if(more[1]&&last>=prev){
+          for(let j=prev.charCodeAt(0)+1;j<=last.charCodeAt(0);j++)add(String.fromCharCode(j));
+        }else add(last);
+        group.end+=more[0].length;
+      }
+      marker.lastIndex=group.end;list.push(group);
     }
-    return [...labels];
+    const figures=new Set(list.map(r=>r.figure).filter(Boolean));
+    for(const [i,r]of list.entries()){
+      r.stop=list[i+1]?.start??line.length;
+      r.active=!number||(r.figure?r.figure===number:!figures.size||figures.size===1&&figures.has(number));
+      r.ambiguous=!number&&figures.size>1;
+    }
+    return list;
+  }
+  function references(line,number=''){
+    return [...new Set(spans(line,number).filter(g=>g.active).flatMap(g=>g.labels))];
   }
   function draft(records,english){
     return records.map(r=>{
@@ -29,21 +54,117 @@
     }).join('\n');
   }
   function compare(line,records,number){
-    const labels=references(line,number),targets=[],missing=[],ambiguous=[],counts=[];
+    const parts=spans(line,number),targets=[],missing=[],ambiguous=[],counts=[];
+    // Without an explicit choice, a multi-figure excerpt cannot safely be
+    // linked to this canvas, even if two figures have an A and a B.
+    if(parts.some(r=>r.ambiguous))return {labels:[],targets,missing,ambiguous,counts,unassigned:true};
+    const labels=[...new Set(parts.filter(g=>g.active).flatMap(g=>g.labels))];
+    let unassigned=false;
+    const unique=new Map();
     for(const label of labels){
       const found=records.filter(r=>r.label.trim().toUpperCase()===label);
       if(!found.length)missing.push(label);
       else if(found.length>1)ambiguous.push(label);
-      else targets.push(found[0]);
+      else{targets.push(found[0]);unique.set(label,found[0]);}
     }
-    if(targets.length===1&&labels.length===1){
-      for(const g of targets[0].groups){
+    for(const part of parts){
+      if(!part.active)continue;
+      const body=line.slice(part.end,part.stop);
+      const panel=part.labels.length===1&&!part.ambiguous&&unique.get(part.labels[0]);
+      let matched=0;
+      if(panel&&!panel.pending)for(const g of panel.groups){
         const name=g.name.replace(/[.*+?^$()|[\]\\]/g,'\\$&');
-        const rx=new RegExp('(?:^|[\\s),，;；:：）])'+name+'\\s*[(（]\\s*n\\s*=\\s*(\\d+)\\s*[)）]','gu');
-        for(const match of line.matchAll(rx))if(Number(match[1])!==g.n)counts.push({name:g.name,record:g.n,text:Number(match[1])});
+        const rx=new RegExp('(?:^|[),，;；:：）·。]|\\band\\b|[和与及])\\s*'+name+'\\s*[(（]\\s*n\\s*=\\s*(\\d+)\\s*[)）]','gu');
+        for(const match of body.matchAll(rx)){
+          matched++;
+          if(Number(match[1])!==g.n)counts.push({label:panel.label,name:g.name,record:g.n,text:Number(match[1])});
+        }
       }
+      if(part.ambiguous||matched<(body.match(/\bn\s*=\s*\d+/g)||[]).length)unassigned=true;
     }
-    return {labels,targets,missing,ambiguous,counts};
+    return {labels,targets,missing,ambiguous,counts,unassigned};
+  }
+  const SCHEMA='figure-studio-revisions/1',MAX_BYTES=8*1024*1024;
+  const select=rs=>rs.map(({id,label,revision,method,pending,groups})=>({id,label,revision,method,pending,groups:groups.map(({name,n})=>({name,n}))}));
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  function parseLog(raw,projectId){
+    const fail=code=>{throw Error(code);};
+    if(typeof raw!=='string'||new Blob([raw]).size>MAX_BYTES)fail('invalid-log');
+    let data;try{data=JSON.parse(raw);}catch{fail('invalid-log');}
+    if(data?.schema!==SCHEMA||!Array.isArray(data.entries)||!data.entries.length||data.entries.length>100)fail('invalid-log');
+    if(data.projectId!==projectId)fail('other-project');
+    const str=(v,n)=>typeof v==='string'&&v.length<=n?v:fail('invalid-log');
+    const snapshots=rows=>{
+      if(!Array.isArray(rows)||rows.length>24)fail('invalid-log');
+      const seen=new Set();
+      return rows.map(r=>{
+        if(!/^panel-\d+$/.test(str(r?.id,48))||seen.has(r.id)||!/^[a-f0-9]{64}$/.test(str(r.revision,64))||!Array.isArray(r.groups)||r.groups.length>1000)fail('invalid-log');
+        seen.add(r.id);
+        return {id:r.id,label:str(r.label,512),revision:r.revision,method:str(r.method||'',120),pending:!!r.pending,
+          groups:r.groups.map(g=>({name:str(g?.name,500),n:Number.isSafeInteger(g.n)&&g.n>=0?g.n:fail('invalid-log')}))};
+      });
+    };
+    const ids=new Set(),entries=data.entries.map((v,i)=>{
+      const comment=str(v?.comment,30000),figure=str(v.figure??'',8),id=str(v.id??'R'+(i+1),12);
+      if(!/^R[1-9]\d{0,7}$/.test(id)||ids.has(id)||!comment.trim()||/[\r\n]/.test(comment)||figure&&!/^S?\d+$/.test(figure))fail('invalid-log');
+      ids.add(id);
+      const entry={id,comment,figure,before:snapshots(v.before),note:str(v.note??'',1000),reply:str(v.reply??'',4000)};
+      if(v.original!=null)entry.original=str(v.original,30000);
+      if(v.bound!=null)entry.bound=snapshots(v.bound);
+      if(v.after||v.lastConfirmed){
+        entry.lastConfirmed=snapshots(v.after||v.lastConfirmed);
+        if(v.confirmedAt||v.previousAt)entry.previousAt=str(v.confirmedAt||v.previousAt,64);
+      }
+      return entry;
+    });
+    if(new Set(entries.map(e=>e.figure)).size>1||entries.map(e=>e.comment).join('\n').length>30000)fail('invalid-log');
+    return entries;
+  }
+  function resetConfirmation(entry){
+    if(entry.after){entry.lastConfirmed=entry.after;entry.previousAt=entry.confirmedAt;}
+    delete entry.confirmedAt;delete entry.after;
+  }
+  function amend(entry,comment,figure){
+    if(entry.comment!==comment||entry.figure!==figure){
+      entry.original??=entry.comment;
+      entry.comment=comment;entry.figure=figure;
+      resetConfirmation(entry);
+    }
+    return entry;
+  }
+  function reconcile(previous,lines,figure,records,nextId){
+    const pool=new Set(previous),inferred=[];
+    const rows=Array(lines.length);
+    // Match exact text globally first so that inserting a line does not move
+    // replies from one comment to another. Never fuzzy-match duplicate lines.
+    for(const normalize of [s=>s,s=>s.normalize('NFKC').toLowerCase().replace(/\s+|[.,。；;]+$/g,'')]){
+      lines.forEach((comment,i)=>{
+        if(rows[i])return;
+        const hits=[...pool].filter(e=>e.figure===figure&&normalize(e.comment)===normalize(comment));
+        if(!hits.length||hits.length>1&&hits[0].comment!==comment)return;
+        rows[i]=amend(hits[0],comment,figure);pool.delete(hits[0]);
+      });
+    }
+    lines.forEach((comment,i)=>{
+      if(rows[i])return;
+      const prev=previous[i],match=compare(comment,records,figure);
+      const retain=pool.has(prev)&&lines.length===previous.length&&prev.figure===figure&&
+        same(match.labels,references(prev.comment,prev.figure))&&match.labels.length>0;
+      if(retain){rows[i]=amend(prev,comment,figure);pool.delete(prev);if(prev.note||prev.reply||prev.after||prev.lastConfirmed)inferred.push(prev.id);}
+      else rows[i]={id:nextId(),comment,figure,before:select(match.targets),note:'',reply:''};
+    });
+    return {rows,inferred,removed:[...pool]};
+  }
+  function resolve(entry,records){
+    const match=compare(entry.comment,records,entry.figure),bound=entry.bound??entry.before;
+    const targetIds=bound.map(r=>r.id);
+    const stable=targetIds.map(id=>records.find(r=>r.id===id)).filter(Boolean);
+    const now=select(bound.length?stable:match.targets);
+    const redirected=!!bound.length&&!same(targetIds,match.targets.map(r=>r.id));
+    const previous=entry.after||entry.lastConfirmed||entry.before;
+    const changed=!same(now,previous);
+    if(changed)resetConfirmation(entry);
+    return {match,now,redirected,changed,bound,missing:targetIds.filter(id=>!stable.some(s=>s.id===id))};
   }
   function mount(host){
     const doc=host.document,t=(zh,en)=>host.language()==='en'?en:zh;
@@ -56,87 +177,185 @@
       const n=el(tag,id,parent);n.textContent=t(zh,en);translations.push([n,zh,en]);return n;
     }
     named('summary','','图注、正文与返修','Legends, text & revisions');
-    named('p','','生成分组、样本量与方法草稿。仅核对本图单字母引用和单面板明确组名后的样本量。请人工核对含义、检验与单位。','Draft groups, counts and methods. Checks single-letter references and explicit group counts for one panel per line. Verify meaning, tests and units manually.');
+    named('p','','输入图号并每行粘贴一条意见。仅对图号和面板归属明确的分组核对样本量。请人工确认含义、检验与单位。','Enter a figure number and one comment per line. Counts require an unambiguous panel and group. Verify meaning, tests and units manually.');
     const zh=named('button','captionZh','中文草稿','Chinese draft'),en=named('button','captionEn','英文草稿','English draft');
     const output=el('textarea','captionDraft');output.readOnly=true;output.rows=3;output.hidden=true;output.setAttribute('aria-label','图注草稿 / Caption draft');
     const figure=el('input','captionNumber',named('label','','图号（可选，例如 2 或 S1）','Figure number (optional, e.g. 2 or S1)'));figure.maxLength=8;
     const text=el('textarea','captionInput',named('label','','粘贴图注、正文片段或审稿意见，每行一项','Paste legend, text or reviewer comments, one per line'));
     text.placeholder='Fig. 2A · Control (n = 12)';text.rows=4;text.maxLength=30000;
     const check=named('button','captionCheck','核对并定位','Check & locate'),save=named('button','captionSave','保存返修记录','Save revision log');
-    named('p','','内容仅在本次会话中保留。保存记录会包含粘贴的文字及相关组名。','Session only. Saved records include pasted text and related group names.');
+    const section=el('div','captionFiles');section.className='caption-buttons';
+    const keep=named('button','captionKeep','存本机草稿','Save locally',section);
+    const restore=named('button','captionRestore','载入本机草稿','Load local draft',section);
+    const load=named('button','captionImport','导入返修记录','Import log',section);
+    const replies=named('button','captionReplies','导出回复草稿','Export responses',section);
+    const file=el('input','captionFile');file.type='file';file.accept='.json,application/json';file.hidden=true;
+    named('p','','文字、备注和组名不随工程保存。请单独保存记录或本机草稿。导入后须复核。','Comments, notes and group names are separate from your project. Save a log or a local draft. Verify imported items again.');
     const status=el('p','captionStatus');status.setAttribute('role','status');
+    const proposal=el('div','captionProposed');proposal.hidden=true;
+    const summary=el('p','captionProgress'),filter=el('select','captionFilter');
+    filter.setAttribute('aria-label','筛选返修意见 / Filter revisions');
+    for(const [value,cn,us]of [['all','全部意见','All comments'],['todo','待核实','Needs review'],['done','已核对','Reviewed'],['changed','版本有变化','Changed version']]){
+      named('option','',cn,us,filter).value=value;
+    }
     const items=el('ol','captionResults');
-    let owner,entries=[],language,busy=false,serial=0,edited=false,lastState;
+    let owner,entries=[],language,busy=false,serial=0,edited=false,lastState,lastData,sequence=0;
+    let cached=null,undoImport=null,localBefore=null;
+    const nextId=()=>'R'+(++sequence);
+    const localKey=()=>SCHEMA+'/'+owner;
+    function storage(){
+      try{return localStorage.getItem(localKey());}catch{return null;}
+    }
+    const undo=named('button','captionUndoImport','撤回记录替换','Undo replacement');undo.hidden=true;
+    const erase=named('button','captionForget','移除本机草稿','Remove local draft');erase.hidden=true;
+    function localUI(){restore.disabled=!localBefore;erase.hidden=!localBefore;}
+    function resetProposal(){proposal.replaceChildren();proposal.hidden=true;}
     function refresh(){
-      const id=host.captionProject();
-      if(id!==owner){owner=id;serial++;entries=[];edited=false;items.replaceChildren();text.value='';figure.value='';output.value='';output.hidden=true;status.textContent='';}
-      const state=host.captionState();
-      if(lastState&&lastState!==state){
-        output.hidden=true;
-        if(entries.length)status.textContent=t('工程已更新，请重新核对修订记录。','The figure changed. Recheck your revision log.');
+      const id=host.captionProject(),state=host.captionState(),generation=host.captionGeneration?.();
+      if(id!==owner){
+        owner=id;serial++;entries=[];edited=false;sequence=0;undoImport=null;cached=null;
+        filter.hidden=true;undo.hidden=true;summary.textContent='';filter.value='all';resetProposal();
+        items.replaceChildren();text.value='';figure.value='';output.value='';output.hidden=true;status.textContent='';
+        localBefore=storage();localUI();
       }
-      lastState=state;
-      if(language!==host.language()){
-        language=host.language();
-        for(const [n,zh,en]of translations){
-          if(n.firstChild?.nodeType===3)n.firstChild.nodeValue=t(zh,en);
+      if(lastState&&(lastState!==state||lastData!==generation)){
+        output.hidden=true;resetProposal();cached=null;
+        if(entries.length){
+          items.replaceChildren();filter.hidden=true;summary.textContent='';
+          status.textContent=t('工程已更新。请点“核对并定位”查看变化，备注和回复仍保留。','Figure changed. Check again to compare. Notes and responses are retained.');
         }
       }
+      lastState=state;lastData=generation;
+      if(language!==host.language()){
+        language=host.language();
+        for(const [n,zh,en]of translations)if(n.firstChild?.nodeType===3)n.firstChild.nodeValue=t(zh,en);
+        if(cached&&!edited)draw(cached);
+      }
     }
-    function reset(){serial++;edited=true;items.replaceChildren();status.textContent='';}
+    function reset(){serial++;edited=true;resetProposal();items.replaceChildren();status.textContent='';summary.textContent='';filter.hidden=true;}
     text.oninput=figure.oninput=reset;
-    const select=rs=>rs.map(({id,label,revision,method,pending,groups})=>({id,label,revision,method,pending,groups:groups.map(({name,n})=>({name,n}))}));
+    function button(parent,cn,us,fn){
+      const b=el('button','',parent);b.type='button';b.textContent=t(cn,us);b.onclick=fn;return b;
+    }
+    function ask(message,confirm){
+      resetProposal();proposal.hidden=false;el('p','',proposal).textContent=message;
+      button(proposal,'确认','Confirm',()=>{resetProposal();confirm();});
+      button(proposal,'取消','Cancel',resetProposal);
+      proposal.scrollIntoView({block:'nearest'});
+    }
+    function updateFilter(){
+      const done=entries.filter(e=>e.after).length;
+      summary.textContent=t('已核对 ','Reviewed ')+done+' / '+entries.length+' · '+t('已有回复 ','With responses ')+entries.filter(e=>e.reply.trim()).length;
+      filter.hidden=!entries.length;
+      for(const row of items.children)row.hidden=filter.value==='changed'?row.dataset.changed!=='true':filter.value!=='all'&&filter.value!==row.dataset.status;
+    }
+    filter.onchange=updateFilter;
     function draw(records){
-      items.replaceChildren();
+      cached=records;items.replaceChildren();
       for(const entry of entries){
-        const line=entry.comment,match=compare(line,records,entry.figure);
-        const now=select(match.targets),item=el('li','',items);
-        el('strong','',item).textContent=line;
+        const result=resolve(entry,records),{match,now,redirected,changed,bound,missing}=result;
+        const item=el('li','',items);item.dataset.id=entry.id;item.dataset.changed=String(changed||redirected);
         const info=(zh,en)=>{el('p','',item).textContent=t(zh,en);};
+        const action=(cn,us,fn)=>button(item,cn,us,fn);
+        const caption=r=>(r.label||'—')+' · '+r.id;
+        const notesChanged=()=>{serial++;resetProposal();resetConfirmation(entry);box.checked=false;item.dataset.status='todo';updateFilter();};
+        item.dataset.status=entry.after?'done':'todo';
+        el('strong','',item).textContent=entry.id+' · '+entry.comment;
+        if(entry.original!=null)info('原文 · '+entry.original,'Original · '+entry.original);
         if(!match.labels.length)info('未找到本图的明确引用，请人工核对。','No explicit reference to this figure. Review manually.');
         if(match.missing.length)info('未找到面板 '+match.missing.join(', '),'Panel not found · '+match.missing.join(', '));
         if(match.ambiguous.length)info('图号重复 '+match.ambiguous.join(', '),'Duplicate labels · '+match.ambiguous.join(', '));
-        for(const n of match.counts)info(n.name+' 样本量不符，文中 '+n.text+'，记录 '+n.record,n.name+' count differs. Text '+n.text+', record '+n.record);
+        if(match.unassigned)info('有跨图或不能唯一归属的引用或样本量，请人工核实。','Some references or counts cannot be assigned unambiguously. Check manually.');
+        if(!redirected)for(const n of match.counts)info(n.label+' · '+n.name+' 样本量不符，文中 '+n.text+'，记录 '+n.record,n.label+' · '+n.name+' count differs. Text '+n.text+', record '+n.record);
         if(now.some(r=>r.pending))info('含草稿或过期统计，未引用该图结果。','Results omitted for pending data or outdated statistics.');
-        for(const r of now){
-          const b=el('button','',item);b.textContent=t('定位 ','Locate ')+r.label;
-          b.onclick=()=>{if(owner!==host.captionProject()||!host.locate({panel:r.id}))info('请重新核对。','Check again.');};
-        }
-        const previous=entry.after||entry.before;
-        const changed=JSON.stringify(now)!==JSON.stringify(previous);
+        if(missing.length)info('原小图已移除 · '+missing.join(', '),'Original panel removed · '+missing.join(', '));
+        if(redirected)info('图号指向已变化。保留原面板关联，请核对引用。','Reference changed. The original panel link has been kept.');
         if(changed)info('目标面板或绑定记录已变化，请重新复核。','Target panel or binding changed. Review again.');
-        if(entry.after&&changed){entry.lastConfirmed=entry.after;delete entry.after;delete entry.confirmedAt;}
-        if(entry.before.length||now.length){
+        for(const r of now){
+          const first=bound.find(b=>b.id===r.id);
+          const current=first&&first.label!==r.label?first.label+' → '+r.label:r.label;
+          const locate=action('定位 '+current,'Locate '+current,()=>{
+            if(owner!==host.captionProject()||lastState!==host.captionState()||lastData!==host.captionGeneration?.()||!host.locate({panel:r.id}))info('请重新核对。','Check again.');
+          });
+          locate.title=caption(r);
+        }
+        if(redirected&&match.targets.length&&!match.ambiguous.length&&!match.missing.length){
+          const dest=match.targets.map(caption).join(', ');
+          action('改关联到 '+dest,'Relink to '+dest,()=>ask(t('按当前文字重新关联？将保留初次记录。','Relink by the current text and keep the first snapshot?'),()=>{
+            entry.bound=select(match.targets);resetConfirmation(entry);draw(records);
+          }));
+        }
+        const tokens=spans(entry.comment,entry.figure).filter(p=>p.active&&p.labels.length);
+        if(bound.length===1&&now.length===1&&tokens.length===1&&tokens[0].labels.length===1&&
+           bound[0].label.toUpperCase()===tokens[0].labels[0]&&/^[A-Za-z]$/.test(now[0].label)&&
+           now[0].label!==bound[0].label&&records.filter(r=>r.label.toUpperCase()===now[0].label.toUpperCase()).length===1){
+          const idx=tokens[0].at,replacement=entry.comment.slice(0,idx)+now[0].label+entry.comment.slice(idx+1);
+          action('按新图号更新引用','Update reference',()=>ask(replacement,()=>{
+            amend(entry,replacement,entry.figure);entry.bound=now;
+            text.value=entries.map(e=>e.comment).join('\n');draw(records);
+          }));
+        }
+        if(entry.before.length||now.length||entry.lastConfirmed){
           const log=el('details','',item);
           el('summary','',log).textContent=t('初次记录与当前版本','First check and current version');
-          const summary=rows=>rows.map(r=>[r.label,String(r.revision).slice(0,10),...r.groups.map(g=>g.name+' (n = '+g.n+')')].join(' · ')).join(' / ')||'—';
-          el('p','',log).textContent=t('初次 · ','Before · ')+summary(entry.before);
-          el('p','',log).textContent=t('当前 · ','Now · ')+summary(now);
+          const describe=rows=>rows.map(r=>[caption(r),String(r.revision).slice(0,10),r.method,...r.groups.map(g=>g.name+' (n = '+g.n+')')].filter(Boolean).join(' · ')).join(' / ')||'—';
+          el('p','',log).textContent=t('初次 · ','Before · ')+describe(entry.before);
+          if(entry.lastConfirmed)el('p','',log).textContent=t('上次核对 · ','Last reviewed · ')+describe(entry.lastConfirmed);
+          el('p','',log).textContent=t('当前 · ','Now · ')+describe(now);
         }
         const note=el('textarea','',item);note.rows=2;note.maxLength=1000;note.value=entry.note;
         note.placeholder=t('处理说明（可选）','Revision note (optional)');note.setAttribute('aria-label',note.placeholder);
-        const flag=el('label','',item),box=el('input','',flag);box.type='checkbox';box.checked=!!entry.after;
+        const response=el('details','',item);el('summary','',response).textContent=t('给审稿人的回复','Response to reviewer');
+        const reply=el('textarea','',response);reply.rows=4;reply.maxLength=4000;reply.value=entry.reply;
+        reply.setAttribute('aria-label',t('回复草稿','Response draft'));
+        const flag=el('label','',item),box=el('input','',flag);
+        box.type='checkbox';box.checked=!!entry.after;
         flag.append(t('已人工核对','Reviewed manually'));
         box.onchange=async()=>{
           const requested=box.checked;box.checked=false;
-          if(!requested){delete entry.after;delete entry.confirmedAt;return;}
+          if(!requested){resetConfirmation(entry);item.dataset.status='todo';updateFilter();return;}
           await run(latest=>{
-            const next=select(compare(line,latest,entry.figure).targets);
-            if(JSON.stringify(next)!==JSON.stringify(now)){draw(latest);status.textContent=t('图形已变更，请对照后确认。','The figure changed. Compare and confirm again.');return;}
+            const next=resolve(entry,latest).now;
+            if(!same(next,now)){draw(latest);status.textContent=t('图形已变更，请对照后确认。','The figure changed. Compare and confirm again.');return;}
+            if(!entry.before.length&&!entry.bound&&next.length)entry.bound=next;
             entry.after=next;entry.confirmedAt=new Date().toISOString();box.checked=true;
+            item.dataset.status='done';updateFilter();
           });
         };
-        note.oninput=()=>{entry.note=note.value;box.checked=false;delete entry.after;delete entry.confirmedAt;};
+        note.oninput=()=>{entry.note=note.value;notesChanged();};
+        reply.oninput=()=>{entry.reply=reply.value;notesChanged();};
       }
+      updateFilter();
+    }
+    function showError(e){
+      const list={
+        'other-project':['记录属于其他工程，未导入任何内容。','The log belongs to another project. Nothing was imported.'],
+        'invalid-log':['返修记录无效，或超过 8 MiB。','Invalid revision log or larger than 8 MiB.'],
+        'check-first':['请先点“核对并定位”。','Run Check & locate first.'],
+        'storage-error':['本机空间不足或无法使用。请下载返修记录。','Local storage unavailable. Download the log instead.']
+      };
+      status.textContent=list[e.message]?t(...list[e.message]):e.message;
     }
     async function run(fn){
       refresh();if(busy)return;busy=true;status.textContent='';
-      const before=serial;
+      const before=serial,project=owner;
       try{
         const records=await host.captionPanels();
-        if(owner===host.captionProject()&&before===serial)await fn(records);
-      }catch(e){status.textContent=e.message;}
+        if(project===host.captionProject()&&before===serial)await fn(records);
+      }catch(e){showError(e);}
       finally{busy=false;}
+    }
+    function replace(rows,records,remember=true){
+      undoImport=remember&&entries.length?entries:null;undo.hidden=!undoImport;
+      entries=rows;sequence=Math.max(sequence,...entries.map(e=>Number(e.id.slice(1))));
+      edited=false;serial++;figure.value=entries[0]?.figure||'';
+      text.value=entries.map(e=>e.comment).join('\n');filter.value='all';draw(records);
+      summary.scrollIntoView({block:'center'});
+    }
+    function checked(records){
+      if(!entries.length||edited)throw Error('check-first');
+      if(!cached||!same(records,cached))draw(records);
+      return {schema:SCHEMA,author:'a',createdAt:new Date().toISOString(),projectId:owner,entries};
     }
     zh.onclick=en.onclick=e=>{const english=e.target===en;run(records=>{output.value=draft(records,english);output.hidden=false;});};
     check.onclick=()=>run(records=>{
@@ -144,23 +363,65 @@
       if(num&&!/^S?\d+$/.test(num))throw Error(t('请填写图号，如 2 或 S1。','Enter a figure number such as 2 or S1.'));
       const lines=text.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
       if(!lines.length||lines.length>100)throw Error(t('每次可核对 1 至 100 行。','Enter between 1 and 100 lines.'));
+      resetProposal();
       if(!entries.length||edited){
-        const prior=entries.slice();
-        entries=lines.map(comment=>{
-          const index=prior.findIndex(row=>row.figure===num&&row.comment===comment);
-          return index<0?{comment,figure:num,before:select(compare(comment,records,num).targets),note:''}:prior.splice(index,1)[0];
-        });
-        edited=false;
-      }
-      draw(records);
+        const {rows,removed,inferred}=reconcile(JSON.parse(JSON.stringify(entries)),lines,num,records,nextId);
+        const notices=[];
+        if(removed.some(e=>e.note||e.reply||e.after||e.lastConfirmed))notices.push(t('无法匹配以下意见 ','Unmatched comments ')+removed.map(e=>e.id).join(', '));
+        if(inferred.length)notices.push(t('按原位置和面板保留以下意见的备注和回复 ','Keep notes and responses by position and panel for ')+inferred.join(', '));
+        if(notices.length)return ask(notices.join(' · ')+t('。请确认后逐项复核，可撤回替换。','. Confirm and review again. Replacement can be undone.'),()=>replace(rows,records));
+        replace(rows,records,!!entries.length);
+      }else{draw(records);summary.scrollIntoView({block:'center'});}
     });
     save.onclick=()=>run(async records=>{
-      if(!entries.length||edited)throw Error(t('请先核对。','Run a check first.'));
-      draw(records);
-      await host.download({schema:'figure-studio-revisions/1',author:'a',createdAt:new Date().toISOString(),projectId:owner,entries},'figure-revisions.json');
+      const log=checked(records);
+      if(new Blob([JSON.stringify(log,null,2)]).size>MAX_BYTES)throw Error(t('记录超过 8 MiB，请分批核对。','Log exceeds 8 MiB. Work in batches.'));
+      await host.download(log,'figure-revisions.json');
+    });
+    function persist(value){
+      try{
+        if(storage()!==localBefore)return status.textContent=t('其他窗口已修改本机草稿，请先下载本窗口记录。','Another window changed this draft. Download this log first.');
+        if(value===null)localStorage.removeItem(localKey());else localStorage.setItem(localKey(),value);
+        localBefore=value;localUI();
+        status.textContent=value===null?t('本机草稿已移除。','Local draft removed.'):t('已保存本次快照。后续修改请再次保存。','Local snapshot saved. Save again after editing.');
+      }catch{showError(Error('storage-error'));}
+    }
+    keep.onclick=()=>run(records=>{
+      const raw=JSON.stringify(checked(records));
+      if(localBefore)ask(t('更新此工程的本机返修草稿？','Replace the local revision draft for this project?'),()=>persist(raw));
+      else persist(raw);
+    });
+    erase.onclick=()=>ask(t('移除此工程的本机草稿？当前列表仍会保留。','Remove this local draft? The current list will remain.'),()=>persist(null));
+    function readLog(raw){
+      run(records=>{
+        if(edited&&text.value.trim())throw Error('check-first');
+        const rows=parseLog(raw,owner),changed=rows.filter(e=>resolve(e,records).changed).length;
+        const msg=t('将载入 '+rows.length+' 条，'+changed+' 条关联版本有变化。替换当前列表，保留回复，全部重新核对。',
+          'Load '+rows.length+' entries, '+changed+' changed. Replace the current list, keep imported responses and recheck all entries.');
+        ask(msg,()=>replace(rows,records));
+      });
+    }
+    restore.onclick=()=>{localBefore=storage();localUI();if(localBefore)readLog(localBefore);};
+    load.onclick=()=>file.click();
+    file.onchange=async()=>{
+      const f=file.files[0],version=serial;file.value='';if(!f)return;
+      try{
+        if(f.size>MAX_BYTES)throw Error('invalid-log');
+        const data=await f.text();
+        if(version===serial&&owner===host.captionProject())readLog(data);
+      }catch(e){showError(e);}
+    };
+    undo.onclick=()=>run(records=>{
+      if(undoImport)ask(t('恢复替换前的列表？当前列表修改将被替换。','Restore the previous list and replace edits in this one?'),()=>replace(undoImport,records,false));
+    });
+    replies.onclick=()=>run(async records=>{
+      checked(records);
+      const content=entries.map(e=>e.id+' · '+t(e.after?'已核对':'待核对',e.after?'Reviewed':'To review')+'\n'+
+        t('意见　','Comment  ')+e.comment+'\n'+t('回复　','Response  ')+(e.reply.trim()||t('［待填写］','[To complete]'))).join('\n\n');
+      await host.downloadText(content,'figure-responses.txt');
     });
     root.ontoggle=refresh;refresh();
     return {element:root,refresh};
   }
-  return {references,draft,compare,mount};
+  return {references,draft,compare,parseLog,reconcile,resolve,mount};
 });

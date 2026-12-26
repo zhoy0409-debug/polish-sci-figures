@@ -7,6 +7,10 @@ description: Scientific image standardization for microscopy, fluorescence, hist
 
 Prepare comparable scientific images as a documented batch. Preserve raw files, apply only declared global operations, and fail when an honest scale bar or comparable display cannot be produced.
 
+For an existing Figure Studio project, revisit the original field and channels before adding anything. Distinguish a display-only scale change from a crop, resampling or replacement. After an edit compare the physical region, pixel coordinates, inset and calibrated length. For reordered blots map each displayed column to its source lane, title and conditions on each membrane. Stop on unexplained mismatch. Acknowledge verified exceptions individually and retain uncropped sources for the author.
+
+At [handoff](../../docs/research-workflow.md), identify which images support each result and which measurements are independent. Full projects may contain original images and undo history. Keep them local unless explicitly requested for transfer. Review text and visible identifiers even on a rendered copy.
+
 ## Start with the manifest
 
 Read `references/image_contract.md`, then create a CSV manifest. At minimum it needs `file`, `output_name`, and `um_per_pixel` when a scale bar is requested. Add `batch` when images were acquired under different settings. The same comparison batch must share calibration and display settings.
