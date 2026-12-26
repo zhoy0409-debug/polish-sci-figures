@@ -5804,7 +5804,9 @@ if (typeof document !== 'undefined') (async () => {
       if(dataBusy||!localEngine)throw Error(ds.text.unavailable());
       if(dataDrafts[id])throw Error(ds.text.draft());
       if(!file){openDataLinks(true,{repeat:true,rows:asset.table.rows});return;}
-      const input=await ds.read(file,asset,dataSourceAPI());
+      const imported=await ds.read(file,asset,dataSourceAPI());
+      if(!imported)return;
+      const input=await ds.reviewColumns(asset,imported);
       if(!input)return;
       if(id!==selectedPanel||base!==state()||serial!==dataSerial||owner!==project||dataDrafts[id]||fileImportSession)throw Error(ds.text.changed());
       const registry=JSON.parse($('chartKnowledge').textContent),mapped=ds.mapSource(asset,input.rows,registry);
@@ -7001,12 +7003,13 @@ if (typeof document !== 'undefined') (async () => {
             }
             return {next,stats};
           },
-          async inspect(payload,signal){
+          async inspect(payload,signal,format='svg'){
+            if(!['svg','png','tif'].includes(format))throw Error(T('文件格式无效'));
             await document.fonts.ready;verify();signal.throwIfAborted();
             if(payload)validatePayload(payload);
             // The renderer is synchronous. Restore every binding before awaiting a decoder or a worker.
             const saved=axisDraftBindings(),drafts=dataDrafts,colors=[],sources=[];
-            let capture,blob,profile,blocked=false;
+            let capture,xml,profile,blocked=false;
             try{
               if(payload){
                 project=axisDraftProject(payload.project);history={current:copy(payload.state)};dataDrafts={};
@@ -7014,7 +7017,7 @@ if (typeof document !== 'undefined') (async () => {
               }
               const s=state();profile=s.submissionProfile;
               const {svg}=exportTarget();
-              blob=new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'});
+              xml=new XMLSerializer().serializeToString(svg);
               for(const id of s.order){
                 const p=s.panels[id],vi=p.variant,live=editableSource(id,vi,s),label=displayedPanelLabel(s,id)?.text||id;
                 for(const [name,g]of namedGroups(baseSvg(id,vi,s,false),live,p))colors.push([name,g.current,label]);
@@ -7032,8 +7035,11 @@ if (typeof document !== 'undefined') (async () => {
             finally{capture.cleanup();}
             const settings=profile?{minTextPt:profile.minTextPt,minLinePt:profile.minLinePt,maxTextPt:profile.maxTextPt,guide:StudioSubmissionProfiles.ruleFor(profile.ruleId)}:{};
             const quality=await StudioFigureQuality.inspectAsync(measured,settings,{signal});
-            const proof=await StudioExportProof.check(blob,{...output,format:'svg'});
-            if(profile)quality.submission=StudioSubmissionProfiles.assess(profile,{...output,format:'svg',bytes:blob.size},settings);
+            signal.throwIfAborted();verify();
+            const {blob}=await encodeFigureFile(xml,output,'figure',format);
+            signal.throwIfAborted();
+            const proof=await StudioExportProof.check(blob,{...output,format});
+            if(profile)quality.submission=StudioSubmissionProfiles.assess(profile,{...output,format,bytes:blob.size},settings);
             const images=[];
             for(const [src,label]of sources){
               signal.throwIfAborted();
@@ -7217,14 +7223,14 @@ if (typeof document !== 'undefined') (async () => {
     $('imageExportScope').textContent=panelId?T('按当前格子边界导出，保留图号、统计标注和编辑；不含网格与操作手柄。'):T('导出整张组图，保留当前排版；不含网格与操作手柄。');
     $('imageExportPreview').replaceChildren(target.svg);$('imageExportFormat').value=format;$('imageExportWidth').value=target.output.widthMm.toFixed(2);$('imageExportDpi').value=String(target.output.dpi);updateImageExport();$('imageExportDialog').showModal();
   }
-  async function exportFigure(format,panelId=null,settings=null,expectedSnapshot=null){
-    if(exportBusy)return;if(!['svg','png','tif'].includes(format))throw Error(T('文件格式无效'));
-    assertExportReady(panelId);if(expectedSnapshot&&state()!==expectedSnapshot)throw Error(T('图形已更新，请关闭后重新打开导出预览'));const projectId=project.id;exportBusy=true;refreshDataExport();let url,canvas;
+  // Encode a detached snapshot. The paper collection and single-figure paths
+  // share dimension limits, DPI metadata, white background and memory cleanup.
+  async function encodeFigureFile(xml,output,name,format){
+    const {widthPx:w,heightPx:h,dpi}=output;
+    let url,canvas;
     try{
-      await ensureCurrentReflows();await document.fonts.ready;if(project.id!==projectId)throw Error(T('目标小图已不存在，请重新选择'));if(expectedSnapshot&&state()!==expectedSnapshot)throw Error(T('图形已更新，请关闭后重新打开导出预览'));
-      const {svg,output,snapshot,name}=exportTarget(panelId,settings),{widthPx:w,heightPx:h,dpi}=output;
       if(format!=='svg'&&(w*h>(format==='tif'?64000000:120000000)||Math.max(w,h)>32767))throw Error(T('输出超过浏览器画布容量，请保留投稿尺寸并导出 SVG 后转换。'));
-      const notice=await rasterResolution(svg,dpi),xml=new XMLSerializer().serializeToString(svg);let blob,filename;
+      let blob,filename;
       if(format==='svg'){blob=new Blob([xml],{type:'image/svg+xml'});filename=name+'.svg';}
       else{
         url=URL.createObjectURL(new Blob([xml],{type:'image/svg+xml'}));const img=new Image();await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error(T('SVG 栅格化失败，请使用 SVG 导出')));img.src=url;});
@@ -7235,8 +7241,20 @@ if (typeof document !== 'undefined') (async () => {
         }else{const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!png)throw Error(T('PNG 导出失败'));blob=new Blob([pngWithDpi(new Uint8Array(await png.arrayBuffer()),dpi)],{type:'image/png'});}
         filename=name+'-'+dpi+'dpi.'+format;
       }
-      if(canvas){canvas.width=canvas.height=0;canvas=null;}
-      if(url){URL.revokeObjectURL(url);url=null;}
+      return {blob,filename};
+    }finally{
+      if(canvas)canvas.width=canvas.height=0;
+      if(url)URL.revokeObjectURL(url);
+    }
+  }
+  async function exportFigure(format,panelId=null,settings=null,expectedSnapshot=null){
+    if(exportBusy)return;if(!['svg','png','tif'].includes(format))throw Error(T('文件格式无效'));
+    assertExportReady(panelId);if(expectedSnapshot&&state()!==expectedSnapshot)throw Error(T('图形已更新，请关闭后重新打开导出预览'));const projectId=project.id;exportBusy=true;refreshDataExport();
+    try{
+      await ensureCurrentReflows();await document.fonts.ready;if(project.id!==projectId)throw Error(T('目标小图已不存在，请重新选择'));if(expectedSnapshot&&state()!==expectedSnapshot)throw Error(T('图形已更新，请关闭后重新打开导出预览'));
+      const {svg,output,snapshot,name}=exportTarget(panelId,settings),{widthPx:w,heightPx:h,dpi}=output;
+      const notice=await rasterResolution(svg,dpi);
+      const {blob,filename}=await encodeFigureFile(new XMLSerializer().serializeToString(svg),output,name,format);
       const proof=typeof StudioExportProof!=='undefined'?await StudioExportProof.check(blob,{format,...output}):null;
       if(proof&&snapshot.submissionProfile){
         proof.guidance=StudioSubmissionProfiles.checkRule(snapshot.submissionProfile,{format,...proof.actual,bytes:blob.size});
@@ -7244,11 +7262,15 @@ if (typeof document !== 'undefined') (async () => {
         proof.snapshot=snapshot.submissionProfile.ruleId;
       }
       assertExportReady(panelId);if(project.id!==projectId||state()!==snapshot)throw Error(T('导出期间图形已更新，请重新导出'));
+      if(proof?.issues?.some(item=>['decode','size','pixels','dpi','linked-image'].includes(item.code))){
+        const first=proof.issues[0];
+        throw Error(StudioI18n.language==='en'?first.en:first.zh);
+      }
       if(await download(blob,filename)===false){if($('imageExportDialog').open)$('imageExportStatus').textContent=T('保存已取消');return;}
       const checked=proof?' · '+StudioExportProof.publish(proof,{name:filename,language:()=>StudioI18n.language,download}):'';
       const status=(format==='svg'?T('已导出可编辑 SVG。'):T('已导出 {0} × {1} px，{2} dpi；物理尺寸 {3} × {4} mm。',w,h,dpi,output.widthMm.toFixed(2),output.heightMm.toFixed(2)))+(notice?' '+notice:'')+checked;say(status);if($('imageExportDialog').open)$('imageExportStatus').textContent=status;
       if(!panelId)experienceTools?.journeyEvent('exported');
-    }finally{if(url)URL.revokeObjectURL(url);if(canvas){canvas.width=0;canvas.height=0;}exportBusy=false;refreshDataExport();updateImageExport(true);}
+    }finally{exportBusy=false;refreshDataExport();updateImageExport(true);}
   }
   $('closeImageExport').onclick=()=>{if(!exportBusy)$('imageExportDialog').close();};
   $('imageExportDialog').addEventListener('cancel',e=>{if(exportBusy)e.preventDefault();});

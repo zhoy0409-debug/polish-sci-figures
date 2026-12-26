@@ -24,7 +24,7 @@ function fixture(){
   try{
     page.setDefaultTimeout(25000);await page.goto(url);await page.waitForFunction(()=>!document.body.inert);
     await page.locator('#language').selectOption('zh-CN');
-    const d=fixture();await H.loadProject(page,d);
+    const d=fixture();d.state.exportSettings={widthMm:48,dpi:300};d.project.initialState=copy(d.state);await H.loadProject(page,d);
     const before=await H.save(page);
     await page.locator('#projectMenu > summary').click();
     await page.locator('#openPanelTemplates').click();await dialog.waitFor({state:'visible'});
@@ -63,9 +63,15 @@ function fixture(){
     const reference=await H.save(page);
     await open('openPaperFigures');
     const files=page.locator('#paperFiles');await page.waitForFunction(()=>!document.getElementById('paperFiles').disabled);
+    await files.setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from('{}')});
+    await page.locator('#paperRejected [role=alert]').waitFor();
+    assert.match(await page.locator('#paperCount').innerText(),/1 \/ 1/);
+    await page.locator('#paperRejected button').click();
     const other=copy(edited);other.project.id='abcd0123456789abcdef';
     await files.setInputFiles({name:'figure-two.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(other))});
+    await page.waitForFunction(()=>document.querySelectorAll('.paper-row').length===2);
     await dialog.locator('.paper-row select').last().selectOption('supp');
+    assert.match(await page.locator('#paperCount').innerText(),/2 \/ 2.*Main 1.*Supplementary 1/);
     await page.locator('#paperReview').click();
     await page.waitForFunction(()=>!document.getElementById('paperReport').disabled);
     await shot('collection');
@@ -77,6 +83,24 @@ function fixture(){
     const save=dialog.getByRole('button',{name:'Save Fig_S1.svg'});assert(await save.isVisible());
     const pendingSvg=page.waitForEvent('download');await save.click();const file=await pendingSvg;
     assert(fs.readFileSync(await file.path(),'utf8').includes('<svg'));
+    // Review one small secondary figure in both raster formats. The report
+    // must be invalidated when changing formats or switching checked figures.
+    await dialog.locator('.paper-row input[type=checkbox]').first().uncheck();
+    for(const fmt of ['png','tif']){
+      await page.locator('#paperFormat').selectOption(fmt);
+      assert(await page.locator('#paperExport').isDisabled());assert(await page.locator('#paperReport').isDisabled());
+      await page.locator('#paperReview').click();await page.waitForFunction(()=>!document.getElementById('paperReport').disabled);
+      const download=page.waitForEvent('download');await page.locator('#paperReport').click();
+      const audit=JSON.parse(fs.readFileSync(await(await download).path(),'utf8'));
+      assert.equal(audit.format,fmt);assert.equal(audit.figures.length,1);
+      const record=audit.figures[0];assert(record.proof?.ok,JSON.stringify(record).slice(0,240));
+      assert.equal(record.proof.actual.widthPx,Math.round(48/25.4*300));
+      assert(Math.abs(record.proof.actual.dpi-300)<.05);
+      const exported=page.waitForEvent('download');await page.locator('#paperExport').click();
+      const f=await exported;assert.equal(f.suggestedFilename(),'Fig_S1-300dpi.'+fmt);
+      const bytes=fs.readFileSync(await f.path());assert.equal(bytes.length,record.proof.bytes);
+      assert.equal(bytes[0],fmt==='png'?137:73);
+    }
     await close();assert.deepEqual((await H.save(page)).state,reference.state);
     // A real stored preset must follow names even when the SVG order reverses.
     await H.loadProject(page,edited);

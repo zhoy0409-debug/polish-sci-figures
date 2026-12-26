@@ -581,7 +581,9 @@ def parser():
     p=sub.add_parser("replay", help="Rerun active embedded data recipes and compare saved analyses without rewriting the project")
     p.add_argument("project")
     p.add_argument("--json", action="store_true")
+    p.add_argument("--source", action="append", help="Check a supplied CSV, TSV or XLSX against recorded source rules. Repeat for multiple files.")
     def project_replay(args):
+        sys.path.insert(0, str(MAKE / "scripts"))
         sys.path.insert(0, str(POLISH / "scripts"))
         from studio_replay import run
         return run(args, emit, finding)

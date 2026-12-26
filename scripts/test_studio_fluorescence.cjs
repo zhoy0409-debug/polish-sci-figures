@@ -24,3 +24,17 @@ assert.deepEqual(F.extent(a,0),[0,4095]);assert.deepEqual(a.values,initial);
 assert.deepEqual(F.panelState(.5,'ome',.25,roi,.25).calibrationRecords[0].e1,{method:'ome',widthUm:.5,widthPx:2,heightPx:1,pixelUm:.25});
 assert.throws(()=>F.validate({panels:[{analysis:{fluorescence:{}}}]}));
 console.log('PASS fluorescence mapping, native 16-bit window, crop, gamma, merge, source immutability and calibration guards');
+
+{
+ const crop={x:1,y:0,w:2,h:2},before=a.values.slice(),stats=F.distribution(a,0,crop,255,2048);
+ assert.equal(stats.total,4);assert.equal(stats.under,1);assert.equal(stats.over,1);
+ assert.equal(stats.bins.reduce((a,b)=>a+b,0),4);
+ assert.equal(F.distribution(a,0,crop,1,4095).over,0);
+ const cfg={color:'#ffffff',low:255,high:2048,gamma:1},shown=F.displayPlane(a,0,crop,cfg),orig=shown.rgba.slice();
+ const preview=F.markClipped(shown,a,0,crop,cfg);
+ assert.deepEqual(Array.from(preview.rgba.slice(0,3)),[0,185,255]);
+ assert.deepEqual(Array.from(preview.rgba.slice(-4,-1)),[255,58,0]);
+ assert.deepEqual(shown.rgba,orig);assert.deepEqual(a.values,before);
+ assert.equal(F.distribution(a,0,{x:0,y:0,w:3,h:2},255,2048).under,2);
+ console.log('PASS exact native crop histogram, strict thresholds, preview-only clipping overlay');
+}

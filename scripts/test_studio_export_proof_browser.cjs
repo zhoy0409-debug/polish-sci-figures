@@ -16,7 +16,33 @@ assert(url&&dest);const out=path.resolve(dest);assert(!fs.existsSync(out));fs.mk
     await H.loadProject(page,JSON.parse(fs.readFileSync(path.join(H.ROOT,'demo/first-figure/first-figure.json'),'utf8')));
     await $('#language').selectOption('zh-CN');
     const before=await H.save(page);
-    await $('#openQualityWorkspace').click();await $('#figureCaption summary').click();
+    await $('#openQualityWorkspace').click();await $('#qualityVision').click();await $('#visionDialog').waitFor();
+    const rgb=async()=>page.locator('#visionDialog img').evaluateAll(async images=>Promise.all(images.map(async img=>{
+      await img.decode();const c=document.createElement('canvas');c.width=512;c.height=380;
+      const ctx=c.getContext('2d');ctx.drawImage(img,0,0,c.width,c.height);
+      const a=ctx.getImageData(0,0,c.width,c.height).data;let colored=0,ink=0,signature=0;
+      for(let i=0;i<a.length;i+=4)if(a[i+3]>192){
+        if(Math.max(a[i],a[i+1],a[i+2])-Math.min(a[i],a[i+1],a[i+2])>4)colored++;
+        if(a[i]+a[i+1]+a[i+2]<660)ink++;
+        signature+=a[i]*3+a[i+1]*7+a[i+2]*11;
+      }
+      return {colored,ink,signature};
+    })));
+    const [normal,gray]=await rgb();
+    assert(normal.colored>10&&gray.ink>100);assert.equal(gray.colored,0);
+    await page.screenshot({path:path.join(out,'vision.png')});
+    const signatures=[normal.signature,gray.signature];
+    for(const mode of ['protan','deutan','tritan']){
+      await $('#visionMode').selectOption(mode);const [left,right]=await rgb();
+      assert.deepEqual(normal,left);assert(right.ink>100);signatures.push(right.signature);
+    }
+    assert.equal(new Set(signatures).size,5);
+    await $('#visionZoom').selectOption('4');
+    await page.locator('#visionDialog section div').first().evaluate(n=>n.scrollTop=100);
+    await page.waitForFunction(()=>document.querySelectorAll('#visionDialog section div')[1].scrollTop===100);
+    await page.keyboard.press('Escape');await $('#visionDialog').waitFor({state:'detached'});
+    console.log('PASS original, grayscale and three vision simulations, pixels, linked zoom and disposal');
+    await $('#figureCaption summary').click();
     console.log('Caption and revision controls visible');
     await $('#captionZh').click();await $('#captionDraft').waitFor();
     assert.match(await $('#captionDraft').inputValue(),/n = \d+/);

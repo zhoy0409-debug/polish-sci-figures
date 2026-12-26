@@ -260,6 +260,78 @@
         accept(result,before);
       });
     }
+    // Render a detached SVG in an image document. Filter IDs cannot collide
+    // with the live artboard. No style or DOM node is written into the project.
+    if(host.quality?.VISION){
+      const vision=node('button',t('灰度与色觉预览','Colour vision preview'));
+      vision.type='button';vision.id='qualityVision';actions.append(vision);
+      vision.onclick=()=>attempt(async()=>{
+        const before=identity();vision.disabled=true;
+        let capture,dialog;
+        const urls=new Set(),ns='http://www.w3.org/2000/svg';
+        const release=url=>{if(urls.delete(url))URL.revokeObjectURL(url);};
+        const dispose=()=>{for(const url of urls)release(url);dialog?.remove();};
+        try{
+          capture=await host.capture();
+          if(!current(before))throw Error(t('图形已变化，请重新打开预览。','Figure changed. Reopen the preview.'));
+          const original=capture.svg.cloneNode(true),out=capture.output;
+          capture.cleanup();capture=null;
+          const urlFor=svg=>{
+            const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'}));
+            urls.add(url);return url;
+          };
+          const make=(parent,tag,text='')=>{const el=doc.createElement(tag);el.textContent=text;parent.append(el);return el;};
+          dialog=doc.createElement('dialog');dialog.id='visionDialog';dialog.setAttribute('aria-labelledby','visionTitle');
+          const head=make(dialog,'header');
+          make(head,'h2',t('成图对照','Compare figure')).id='visionTitle';
+          const mode=make(head,'select');mode.id='visionMode';mode.setAttribute('aria-label',t('模拟方式','Simulation'));
+          for(const [key,zh,english]of [['grayscale','灰度','Grayscale'],['protan','红色盲模拟','Protanopia'],['deutan','绿色盲模拟','Deuteranopia'],['tritan','蓝色盲模拟','Tritanopia']]){
+            make(mode,'option',t(zh,english)).value=key;
+          }
+          const zoom=make(head,'select');zoom.id='visionZoom';zoom.setAttribute('aria-label',t('显示比例','Zoom'));
+          for(const [key,label]of [['fit',t('适合窗口','Fit')],['1','100%'],['2','200%'],['4','400%']])make(zoom,'option',label).value=key;
+          make(head,'button',t('关闭','Close')).onclick=()=>dialog.close();
+          const views=make(dialog,'div');views.className='vision-pair';
+          const panels=[0,1].map(()=>{
+            const panel=make(views,'section'),title=make(panel,'strong'),port=make(panel,'div'),img=make(port,'img');
+            img.draggable=false;img.onerror=()=>{title.textContent=t('无法加载成图，请关闭后重新检查。','Image unavailable. Close and review again.');};
+            return {title,port,img};
+          });
+          panels.forEach(({port},index)=>{
+            port.onscroll=()=>{
+              const other=panels[1-index].port;
+              if(other.scrollTop!==port.scrollTop)other.scrollTop=port.scrollTop;
+              if(other.scrollLeft!==port.scrollLeft)other.scrollLeft=port.scrollLeft;
+            };
+          });
+          const left=panels[0],right=panels[1];
+          left.img.alt=left.title.textContent=t('原始配色','Original colours');
+          left.img.src=urlFor(original);
+          const update=()=>{
+            const svg=original.cloneNode(true),id='vision-'+crypto.randomUUID();
+            const defs=doc.createElementNS(ns,'defs'),filter=doc.createElementNS(ns,'filter'),matrix=doc.createElementNS(ns,'feColorMatrix');
+            filter.id=id;filter.setAttribute('color-interpolation-filters','linearRGB');
+            matrix.setAttribute('type','matrix');matrix.setAttribute('values',host.quality.VISION[mode.value].flatMap(row=>[...row,0,0]).concat([0,0,0,1,0]).join(' '));
+            filter.append(matrix);defs.append(filter);
+            const wrapper=doc.createElementNS(ns,'g');wrapper.setAttribute('filter','url(#'+id+')');
+            for(const child of [...svg.children])if(!['defs','metadata','title','desc','style'].includes(child.localName))wrapper.append(child);
+            svg.append(defs,wrapper);
+            release(right.img.src);right.img.alt=right.title.textContent=mode.selectedOptions[0].textContent;
+            right.img.src=urlFor(svg);
+          };
+          const size=()=>{
+            for(const {img}of panels){
+              img.style.width=zoom.value==='fit'?'100%':(out.widthMm*96/25.4*Number(zoom.value))+'px';
+              img.style.height=zoom.value==='fit'?'100%':'auto';
+            }
+          };
+          mode.onchange=update;zoom.onchange=size;dialog.onclose=dispose;
+          make(dialog,'footer',out.widthMm.toFixed(1)+' × '+out.heightMm.toFixed(1)+' mm · '+t('只读模拟，左右同步滚动。100% 按 96 CSS 像素/英寸显示，实际大小取决于屏幕。请配合图形、线型或文字区分组别。','Read-only simulation with linked scrolling. 100% uses 96 CSS pixels/inch. Physical size varies by display. Use shapes, line styles or labels to distinguish groups.'));
+          doc.body.append(dialog);size();update();dialog.showModal();
+        }catch(e){dispose();throw e;}
+        finally{capture?.cleanup();vision.disabled=false;}
+      });
+    }
     scan.onclick=()=>scanFigure();
     const resetReport=()=>{
       controller?.abort();ticket++;report=null;exportReport.disabled=true;results.replaceChildren();
