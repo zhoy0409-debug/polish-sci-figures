@@ -50,6 +50,10 @@ const sizes=[[1280,720],[1366,768],[1440,900],[1920,1080]];
     await queries({'scale-bar':'加标尺|加个比例尺|加比例尺|标尺|比例尺|请帮我加个标尺|add a scale bar',inset:'图片放大|局部放大|放大框',
       'scale-bar/calibrate':'标定',annotations:'加箭头|画箭头|加文字',rectify:'切图',layout:'拼图'});
     await action('scale-bar').click();await $('.studio-tool-bank[data-tool="scale-bar"]').waitFor();
+    await $('#drawerBack').click();await settle();
+    const imported=await H.save(p);
+    await $('#artboard image[data-key]').dblclick();await $('#imageRectifyDialog:not([hidden])').waitFor();
+    assert.deepEqual((await H.save(p)).state,imported.state,'opening crop must not modify the photo');
     await H.loadProject(p,demo);await action('data-table').waitFor();
     const before=await H.save(p);
     await queries({'stat-annotation':'加星号|标显著性|显著性|P值|加 P 值','figure-workbook':'导出源数据|导出Excel|源数据|投稿材料|源表|导出 Excel',

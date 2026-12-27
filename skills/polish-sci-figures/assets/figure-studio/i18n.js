@@ -972,6 +972,18 @@ const StudioI18n = (() => {
   function choose(saved,preferred='en'){return ['zh-CN','en'].includes(saved)?saved:/^zh\b/i.test(preferred)?'zh-CN':'en';}
   Object.assign(en,{'准备从什么开始？':'What are you working with?','用表格作图':'Plot data','Excel、CSV 或粘贴数据':'Excel, CSV or pasted data','导入图片组图':'Import images','图片、SVG、PDF 或 TIFF':'Images, SVG, PDF or TIFF','继续编辑已保存的图':'Resume a saved figure','WB 条带组图':'Western blots'});
   function setLanguage(value){language=value==='en'?'en':'zh-CN';return language;}
+  Object.assign(en,{
+    '定位 ':'Find ',' 处':'','定位需要核对的单元格':'Show a cell to check',
+    '已撤销一步表格修改':'Undid a table edit','已重做一步表格修改':'Redid a table edit','撤销一步':'Undo',
+    '收窄表格':'Narrow table','拓宽表格':'Widen table','还原整表':'Reset table',
+    '粘贴至 ':'Pasted into ','，第 ':' · rows ',' 行 · 覆盖 ':' · replaced ',' 格':' cells',' · 空白 ':' · blank ',
+    '请核对后手动更新。':'Check before updating manually.',' 行 × ':' rows × ',' 列':' columns',
+    '关联 ':'Linked to ',' 张图':' charts','仅当前图':'Current chart only',' · 有草稿':' · draft',' · 已锁定':' · locked',
+    '粘贴范围超出已有列，请先新增列。':'Paste extends beyond the table. Add columns first.',
+    '粘贴范围超出表格限制。':'Paste exceeds table limits.',
+    '各行列数不同，请检查复制范围。':'Rows have different widths. Check the copied range.',
+    '无法读取粘贴内容，请检查引号。':'Cannot read paste. Check quotation marks.'
+  });
   Object.assign(en,{"单向箭头": "Arrow", "双向箭头": "Double-headed arrow", "箭头样式": "Arrowheads", "无箭头": "No arrowheads", "末端箭头": "End arrowhead", "起点箭头": "Start arrowhead", "两端箭头": "Both arrowheads", "已更新箭头": "Arrowheads updated", "箭头参数无效": "Invalid arrow settings", "拖动画箭头；可拖动两端调整方向和长度。Esc 取消。": "Drag to draw an arrow; drag its ends to adjust direction and length. Esc cancels."});
   Object.assign(en,fontReplacementEnglish,{'请至少选择三个独立对象或组合。':'Select at least three separate objects or groups.'});
   Object.assign(en,{'当前小图在母版边界之外；请选择可见格子或先扩大母版。':'This panel is outside the paper. Select a visible cell or expand the paper first.','文字过长，请分段粘贴。':'This text is too long. Paste it in smaller sections.','请选中完整组合后对齐，或先取消组合。':'Select the complete group to align, or ungroup it first.','请至少选择两个独立对象或组合。':'Select at least two separate objects or groups.'});

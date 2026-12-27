@@ -5074,10 +5074,15 @@ if (typeof document !== 'undefined') (async () => {
     svg.ondragstart=e=>e.preventDefault();
     svg.ondragover=e=>{if(importHasFiles(e)){e.preventDefault();e.dataTransfer.dropEffect='copy';return;}if(layoutMode&&dragging){e.preventDefault();previewLayoutDrop(e);}};svg.ondragleave=()=>clearGhost();svg.ondrop=e=>{if(droppedFiles(e,destination(e),at(destination(e))))return;e.preventDefault();clearGhost();drop(e);};
     svg.ondblclick=event=>{if(event.target.closest('[data-inset-content]')||event.target.closest('[data-inset-window]'))return;const wbPanel=event.target.closest('svg[data-panel]')?.dataset.panel;if(wbPanel&&panel(wbPanel)?.analysis?.westernBlot&&!event.target.closest('text')){selectedPanel=wbPanel;openWBWorkspace();event.preventDefault();return;}const axis=typeof professionalAxisHit==='function'?professionalAxisHit(event.target):null;if(axis&&openProfessionalAxes(axis)){event.preventDefault();return;}
-      const image=event.target.closest('image[data-key]');
-      if(image&&wbPanel&&!original&&!layoutMode&&!event.shiftKey&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&panel(wbPanel)?.provenance==='user-import'&&!panel(wbPanel)?.analysis?.fluorescence&&experienceTools?.workbench){
-        const source=imageColorSources().find(r=>r.panelId===wbPanel&&r.key===image.dataset.key&&!r.locked);
-        if(source){event.preventDefault();setElementSelection([{id:wbPanel,vi:source.variant,keys:[source.key]}]);$('scope').value='element';renderCanvas();experienceTools.workbench.runShortcut('rectify');return;}
+      // Selection captures pointer-up on the root SVG. Resolve that case using
+      // the visible hit at the pointer, without looking through other objects.
+      const hit=event.target===svg?svg.ownerDocument?.elementFromPoint?.(event.clientX,event.clientY):event.target;
+      const image=hit?.closest('image[data-key]'),imagePanel=image?.closest('svg[data-panel]')?.dataset.panel;
+      if(image&&imagePanel&&svg.contains(image)&&!image.closest('[data-inset-content],[data-inset-window]')&&
+         !original&&!layoutMode&&!boxSelect&&!event.shiftKey&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&
+         panel(imagePanel)?.provenance==='user-import'&&!panel(imagePanel)?.analysis?.fluorescence&&!panel(imagePanel)?.analysis?.westernBlot&&experienceTools?.workbench){
+        const source=imageColorSources().find(r=>r.panelId===imagePanel&&r.key===image.dataset.key&&!r.locked);
+        if(source){event.preventDefault();setElementSelection([{id:imagePanel,vi:source.variant,keys:[source.key]}]);$('scope').value='element';renderCanvas();experienceTools.workbench.runShortcut('rectify');return;}
       }
       const text=event.target.closest('text');if(text){event.preventDefault();startInlineTextEdit(text);}};
     svg.onclick=event=>{
