@@ -1266,12 +1266,13 @@ if (typeof document !== 'undefined') (async () => {
   function syncScaleControls(){
     const p=state().panels[selectedPanel];if(!p)return;const root=$('artboard').querySelector(`svg[data-panel="${selectedPanel}"]`),key=selected.length===1&&root?.querySelector(`image[data-key="${selected[0]}"]`)?selected[0]:
       !selected.length&&typeof scaleSelection==='function'?scaleSelection()?.key:null;
-    const cfg=key&&p.scales?.[p.variant]?.[key],declared=key?p.imageCalibrations?.[p.variant]?.[key]:null,context=[project,selectedPanel,p.variant,key,cfg,declared];if(scaleControlsContext&&context.every((value,index)=>value===scaleControlsContext[index]))return;scaleControlsContext=context;
+    const cfg=key&&p.scales?.[p.variant]?.[key],declared=key?p.imageCalibrations?.[p.variant]?.[key]:null,context=[project,selectedPanel,p.variant,key,cfg,declared,state().typography?.font];if(scaleControlsContext&&context.every((value,index)=>value===scaleControlsContext[index]))return;scaleControlsContext=context;
     $('scaleCalibration').value=cfg?.calibration??declared??'';
     $('scaleLength').value=cfg?.length??suggestedScaleLength(declared);
     $('scaleLength').dataset.suggested=cfg?'no':'yes';
     if($('removeScale'))$('removeScale').disabled=!cfg;
-    const font=$('scaleFont'),name=cfg?.font||'Arial';
+    const font=$('scaleFont'),textFont=$('font');
+    const name=cfg?.font||(!textFont?.disabled&&textFont?.value)||state().typography?.font||'Arial';
     if(![...font.options].some(o=>o.value===name))font.add(new Option(name,name));
     font.value=name;
     $('scaleColor').value=cfg?.color||(key&&panel(selectedPanel)?.analysis?.fluorescence?'#ffffff':'#000000');
@@ -5480,9 +5481,13 @@ if (typeof document !== 'undefined') (async () => {
   const updateScale=(previewOnly=false,planOnly=false)=>{
     const choice=scaleSelection();if(!choice)return say(T('请选中一张未旋转的栅格图像'));
     const next=copy(state()),p=next.panels[selectedPanel];if(p.locked||p.lockedElements?.[choice.vi]?.includes(choice.key))return say(T('元素已锁定'));
-    p.scales||={};p.scales[choice.vi]||={};const font=$('scaleFont').value||'Arial';
+    p.scales||={};p.scales[choice.vi]||={};
+    const prior=p.scales[choice.vi][choice.key],textFont=$('font');
+    // A scale has its own controls. Only a new bar can inherit a text font.
+    const font=$('scaleFont').value||prior?.font||(!textFont?.disabled&&textFont?.value)||next.typography?.font||'Arial';
+    const color=$('scaleColor').value||prior?.color||'#000000';
     if(p.imageCalibrations?.[choice.vi])delete p.imageCalibrations[choice.vi][choice.key];
-    const cfg=p.scales[choice.vi][choice.key]={calibration:+$('scaleCalibration').value,length:+$('scaleLength').value,position:$('scalePosition').value,thickness:+$('scaleThickness').value,size:+$('scaleFontSize').value,bold:$('scaleBold').checked,background:$('scaleBackground').checked,alpha:+$('scaleAlpha').value,font,color:$('scaleColor').value};
+    const cfg=p.scales[choice.vi][choice.key]={calibration:+$('scaleCalibration').value,length:+$('scaleLength').value,position:$('scalePosition').value,thickness:+$('scaleThickness').value,size:+$('scaleFontSize').value,bold:$('scaleBold').checked,background:$('scaleBackground').checked,alpha:+$('scaleAlpha').value,font,color};
     try{
       if(typeof imageInsets!=='undefined')imageInsets?.planScale(next,{panelId:selectedPanel,variant:choice.vi,key:choice.key},cfg.calibration);
       validateState(next,project);scaleGeometryFor(selectedPanel,choice.vi,choice.key,cfg);
