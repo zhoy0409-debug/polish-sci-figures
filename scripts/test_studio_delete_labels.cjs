@@ -105,8 +105,10 @@ const selectStart=source.indexOf('  function selectPanelLabel('),selectEnd=sourc
 const pointerStart=source.indexOf('    svg.onpointerdown=e=>{'),pointerEnd=source.indexOf('    svg.onpointercancel=',pointerStart);
 const behindStart=source.indexOf('    const behindTarget=target=>'),behindEnd=pointerStart;
 assert.ok(behindStart>=0&&behindEnd>behindStart,'the real overlap-selection helpers precede pointer routing');
-const doubleClick=source.split('\n').find(line=>line.includes('svg.ondblclick=event=>'));
+const doubleStart=source.indexOf('    svg.ondblclick=event=>',pointerStart);
 const clickStart=source.indexOf('    svg.onclick=event=>{',pointerStart),clickEnd=source.indexOf('    viewport.onpointerdown=',clickStart);
+assert.ok(doubleStart>pointerStart&&clickStart>doubleStart,'the complete double-click handler precedes single-click routing');
+const doubleClick=source.slice(doubleStart,clickStart);
 vm.createContext(dragContext);
 vm.runInContext(source.slice(source.indexOf('function objectGroupToken('),source.indexOf('function validateState(')),dragContext);
 vm.runInContext(`let labelDrag=null,overlayDrag=null,elementDrag=null,guideDrag=null,marquee=null,suppressClick=false,pending=null,layoutMode=false,boxSelect=false,resizeDrag=null,panelDrag=null,ghost=null,dragging=null,original=false,selectedPanel='${ids[0]}',selected=[],elementSelections=[],selectionAnchor=null,selectedAnnotations=[],panelSelection=[],selectedPanelLabel=null,selectionAfterMarquee=false,activePane='explore',selectedAlignmentGuide=null;

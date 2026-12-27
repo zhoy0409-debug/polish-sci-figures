@@ -20,7 +20,7 @@ const StudioDrawerWorkspace=(()=>{
     const workspace=doc.querySelector('.workspace'),left=doc.querySelector('.navigator'),right=doc.querySelector('.inspector');if(!workspace||!left||!right)return null;
     const node=id=>doc.getElementById(id),en=()=>adapter.language()==='en',t=(zh,eng)=>en()?eng:zh,labels=[],menus=catalog(adapter.actions);
     const el=(name,cls)=>{const n=doc.createElement(name);if(cls)n.className=cls;return n;},caption=(n,zh,eng)=>{labels.push([n,zh,eng]);return n;},button=(id,zh,eng,run)=>{const b=caption(el('button'),zh,eng);b.type='button';b.id=id;b.onclick=run;return b;};
-    let category='style',view='catalog',active=null,leftView='project',previousLanguage=null,immersive=null;
+    let category='style',view='catalog',active=null,leftView='project',previousLanguage=null,immersive=null,quickKindObserver=null;
     doc.body.classList.add('studio-drawers');workspace.classList.add('studio-drawer-shell');
     const oldLeft=[...left.children],oldRight=[...right.children],leftRail=el('nav','studio-drawer-rail'),rail=el('nav','studio-drawer-rail'),leftBody=el('div','studio-drawer-body'),body=el('div','studio-drawer-body'),bank=el('div','studio-tool-bank'),list=el('div','studio-tool-list'),context=el('div','studio-drawer-context');
     leftRail.setAttribute('aria-label',t('工程抽屉','Project drawers'));rail.setAttribute('aria-label',t('工具抽屉','Tool drawer'));
@@ -45,11 +45,13 @@ const StudioDrawerWorkspace=(()=>{
       'panel-label':['图号设置','Panel labels'],'data-table':['编辑数据','Edit data'],'chart-painter':['整图格式刷','Chart painter'],
       axes:['坐标轴','Axes'],palette:['配色','Palette'],'chart-variants':['更换图型','Chart type'],
       layout:['组图排版','Layout'],'panel-geometry':['小图大小','Panel size'],
-      'western-blot':['WB 处理','Edit blot'],clipboard:['复制与粘贴','Clipboard']
+      'western-blot':['WB 处理','Edit blot'],clipboard:['复制与粘贴','Clipboard'],
+      'stat-annotation':['统计标注','Significance'],'equal-bars':['批量比例尺','Scale bars']
     };
     let lastSelection={},shortcutKey='';
     function runShortcut(id){
       if(id==='chart-painter'){node('chartStylePainter')?.click();return;}
+      if(id==='equal-bars'){node('scaleEqualBars')?.click();return;}
       if(id==='painter'){
         const brush=bank.querySelector('.text-format-painter');
         if(brush&&!brush.disabled){openTool('fonts');brush.click();brush.focus();}
@@ -86,10 +88,14 @@ const StudioDrawerWorkspace=(()=>{
         hint=kind==='texts'?t('所选文字可一起调整。','Format the selected text together.'):t('双击文字或按 F2 编辑内容。','Double-click or press F2 to edit.');
       }else if(kind==='multiple'||kind==='images'){
         name=kind==='images'?t('多张图片','Images'):t('多选对象','Selection');
-        ids=[kind==='images'&&!wb?'color':'colour-lines','object-align','organization','clipboard'];
+        ids=kind==='images'&&!wb?['color','object-align',...(node('scaleEqualBars')?['equal-bars']:[]),'organization']:['colour-lines','object-align','organization','clipboard'];
         if(kind==='images'&&!wb)hint=t('批量调整前，请核对目标图片和预览。','Check the targets and preview before applying.');
+      }else if(kind==='panels'){
+        name=t('多张小图','Panels');ids=['object-align','layout','panel-label','organization'];
+      }else if(wb&&kind==='panel'){
+        name=t('条带组图','Blot');ids=['western-blot','panel-geometry'];
       }else if(chart&&['canvas','panel','shape'].includes(kind)){
-        name=t('数据图表','Chart');ids=['data-table','chart-painter','axes','palette','chart-variants'];
+        name=t('数据图表','Chart');ids=['data-table','chart-variants','axes','stat-annotation','palette','chart-painter'];
       }else if(kind==='shape'){
         name=t('图形','Shape');ids=['colour-lines','border','object-align','organization'];
       }else if(kind==='panel'){
@@ -144,6 +150,14 @@ const StudioDrawerWorkspace=(()=>{
     const shape=node('overlayType')?.closest('.quick-tool-group');if(shape){shape.id='drawerInsertAnnotation';bank.append(shape);}
     const discovery=node('openDiscovery');if(discovery){const box=el('section');box.id='drawerDiscovery';box.append(discovery);bank.append(box);}
     const variants=node('sizes')?.closest('section');if(variants){const box=el('section');box.dataset.pane='explore';box.id='drawerPanelGeometry';for(const n of [...variants.children]){if(n.localName==='h2'&&n.nextElementSibling?.textContent?.includes('数据结构'))break;if(n===node('candidateHint')||n.contains(node('chartGoal')))break;box.append(n);if(n===node('slotChoices'))break;}bank.append(box);}
+    const deliver=el('section','studio-delivery');deliver.id='drawerDeliver';
+    deliver.append(
+      button('deliverPicture','保存图片','Save image',()=>adapter.savePicture?adapter.savePicture():node('png')?.click()),
+      button('deliverSettings','投稿设置','Publication settings',()=>node('dimensions')?.click()),
+      button('deliverSource','源数据 Excel','Source data · Excel',()=>doc.dispatchEvent(new win.CustomEvent('studio:open-source-data'))),
+      button('deliverShare','分享副本','Share a copy',()=>node('shareOpen')?.click())
+    );
+    bank.prepend(deliver);
     const exportActions=el('div','studio-drawer-export-actions');exportActions.id='drawerExportActions';for(const id of ['export','png','tiff'])if(node(id))exportActions.append(node(id));bank.append(exportActions);
     // Progressive disclosure uses the original fields and controllers. Opening
     // a tool never recreates its form or resets an in-flight preview.
@@ -183,17 +197,31 @@ const StudioDrawerWorkspace=(()=>{
       menu.id='drawerQuickMenu';more.setAttribute('aria-controls',menu.id);more.setAttribute('aria-expanded','false');menu.setAttribute('role','group');overflow.append(more,menu);quickBar.insertBefore(overflow,view);overflow.hidden=true;
       const secondary=[node('quickImportFiles'),node('boxSelect'),node('contextColorAction'),node('contextImageActions'),node('quickAlignmentToggle')?.closest('.quick-tool-group'),quickBar.querySelector('.quick-object-group'),node('quickDelete')].filter(Boolean).map(n=>{const marker=doc.createComment('toolbar '+n.id);n.before(marker);return{n,marker};});
       function setMore(open){quickBar.classList.toggle('drawer-more-open',open);more.setAttribute('aria-expanded',String(open));if(open){const r=more.getBoundingClientRect(),width=Math.min(240,win.innerWidth-24),top=r.bottom+6;menu.style.width=width+'px';menu.style.left=Math.max(12,Math.min(r.left,win.innerWidth-width-12))+'px';menu.style.top=top+'px';menu.style.maxHeight=Math.max(80,win.innerHeight-top-12)+'px';}}
-      let compact=false;
-      // Reserve space for longer English/fallback font metrics as well as Chinese.
-      function reflowQuick(){const next=quickBar.clientWidth<1200;if(next===compact)return;compact=next;setMore(false);overflow.hidden=!compact;quickBar.classList.toggle('drawer-quick-compact',compact);for(const {n,marker}of secondary)if(compact)menu.append(n);else marker.after(n);}
+      let compact=null,roomy=null,showImport=null;
+      // Keep import and box selection visible when they fit. Move original
+      // controls, so their handlers and keyboard behaviour stay identical.
+      function reflowQuick(){
+        const width=quickBar.clientWidth,next=width<1200,room=width>=830;
+        const editingType=['text','multiple'].includes(quickBar.dataset.selectionKind);
+        const directImport=width>=(editingType?720:390);
+        if(next===compact&&room===roomy&&directImport===showImport)return;
+        compact=next;roomy=room;showImport=directImport;setMore(false);overflow.hidden=!compact;
+        quickBar.classList.toggle('drawer-quick-compact',compact);
+        for(const {n,marker}of secondary){
+          if(compact&&!(showImport&&n.id==='quickImportFiles')&&!(roomy&&n.id==='boxSelect'))menu.append(n);
+          else marker.after(n);
+        }
+      }
       const quickObserver=typeof win.ResizeObserver==='function'?new win.ResizeObserver(reflowQuick):null;quickObserver?.observe(quickBar);win.addEventListener('resize',reflowQuick);win.requestAnimationFrame?.(reflowQuick);
+      quickKindObserver=new win.MutationObserver(reflowQuick);
+      quickKindObserver.observe(quickBar,{attributes:true,attributeFilter:['data-selection-kind']});
       doc.addEventListener('pointerdown',e=>{if(!overflow.contains(e.target))setMore(false);});
       doc.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.isComposing&&e.keyCode!==229&&!e.defaultPrevented&&quickBar.classList.contains('drawer-more-open')){setMore(false);more.focus();e.preventDefault();e.stopPropagation();}});
       menu.addEventListener('click',e=>{if(e.target.closest('button')&&!e.target.closest('input,select'))setMore(false);});
       const focusButton=button('drawerImmersive','专注画布','Focus canvas',()=>{if(immersive){const saved=immersive;immersive=null;openLeft(saved.left,saved.view);openRight(saved.right);}else{immersive={left:workspace.dataset.leftOpen==='true',right:workspace.dataset.rightOpen==='true',view:leftView};openLeft(false);openRight(false);}focusButton.setAttribute('aria-pressed',String(!!immersive));});
       focusButton.className='drawer-focus-canvas';focusButton.setAttribute('aria-pressed','false');view.append(focusButton);
     }
-    const targets={fonts:['#typePanel','#workspaceCharacterFormats','#paragraphPanel','#drawerFormattingTools'], 'colour-lines':['#workspaceObjectStyle'],border:['#objectBorderDialog'],axes:['#professionalAxesHost','#axisControls'],'data-table':['section[data-pane="data"]'],statistics:['#methodExplorer','#dataInfo'],'stat-annotation':['#statisticalAnnotations','#conditionMatrixControls','#selectedStatisticalLine'],'category-spacing':['#categorySpacingControls'],'legend-style':['#componentStyle'],'chart-variants':['#chartGoal','#literatureExamples'],'panel-geometry':['#drawerPanelGeometry'],palette:['#palettes'],marks:['#markControls'],bars:['#drawerBars'],heatmap:['#heatmapTools'],preferences:['#memoryDetails'],rectify:['#imageRectifyDialog'],color:['#imageColorDialog'],links:['#imageLinksDialog'],inset:['#imageInsetsControls'],'scale-bar':['#physicalScale'], 'panel-label':['#panelLabelControls'],layout:['#workspaceLayout'],organization:['#groupSelection'], 'object-align':['#objectAlignmentPanel'],export:['#exportOptions','#drawerExportActions','#qa'],guides:['#drawerGuides'],annotations:['#overlayFont','#drawerInsertAnnotation'],clipboard:['#drawerClipboard'],'canvas-tools':['#drawerCanvasControls'],review:['#qualityWorkspace']};
+    const targets={fonts:['#typePanel','#workspaceCharacterFormats','#paragraphPanel','#drawerFormattingTools'], 'colour-lines':['#workspaceObjectStyle'],border:['#objectBorderDialog'],axes:['#professionalAxesHost','#axisControls'],'data-table':['section[data-pane="data"]'],statistics:['#methodExplorer','#dataInfo'],'stat-annotation':['#statisticalAnnotations','#conditionMatrixControls','#selectedStatisticalLine'],'category-spacing':['#categorySpacingControls'],'legend-style':['#componentStyle'],'chart-variants':['#chartGoal','#literatureExamples'],'panel-geometry':['#drawerPanelGeometry'],palette:['#palettes'],marks:['#markControls'],bars:['#drawerBars'],heatmap:['#heatmapTools'],preferences:['#memoryDetails'],rectify:['#imageRectifyDialog'],color:['#imageColorDialog'],links:['#imageLinksDialog'],inset:['#imageInsetsControls'],'scale-bar':['#physicalScale'], 'panel-label':['#panelLabelControls'],layout:['#workspaceLayout'],organization:['#groupSelection'], 'object-align':['#objectAlignmentPanel'],export:['#drawerDeliver','#exportOptions','#drawerExportActions','#qa'],guides:['#drawerGuides'],annotations:['#overlayFont','#drawerInsertAnnotation'],clipboard:['#drawerClipboard'],'canvas-tools':['#drawerCanvasControls'],review:['#qualityWorkspace']};
     function rootOf(n){if(!n||!bank.contains(n))return null;while(n.parentElement!==bank)n=n.parentElement;return n;}
     targets.discovery=['#drawerDiscovery'];targets.rectify.push('#imageRectifyControls','.rectify-completed');targets.color.push('#imageColorControls');targets.links.push('#imageLinksControls');
     function roots(id){const out=new Set();for(const selector of targets[id]||[])for(const n of bank.querySelectorAll(selector)){const root=rootOf(n);if(root)out.add(root);}return out;}
@@ -206,11 +234,11 @@ const StudioDrawerWorkspace=(()=>{
     function paneFor(fallback='detail'){if(view==='catalog')return 'detail';if(active==='palette')return 'palette';if(['chart-variants','panel-geometry','discovery'].includes(active))return 'explore';if(active==='data-table')return 'data';if(active==='inset'&&node('imageInsetsControls')?.dataset.pane==='annotation')return 'annotation';if(['annotations','stat-annotation'].includes(active))return 'annotation';return 'detail';}
     function syncNavigation(){const inTool=view==='tool';toolHelp.hidden=!inTool||!adapter.onGuide;back.hidden=!inTool;closeTools.hidden=inTool;back.title=t('返回“'+categoryName(category)+'”工具列表，保留当前设置','Back to '+categoryName(category)+' tools; keep current settings');back.setAttribute('aria-label',back.title);closeTools.title=t('隐藏整个工具面板；点击侧边“工具”恢复','Hide the tool panel; use Tools at the edge to restore it');}
     function returnToCategory(){const previous=active;openCategory(category);const target=[...list.children].find(n=>n.dataset.drawerTool===previous);if(target){target.focus({preventScroll:true});target.scrollIntoView({block:'nearest'});}}
-    function openTool(id,label){const item=menus.find(x=>x.id===id);if(!item)return false;const changed=active!==id||view!=='tool';category=item.owner;active=id;view='tool';title.textContent=label||(en()?item.action.en:item.action.zh);syncNavigation();list.hidden=true;bank.hidden=false;context.hidden=id==='scale-bar';selectRoots(id);if(id==='fonts'&&fontPanel)fontPanel.open=true;openRight(true);updateBar();if(changed){body.scrollTop=0;adapter.syncPane?.(paneFor());}return true;}
+    function openTool(id,label){const item=menus.find(x=>x.id===id);if(!item)return false;if(node('projectStart')?.hidden===false)node('dismissProjectStart')?.click();const changed=active!==id||view!=='tool';category=item.owner;active=id;view='tool';title.textContent=label||(en()?item.action.en:item.action.zh);syncNavigation();list.hidden=true;bank.hidden=false;context.hidden=id==='scale-bar'||id==='export';selectRoots(id);if(id==='fonts'&&fontPanel)fontPanel.open=true;openRight(true);updateBar();if(changed){body.scrollTop=0;adapter.syncPane?.(paneFor());}return true;}
     function openCategory(id){category=id;active=null;view='catalog';title.textContent=categoryName(id);syncNavigation();bank.hidden=true;context.hidden=false;list.hidden=false;list.replaceChildren();for(const item of menus.filter(x=>x.owner===id)){const b=el('button');b.type='button';b.dataset.drawerTool=item.id;b.textContent=en()?item.action.en:item.action.zh;b.onclick=()=>adapter.launch(item.action);list.append(b);}if(!list.children.length){const p=el('p');p.textContent=t('此类操作从顶部菜单进入，也可以使用功能检索。','Use the header menu or function search for these actions.');list.append(p);}body.scrollTop=0;openRight(true);updateBar();adapter.syncPane?.('detail');}
     const categories=adapter.categories.filter(row=>menus.some(item=>item.owner===row[0]));
     function categoryName(id){const row=categories.find(x=>x[0]===id);return row?(en()?row[2]:row[1]):id;}
-    const taskbar=el('nav','studio-taskbar');taskbar.id='drawerTaskbar';taskbar.setAttribute('aria-label',t('工具类别','Tool categories'));for(const [id]of categories){const b=el('button');b.type='button';b.dataset.drawerCategory=id;b.onclick=()=>openCategory(id);taskbar.append(b);}workspace.before(taskbar);adapter.legacyNavigation.hidden=true;
+    const taskbar=el('nav','studio-taskbar');taskbar.id='drawerTaskbar';taskbar.setAttribute('aria-label',t('工具类别','Tool categories'));for(const [id]of categories){const b=el('button');b.type='button';b.dataset.drawerCategory=id;b.onclick=()=>{if(node('projectStart')?.hidden===false)node('dismissProjectStart')?.click();openCategory(id);};taskbar.append(b);}workspace.before(taskbar);adapter.legacyNavigation.hidden=true;
     function updateBar(){selection(lastSelection);for(const b of taskbar.children){b.textContent=categoryName(b.dataset.drawerCategory);b.setAttribute('aria-pressed',String(b.dataset.drawerCategory===category));}}
     for(const [id,zh,eng]of [['project','工程','Project'],['layers','图层','Layers']]){const b=button('drawerLeft-'+id,zh,eng,()=>openLeft(workspace.dataset.leftOpen!=='true'||leftView!==id,id));b.dataset.view=id;leftRail.append(b);}
     const toolsToggle=button('drawerTools','工具','Tools',()=>openRight(workspace.dataset.rightOpen!=='true'));toolsToggle.setAttribute('aria-controls',body.id);rail.append(toolsToggle);
@@ -232,7 +260,7 @@ const StudioDrawerWorkspace=(()=>{
     function refresh(){const language=adapter.language();if(language===previousLanguage)return;previousLanguage=language;for(const [n,zh,eng]of labels){n.textContent=t(zh,eng);if(n.id==='drawerImmersive')n.title=t('隐藏／恢复两侧面板，保留当前视图','Hide / restore side panels, keeping the current view');}updateBar();leftTitle.textContent=leftView==='layers'?t('图层与对象','Layers & objects'):t('工程与版本','Project & versions');if(view==='catalog')openCategory(category);else if(active)title.textContent=en()?menus.find(x=>x.id===active).action.en:menus.find(x=>x.id===active).action.zh;syncNavigation();const toggle=rail.firstElementChild;if(toggle)toggle.title=workspace.dataset.rightOpen==='true'?t('隐藏工具面板','Hide the tool panel'):t('展开工具面板，继续刚才的设置','Show the tool panel and resume your settings');}
     adapter.hierarchy.onReveal=revealControl;
     refresh();openLeft(false);openCategory('style');
-    return {openTool,openCategory,openLeft,prepare,revealControl,refresh,selection,paneFor,menus,bank,roots,destroy(){observer.disconnect();}};
+    return {runShortcut,openTool,openCategory,openLeft,prepare,revealControl,refresh,selection,paneFor,menus,bank,roots,destroy(){quickKindObserver?.disconnect();observer.disconnect();}};
   }
   return {create,catalog,canonical,SEARCH_ONLY};
 })();

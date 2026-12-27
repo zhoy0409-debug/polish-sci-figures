@@ -24,6 +24,29 @@ const mixed={...scoped,results:proof+'图2A 与图3B 共同展示。'};
 assert(!R.exportPlan(mixed,refs,'p').plan.results.includes('共同'));
 assert(R.exportPlan(mixed,refs,'p',true).plan.results.includes('共同'));
 assert(!R.exportPlan(mixed,refs,'p',true).plan.results.includes('保密'));
+for(const id of ['Supplementary Fig. S3B','Supplementary Figure S3B','Fig.\nS3B','补充图 S3B','Fig. S 3B','Supplementary Figure 2B','补图2B','附图2B','Supp. Fig. 2B']){
+  const text='Fig. 2A shows one analysis. '+id+' INTERNAL-ONLY. Other private results.';
+  const limited={...scoped,results:text,rows:R.propose(text,'2',refs,C.references)};
+  const evidence=R.exportPlan(limited,refs,'p');
+  assert.equal(evidence.plan.results,'Fig. 2A shows one analysis.');
+  assert.equal(evidence.plan.rows.length,1);
+  assert(!JSON.stringify(evidence).includes('INTERNAL-ONLY'));
+  assert.equal(limited.results,text);
+}
+const oldSupplement={...scoped,results:'Fig. 2A here. Supplementary Fig. S3B private.',rows:[
+  R.entry('panel-1','Fig. 2A here.'),R.entry('','Supplementary Fig.'),R.entry('','S3B private.')]};
+assert.equal(R.scopePlan(oldSupplement).rows.length,1);
+for(const shared of ['Figs. 2 and 3','Figs. 2, 3 and 4','Figures 2–4','图2和3','Figs. 2A–C and 3B','图2与图3']){
+  const results='Fig. 2A data. '+shared+' BOTH.';
+  const p={...scoped,results,rows:R.propose(results,'2',refs,C.references)};
+  assert(!JSON.stringify(R.scopePlan(p)).includes('BOTH'),shared);
+  assert(R.scopePlan(p,true).results.includes('BOTH'),shared);
+}
+assert.equal(R.propose('Fig. 2A, 12 participants were assessed.','2',refs,C.references)[0].panel,'panel-1');
+assert.equal(R.propose('Supplementary Fig. S3B shows the values.','S3',refs,C.references)[0].panel,'panel-2');
+const alt='Supplementary Fig. 2B shows the values.';
+const supplementary=R.propose(alt,'S2',refs,C.references)[0];
+assert.equal(supplementary.panel,'panel-2');assert.equal(supplementary.source,alt);
 const quarto=M.quartoLines('![a](a.png){#fig-mouse}\nSee @fig-mouse and @fig-missing.\n~~~{r}\n#| label: fig-score\n# @fig-skip\n~~~\nSee @fig-score.');
 const checks=M.inspect(quarto,refs,'2',C);
 assert.deepEqual(checks.map(r=>r.kind),['linked','unresolved','linked']);
@@ -75,6 +98,10 @@ if(!process.argv[2]){console.log('Research contract OK');process.exit(0);}
   assert(!JSON.stringify(evidence).includes('C01'));await click('researchSources');assert.match(await $('#researchStatus').innerText(),/勾选|Select/);
   await $('input[data-source]').first().check();const src=JSON.parse(await dl('researchSources'));assert.deepEqual(src.panels[0].rows,demo.project.panels[0].table.rows);
   await click('researchClose');const saved=await H.save(p);assert.deepEqual(saved.state.researchPlan,evidence.plan);
+  await open();await $('#researchResults').fill('Fig. 2A shows the measurements. Supplementary Fig. S3B contains INTERNAL-ONLY.');
+  await click('researchSuggest');await click('researchUse');await click('researchTab2');
+  const scopedFile=JSON.parse(await dl('researchExport'));assert.equal(scopedFile.plan.results,'Fig. 2A shows the measurements.');
+  assert(!JSON.stringify(scopedFile).includes('INTERNAL-ONLY'));await click('researchClose');await click('researchDiscard');
   await H.loadProject(p,saved);await open();assert.equal(await $('#researchQuestion').inputValue(),'TRAINING-QUESTION-491');
   await click('researchTab2');await $('#researchInput').setInputFiles({name:'evidence.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(evidence))});
   await click('researchReplace');assert(!(await card.locator('input[type=checkbox]').isChecked()));await click('researchClose');await click('researchDiscard');
@@ -82,6 +109,12 @@ if(!process.argv[2]){console.log('Research contract OK');process.exit(0);}
   await $('#command-research').click();await $('#researchQuestion').waitFor();await click('researchClose');
   await open('shareOpen');await shot('sharing');await click('researchCopy');await $('#researchConsent').waitFor();assert(await $('#researchDownload').isDisabled());
   await $('#researchConsent').check();const blob=await dl('researchDownload');assert(!blob.includes('TRAINING-QUESTION-491')&&!blob.includes('C01'));
+  const choose=$('#researchDialog details:has(#recheckShare)');await choose.locator('summary').click();await choose.locator('input').first().check();
+  assert(!await $('#researchConsent').isChecked());assert(await $('#researchConsent').isDisabled());assert(await $('#researchDownload').isDisabled());
+  await click('recheckShare');await $('#researchConsent').waitFor();assert(!await $('#researchConsent').isChecked());assert(await $('#researchDownload').isDisabled());
+  await $('#researchConsent').check();const flattened=JSON.parse(await dl('researchDownload'));
+  const labels=doc=>doc.project.panels[0].variants[0].svg.split('<text').length-1;
+  assert.equal(labels(flattened),labels(JSON.parse(blob))-1);
   const clean=JSON.parse(blob);assert(!clean.history&&!clean.project.panels[0].table&&clean.project.id!==demo.project.id);
   await shot('sharing-ready');await click('researchPng');await $('#researchConsent').waitFor();await $('#researchConsent').check();const image=await dl('researchDownload');assert.equal(image.readUInt32BE(0),0x89504e47);
   await click('researchClose');assert.deepEqual((await H.save(p)).state,saved.state);

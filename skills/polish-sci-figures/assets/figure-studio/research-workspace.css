@@ -45,3 +45,6 @@
 .research-ui .rs-board img{display:block;width:100%;cursor:crosshair}
 .research-ui .rs-board .rs-pin{position:absolute;transform:translate(-50%,-50%);border-radius:50%;padding:2px;min-width:23px;height:23px;line-height:16px;font-size:13px;font-weight:bold;color:#fff;background:#aa4426;border:2px solid white;box-shadow:0 2px 5px #0004}
 .research-ui .rs-board b.rs-pin{pointer-events:none;text-align:center}
+.research-ui .rs-actions[hidden],.research-ui .rs-card p[hidden]{display:none}
+.research-ui #researchDataSection{scroll-margin-block:12px}
+.research-ui #researchDataSection input[type=checkbox]:focus-visible{outline:2px solid var(--fs-accent);outline-offset:2px}

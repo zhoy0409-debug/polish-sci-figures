@@ -183,3 +183,90 @@ body.studio-drawers>header .toolbar{width:100%;max-width:100%;flex-wrap:wrap;jus
 @media(min-width:751px){.studio-drawer-shell .canvas-quickbar .drawer-focus-canvas{font-size:0;width:32px;min-width:32px;padding:4px}.drawer-focus-canvas::before{content:"⛶";font-size:20px;line-height:1}.drawer-focus-canvas[aria-pressed=true]{background:var(--fs-accent-selected-bg)}}
 
 @media(min-width:751px){.studio-drawer-shell .canvas-tools .canvas-quickbar{padding-block:4px}}
+/* The start view is an actual task chooser. The editing workspace stays mounted. */
+#projectStart:not([hidden]){
+  --start-card:color-mix(in srgb,var(--fs-surface-2) 75%,var(--fs-surface-1));
+  --start-mist:color-mix(in srgb,var(--fs-accent) 8%,transparent);
+  display:flex;align-items:center;flex-direction:column;gap:20px;padding:24px;
+  background:radial-gradient(ellipse at 16% -20%,var(--start-mist),transparent 64%),
+    radial-gradient(ellipse at 92% 110%,#648cf014,transparent 64%),var(--fs-surface-0);
+  overflow:auto;min-height:0;
+}
+[data-theme="pearl"] #projectStart:not([hidden]){--start-card:#fff;background-color:#f7f9fc}
+#projectStart .project-start-heading,#projectStart .project-start-actions,#projectStart .project-start-other{width:min(100%,870px);margin-inline:auto}
+#projectStart .project-start-heading{margin-top:auto;padding-inline:4px}
+#projectStart .project-start-heading h2{font-size:clamp(23px,2.2vw,34px);font-weight:620;letter-spacing:-.6px}
+#projectStart #dismissProjectStart{padding:6px 12px;background:transparent;border:1px solid var(--fs-stroke-subtle);border-radius:30px;color:var(--fs-text-primary);font-size:13px}
+#projectStart .project-start-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(12px,1.5vw,24px)}
+#projectStart .project-start-actions button{
+  display:flex;align-items:center;justify-content:center;flex-direction:column;gap:7px;
+  height:auto;min-width:0;padding:clamp(16px,3.5vh,36px) 10px;
+  background:var(--start-card);border:1px solid var(--fs-surface-outline);border-radius:20px;
+  box-shadow:0 2px 3px #0f203207,0 12px 28px -16px #061d352c,inset 0 1px 0 var(--fs-surface-inner-edge);
+  white-space:normal;text-align:center;line-height:1.4;color:var(--fs-text-primary);
+}
+#projectStart .project-start-actions b{font-size:clamp(16px,1.4vw,21px);letter-spacing:-.2px;font-weight:610}
+#projectStart .project-start-actions span{font-size:13px;color:var(--fs-text-secondary);font-weight:400}
+#projectStart button .start-art{width:min(88%,185px);height:clamp(85px,16vh,130px);margin-bottom:10px;display:block;pointer-events:none}
+#projectStart .project-start-other{display:flex;align-items:center;justify-content:center;gap:6px 12px;flex-wrap:wrap;padding:4px 0;margin-bottom:auto}
+#projectStart .project-start-other button{border:none;border-radius:9px;box-shadow:none;padding:8px 12px;color:var(--fs-text-secondary);font-size:14px;font-weight:500;background:transparent}
+#projectStart .project-start-other button:not(:disabled):hover,#projectStart #dismissProjectStart:hover{color:var(--fs-accent-text);background:var(--fs-accent-selected-bg)}
+#projectStart .project-start-actions button:hover{box-shadow:0 14px 40px -15px #001d3940;border-color:var(--fs-accent);color:var(--fs-accent-text)}
+#projectStart #startEngineNote:not([hidden]){margin:0 auto;font-size:12px}
+@media(prefers-reduced-motion:no-preference) and (hover:hover){
+  #projectStart .project-start-actions button{transition:box-shadow .22s,border-color .22s,transform .22s}
+  #projectStart .project-start-actions button:hover{transform:translateY(-3px)}
+  #projectStart .project-start-actions button:active{transform:scale(.99)}
+}
+@media(min-width:751px){
+  /* Preserve the layout below the start screen. Closing it must not move
+     Import between the toolbar and More while a click is in progress. */
+  .workspace.studio-drawer-shell:has(>main>#projectStart:not([hidden])){position:relative}
+  .studio-drawer-shell:has(>main>#projectStart:not([hidden]))>:is(.inspector,.navigator,.workspace-splitter){visibility:hidden}
+  .studio-drawer-shell>main:has(>#projectStart:not([hidden])){position:static}
+  .studio-drawer-shell>main>#projectStart:not([hidden]){position:absolute;inset:0;z-index:8;padding:clamp(22px,5vh,60px) 6%}
+  .studio-drawer-shell>main:has(>#projectStart:not([hidden]))>:is(.canvas-tools,#viewport,.status){visibility:hidden}
+  .studio-drawer-shell>main:has(>#viewport.is-file-drop)>#projectStart:not([hidden]){box-shadow:inset 0 0 0 3px var(--fs-accent)}
+  .studio-drawers #drawerTaskbar{gap:3px;padding:4px 9px;min-height:40px;background:var(--fs-header-bg);border-bottom:1px solid var(--fs-surface-outline)}
+  .studio-drawers #drawerTaskbar button{border:0;border-radius:8px;min-height:31px;height:31px;padding-inline:13px;font-size:13px}
+  .studio-drawers #drawerTaskbar button[aria-pressed=true]{background:var(--fs-accent-selected-bg);color:var(--fs-accent-text)}
+  .studio-drawers:has(#projectStart:not([hidden])) #drawerTaskbar button[aria-pressed=true]{background:transparent;color:var(--fs-text-secondary);font-weight:500;box-shadow:none}
+  .studio-drawers #drawerTaskbar button[aria-pressed=true]{box-shadow:none}
+  body.studio-drawers:has(#projectStart:not([hidden]))>header .brand strong{display:inline;font-weight:640;font-size:17px;letter-spacing:-.4px}
+  body.studio-drawers:has(#projectStart:not([hidden]))>header .header-history:has(#undo:disabled):has(#redo:disabled){display:none}
+  body.studio-drawers:has(#projectStart:not([hidden]))>header .project-identity{flex:1 1 auto;max-width:230px}
+  body.studio-drawers:has(#projectStart:not([hidden]))>header .project-identity .autosave{font-size:11px}
+  body.studio-drawers>header .brand .mark{border-radius:9px;box-shadow:inset 0 1px 1px #ffffff36}
+  @media(max-width:1030px){
+    body.studio-drawers:has(#projectStart:not([hidden]))>header .brand strong{display:none}
+  }
+  .studio-drawers #exportMenu[open]>summary{background:var(--fs-accent-selected-bg);color:var(--fs-accent-text)}
+  .studio-drawers .studio-drawer-shell .canvas-quickbar>#quickImportFiles{border-radius:8px;color:var(--fs-accent-text);background:var(--fs-accent-selected-bg);padding-inline:12px}
+  .studio-drawers .studio-tool-list{gap:2px;padding:4px 0}
+  .studio-drawers .studio-tool-list>button{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 9px;font-size:13px;font-weight:500;background:transparent;border:none;box-shadow:none;border-radius:9px}
+  .studio-drawers .studio-tool-list>button::after{content:"";width:5px;height:5px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg);opacity:.45;flex:none;margin-right:3px}
+  .studio-drawers .studio-tool-list>button:hover{background:var(--fs-hover)}
+  .studio-drawers .drawer-context-actions:not([hidden]){padding:10px 0 14px;gap:10px;border-color:var(--fs-surface-outline)}
+  .studio-drawers .drawer-context-actions>div,.studio-delivery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .studio-delivery{padding:6px 0 12px}
+  .studio-drawers :is(.drawer-context-actions,.studio-delivery) button{font-size:13px;min-height:36px;white-space:normal;border-radius:10px;padding:8px 5px;font-weight:550;line-height:1.35;border:1px solid var(--fs-surface-outline);box-shadow:var(--fs-shadow-control);background:var(--fs-surface-1)}
+  .studio-drawers :is(.drawer-context-actions,.studio-delivery) button:hover{border-color:var(--fs-accent);background:var(--fs-hover)}
+  .studio-drawers :is(.drawer-context-actions,.studio-delivery) button:first-child{background:var(--fs-accent-selected-bg);color:var(--fs-accent-text)}
+  .studio-drawers :is(.studio-drawer-heading,.studio-drawer-context){border-color:var(--fs-surface-outline)}
+}
+@media(min-width:751px) and (max-height:590px){
+  #projectStart:not([hidden]){gap:10px}
+  #projectStart button .start-art{height:74px;margin-bottom:4px}
+  #projectStart .project-start-other button{font-size:13px;padding:6px 9px}
+}
+@media(max-width:750px),(pointer:coarse){
+  #projectStart:not([hidden]){padding:12px;gap:10px;max-height:62vh}
+  #projectStart .project-start-actions{gap:6px}
+  #projectStart .project-start-actions button{border-radius:12px;padding:10px 3px;gap:3px}
+  #projectStart button .start-art{height:46px;margin:0}
+  #projectStart .project-start-heading h2{font-size:17px}
+  #projectStart .project-start-actions span{display:none}
+  #projectStart .project-start-actions b{font-size:13px;overflow-wrap:anywhere}
+  #projectStart .project-start-other{gap:2px;margin:0}
+  #projectStart .project-start-other button{padding:5px 8px;font-size:12px}
+}

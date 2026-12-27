@@ -85,3 +85,20 @@ console.log('PASS fluorescence mapping, native 16-bit window, crop, gamma, merge
   assert.equal(resolve().get('F0'),'stable-F1');
   console.log('PASS stable fluorescence assignments across swaps, temporary duplicate names and regrouping');
 }
+{
+  const plane={...a,nativeHash:'a'.repeat(64)},other={...plane,sha:'other',sample:'B'};
+  assert.equal(F.reusedPlanes([plane,other]).length,1);
+  for(const patch of [{bits:8},{width:4},{samples:3},{component:1},{nativeHash:'e'.repeat(64)},{unconfirmed:true}]){
+    assert.equal(F.reusedPlanes([plane,{...other,...patch}]).length,0);
+  }
+  const title=(text,sample='Control',channel='DAPI')=>F.titlePlan({sample:'WT',channel:'DAPI'},sample,channel,{edits:{0:{e2:{text}}}});
+  assert.deepEqual(title('WT / DAPI'),{text:'WT / DAPI',suggestion:'Control / DAPI',linked:true});
+  assert.equal(title('WT_DAPI','KO','Nuclei').suggestion,'KO_Nuclei');
+  assert.equal(title('WT DAPI','WT','DAPI'),null);
+  assert.equal(title('WT tissue / DAPI').linked,false);
+  assert.equal(title('Control · DAPI'),null);
+  assert.equal(F.barError(45,36,{w:90,h:64}),'');
+  assert.match(F.barError(45,50,{w:90,h:64}),/45 μm.*36 μm/);
+  assert.equal(F.barError(null,null,{w:90,h:64}),'');
+  console.log('PASS title binding, literal custom titles, duplicate native data and row bar limits');
+}

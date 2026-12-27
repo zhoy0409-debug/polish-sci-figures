@@ -12,6 +12,25 @@ const ragged=parseDelimited('group,unit,value\nA,a1,1,extra\nB,b1',',',true);ass
 assert.throws(()=>parseDelimited('a,b\n1'),/consistent columns/,'existing analysis parser remains strict');assert.deepEqual(parseDelimited('12\t13','\t',true,1),[['12','13']],'single spreadsheet row pastes without treating it as a header');
 assert.equal(check([['treatment','id','response'],['A','x','5']],{group:'treatment',subject:'id',value:'response'},contracts).valid,true);
 assert.equal(check([['outcome','prediction','patient'],['yes','not numeric','p1']],{family:'roc',parameters:{outcome:'outcome',score:'prediction',unit:'patient'}},contracts).errors[0].column,1);
+// Grid paste is positional. Unlike whole-file parsing it must not collapse
+// empty records, guess comma delimiters or mutate an existing table.
+const {pasteCellBlock}=require(root+'studio.js');
+const prior=copy(valid);
+for(const end of ['\r\n','\n','\r']){
+  const block=pasteCellBlock(valid,1,2,['10.1','','12.3',''].join(end));
+  assert.deepEqual(block.rows.slice(1).map(row=>row.slice(1)),[['a1','10.1'],['a2',''],['b1','12.3']]);
+  assert.equal(block.range.blank,1);assert.equal(block.range.replaced,3);
+  assert.deepEqual(check(block.rows,recipe,contracts).errors.map(x=>[x.row,x.column,x.code]),[[2,2,'missing']]);
+  assert.deepEqual(pasteCellBlock(valid,1,2,['','3.1','',''].join(end)).rows.slice(1).map(r=>r[2]),['','3.1','']);
+}
+assert.deepEqual(pasteCellBlock(valid,1,1,'001,1\n002,2\n').rows.slice(1,3).map(r=>r.slice(1)),[['001,1','-2.5'],['002,2','1e-3']]);
+assert.equal(check(pasteCellBlock(valid,1,2,'1,2\n2,3\n').rows,recipe,contracts).valid,false);
+assert.deepEqual(pasteCellBlock(valid,1,1,'001\t1.00\r\n\t\r\n003\t1000\r\n').rows.slice(1).map(r=>r.slice(1)),[['001','1.00'],['',''],['003','1000']]);
+assert.throws(()=>pasteCellBlock(valid,1,2,'1\t2'),/columns/);
+assert.throws(()=>pasteCellBlock(valid,1,1,'a\t1\nb\n'),/shape/);
+assert.throws(()=>pasteCellBlock(valid,1,1,'"a\nb'),/format/);
+assert.throws(()=>pasteCellBlock(valid,10000,1,'1\n2\n'),/size/);
+assert.deepEqual(prior,valid);
 // Execute the production recompute entry: invalid drafts never reach the engine;
 // a backend-specific rule failure also keeps every raw input and the last chart.
 const start=source.indexOf('  async function recomputeData('),end=source.indexOf("  $('addDataRow').onclick=",start);

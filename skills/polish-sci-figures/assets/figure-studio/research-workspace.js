@@ -39,7 +39,9 @@ function suggest(text){
 // Explicit references may suggest a unique, displayed panel. Never infer a binding
 // from its position, a file name, significance, or bare A/B in running prose.
 function sentences(text){
-  return text.split(/\r?\n|(?<=[。！？!?])|(?<=\.)\s+(?!\d)/u).map(s=>s.trim()).filter(Boolean);
+  // Never turn "Supplementary Fig. S3" into two unrelated sentences.
+  // Keep the original characters and offsets for excerpt navigation.
+  return text.split(/(?<=[。！？!?])|(?<!\b(?:fig(?:ure)?s?|supp)\.)(?:\r?\n|(?<=\.)\s+(?![\s\d]))/iu).map(s=>s.trim()).filter(Boolean);
 }
 // Store one excerpt per line, preserving the v1 plan schema. Rebuild offsets
 // against the current document on every edit, including old joined excerpts.
@@ -66,10 +68,36 @@ function bindingVerified(plan,row,panel){
   return !!(panel&&row&&row.panel===panel.id&&row.revision&&row.revision===panel.revision&&!panel.pending&&
     (!row.reference||!panel.label||row.reference.toUpperCase()===panel.label.toUpperCase())&&sourceMatches(plan,row));
 }
+// Parse "Supplementary Figure 2" under S2, without rewriting the stored
+// sentence, the reviewer's words, or offsets in the original manuscript.
+function referenceText(source){
+  return source.replace(/(?:\bsupp(?:lementary|lemental)?\.?\s+fig(?:ure)?s?\.?|(?:补充|附|补)图)\s*(?=\d)/gi,match=>match+'S')
+    .replace(/((?:\bfig(?:ure)?s?\.?|图)\s*s)\s+(?=\d)/gi,'$1');
+}
 function figureScopes(source){
+  source=referenceText(source);
   const numbers=new Set();
-  for(const m of source.matchAll(/(?:\bfig(?:ure)?s?\.?|图)\s*([sS]?\d+)|(?:[,，;；、&]|和|与|及|\band\b|\bor\b)\s*([sS]?\d+)(?=[a-z](?![a-z0-9]))/gi)){
-    if(m[1]||numbers.size)numbers.add((m[1]||m[2]).toUpperCase());
+  const refs=/(?:\bfig(?:ure)?s?\.?|图)\s*([sS]?\d+)|(?:[,，;；、&]|和|与|及|\band\b|\bor\b)\s*([sS]?\d+)(?=[a-z](?![a-z0-9]))/gi;
+  for(const m of source.matchAll(refs)){
+    if(!m[1]&&!numbers.size)continue;
+    const first=(m[1]||m[2]).toUpperCase();
+    numbers.add(first);
+    if(!m[1])continue;
+    // Recognise compact lists and ranges immediately following a figure,
+    // without scanning unrelated sample sizes elsewhere in the sentence.
+    let rest=source.slice(m.index+m[0].length),prev=first;
+    const plural=/^fig(?:ure)?s\b/i.test(m[0]);
+    for(;;){
+      const next=/^(?:\s*[(（]?[a-z][)）]?(?![a-z0-9])(?:\s*[-–—]\s*[a-z](?![a-z0-9]))?)?\s*(,|，|、|&|和|与|及|至|[-–—]|\band\b|\bor\b|\bto\b)\s*(?:and\s+)?(s?\d+)(?!\d|\.\d)/i.exec(rest);
+      if(!next)break;
+      if(!plural&&/^[,，]$/.test(next[1])&&!/^s/i.test(next[2])&&!/^[a-z](?![a-z0-9])/i.test(rest.slice(next[0].length)))break;
+      const value=next[2].toUpperCase();
+      if(/^(?:[-–—至]|to)$/i.test(next[1])&&prev.startsWith('S')===value.startsWith('S')){
+        const prefix=value.startsWith('S')?'S':'',a=Number(prev.slice(prefix.length)),b=Number(value.slice(prefix.length));
+        if(Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&b-a<=100)for(let i=a+1;i<b;i++)numbers.add(prefix+i);
+      }
+      numbers.add(value);prev=value;rest=rest.slice(next[0].length);
+    }
   }
   return [...numbers];
 }
@@ -88,7 +116,7 @@ function propose(text,number,records,refs){
   for(const {source,scope,explicit} of scopedSentences(text)){
     if(number&&scope.length&&!scope.includes(number.toUpperCase()))continue;
     const ambiguous=new Set(scope).size>1;
-    const labels=ambiguous?[]:refs(source,number.toUpperCase());
+    const labels=ambiguous?[]:refs(referenceText(source),number.toUpperCase());
     const add=(panel,ref)=>{if(out.length>=24||source.length>900)throw Error('请按图拆分长段落 / Split the results by figure or sentence');
       const row=entry(panel,source,suggest(source),ref);out.push(row);return row;};
     if(!labels.length){add('','');continue;}
@@ -147,7 +175,10 @@ function scopePlan(plan,includeShared=false){
   const keep=scopes=>!scopes.length||scopes.includes(number)&&(includeShared||scopes.length===1);
   const old=scopedSentences(p.results),selected=old.filter(item=>keep(item.scope));
   const excluded=new Set(old.filter(item=>!keep(item.scope)).map(item=>item.source));
-  const allowed=source=>keep(figureScopes(source))&&!excluded.has(source);
+  // Older plans may have split an abbreviated supplemental reference across
+  // rows. Do not let a fragment re-enter the export through the row text.
+  const allowed=source=>keep(figureScopes(source))&&!excluded.has(source)&&
+    (!p.results.includes(source)||selected.some(item=>item.source.includes(source)));
   p.rows=p.rows.filter(row=>{
     const source=sentences(row.source);
     if(!source.length||source.every(allowed))return true;
@@ -317,7 +348,7 @@ function mount(host){
   const head=el('header'),nav=el('nav'),body=el('div','','rs-body'),foot=el('footer'),status=el('div');
   status.id='researchStatus';status.setAttribute('role','status');dialog.setAttribute('aria-labelledby','researchTitle');
   dialog.append(head,nav,body,foot);
-  let plan,base,identity,records,tab,dirty=false,busy=false,epoch=0,projectId;
+  let plan,base,identity,records,tab,dirty=false,busy=false,epoch=0,projectId,sourceDraft;
   function touch(){dirty=true;status.textContent=t('规划尚未保存','Unsaved plan');}
   function current(){if(!dialog.open||identity!==host.snapshot()||!host.ready())throw Error(t('工程已变化，请关闭后重新打开。','The project changed. Close and reopen.'));}
   function save(){
@@ -335,12 +366,15 @@ function mount(host){
       button(t('放弃修改并关闭','Discard and close'),()=>dialog.close(),'researchDiscard'));
   }
   dialog.oncancel=e=>{e.preventDefault();dismiss();};
-  dialog.onclose=()=>{epoch++;body.replaceChildren();records=base=identity=plan=null;};
+  dialog.onclose=()=>{epoch++;body.replaceChildren();records=base=identity=plan=sourceDraft=null;};
   const headings=()=>[t('结果与面板','Results & panels'),t('三项复核','Review'),t('投稿材料','Materials'),t('分享副本','Share')];
   async function open(start){
     if(dialog.open)return;
     by('projectMenu').open=false;
     const session=++epoch;dirty=false;busy=true;tab=start;
+    // Drafts survive switching tabs, but never silently select tables or
+    // carry over original blot references into another editing session.
+    sourceDraft={picked:new Set(),notes:new Map(),blots:new Set(),blotRefs:new Map()};
     head.replaceChildren();const title=el('h2',t('科研规划与复核','Plan & review figures'));title.id='researchTitle';
     const close=el('button',t('关闭','Close'));close.id='researchClose';close.onclick=dismiss;
     head.append(title,close);nav.replaceChildren();body.replaceChildren();foot.replaceChildren(status);
@@ -524,17 +558,21 @@ function mount(host){
     const hasShared=!!plan.number.trim()&&[plan.results,...plan.rows.map(r=>r.source)].some(x=>sentences(x).some(s=>{
       const ids=figureScopes(s);return ids.length>1&&ids.includes(plan.number.trim().toUpperCase());
     }));
+    const excluded=el('p','','rs-warn');
     const refresh=()=>{
       const selected=scopePlan(plan,mixed.checked);
       notice.textContent=(selected.number?t('图 ','Fig. ')+selected.number:t('未限定图号','All figures'))+' · '+selected.rows.length+t(' 项，预览将导出的原句',' entries · preview exported text');
       planPreview.textContent=selected.results;planPreview.style.whiteSpace='pre-wrap';
+      const count=sentences(plan.results).length-sentences(selected.results).length;
+      excluded.textContent=count>0?t('已排除其他图或跨图原句 ','Other or mixed-figure excerpts excluded · ')+count:'';
+      excluded.hidden=count===0;
     };
     mixed.onchange=refresh;planScope.append(notice);
     if(hasShared){
       const label=el('label','','rs-confirm');label.append(mixed,el('span',t('同时导出与其他图共用的原句（请先核对）','Include mixed-figure excerpts after checking them')));
       planScope.append(label);planScope.open=true;
     }
-    planScope.append(planPreview);transfer.append(planScope);refresh();
+    planScope.append(planPreview);transfer.append(excluded,planScope);refresh();
     options.append(button(t('导出规划','Export plan'),()=>json(exportPlan(plan,records,projectId,mixed.checked),'figure-evidence.json'),'researchExport'),
       button(t('导入规划','Import plan'),()=>{pick.value='';pick.click();},'researchImport'),pick);
     const proposed=el('div');
@@ -563,28 +601,39 @@ function mount(host){
       button(t('保存图注草稿','Save legend draft'),()=>host.download(new Blob([text.value],{type:'text/plain;charset=utf-8'}),'figure-legend-draft.txt'),'researchSaveLegend'));
     body.append(draft);
     const source=el('article','','rs-card');
-    source.append(el('h3','Source Data'),el('p',t('仅选择要交付的表。文件包含所选面板当前绘图表的全部单元格、组名与统计结果，可能含标识符。请先核对共享授权。','Select tables explicitly. All plotted table cells, including identifiers, groups and results for the chosen panels are included. Check permission first.')));
-    const picked=new Set(),notes=new Map(),blots=new Map();
+    source.id='researchDataSection';source.tabIndex=-1;
+    source.append(el('h3',t('导出源数据 · Source Data','Export source data')),
+      el('p',t('仅勾选允许共享的表。包含绘图表所有单元格、标识符、组名与统计结果。Excel 还含独立单位、重复结构和所填说明。','Select only tables approved for sharing. Includes all plotted cells, identifiers, groups and statistics. Excel also includes the unit, replication and your notes.')));
+    const {picked,notes,blots,blotRefs}=sourceDraft;
     const profile=base.state.submissionProfile;
     if(profile)source.append(el('p',[profile.name,profile.source,profile.checkedOn,profile.notes].filter(Boolean).join(' · ')));
     const scope=el('p');scope.id='researchScope';source.append(scope);
     function previewScope(){
       const selected=records.filter(r=>picked.has(r.id));
-      scope.textContent=t('工作表预览','Worksheet preview')+' · Fig '+(plan.number||'1')+' · '+selected.map(r=>(r.label||r.id)+' ('+(r.table.length-1)+' × '+r.table[0].length+')').join(' / ')+
+      scope.textContent=t('工作表预览','Worksheet preview')+' · Fig '+(plan.number||'1')+' · '+(selected.length?selected.map(r=>(r.label||r.id)+' ('+(r.table.length-1)+' × '+r.table[0].length+')').join(' / '):t('未勾选表','No tables selected'))+
         (blots.size?' · Blots ('+blots.size+')':'');
+    }
+    function replication(r){
+      const row=plan.rows.find(y=>y.panel===r.id);
+      return {text:row?.unit||'',verified:!!row?.unit&&bindingVerified(plan,row,r)};
     }
     for(const r of records.filter(x=>x.table)){
       const line=el('label','','rs-confirm'),ck=el('input');ck.type='checkbox';ck.disabled=r.pending;ck.dataset.source=r.id;
-      const note=el('input');note.maxLength=160;note.placeholder=t('单位或数据说明（选填，写入 Excel）','Units / notes for Excel (optional)');note.hidden=true;
+      ck.checked=picked.has(r.id);
+      const note=el('input');note.maxLength=160;note.placeholder=t('测量单位或数据说明（选填，写入 Excel）','Measurement units / notes for Excel (optional)');note.hidden=!ck.checked;note.value=notes.get(r.id)||'';
       note.setAttribute('aria-label',note.placeholder);note.oninput=()=>notes.set(r.id,note.value);
-      ck.onchange=()=>{if(ck.checked)picked.add(r.id);else picked.delete(r.id);note.hidden=!ck.checked;previewScope();};
-      line.append(ck,el('span',r.title+' · '+(r.table.length-1)+t(' 行',' rows')+' · '+r.table[0].join(' / ')+(r.pending?t(' · 待更新',' · Pending'):'')));source.append(line,note);
+      const unit=replication(r),description=el('p',t('独立单位与重复结构 · ','Independent unit and replication · ')+
+        (unit.text?(unit.text+(unit.verified?'':t('（待核对）',' (review needed)'))):t('未填写，可在“结果与面板”补充','Not specified. Add in Results & panels.')));
+      description.hidden=!ck.checked;
+      ck.onchange=()=>{if(ck.checked)picked.add(r.id);else picked.delete(r.id);description.hidden=note.hidden=!ck.checked;previewScope();};
+      line.append(ck,el('span',r.title+' · '+(r.table.length-1)+t(' 行',' rows')+' · '+r.table[0].join(' / ')+(r.pending?t(' · 待更新',' · Pending'):'')));source.append(line,description,note);
     }
     for(const r of records.filter(x=>x.wb)){
       const line=el('label','','rs-confirm'),ck=el('input'),ref=el('input');
-      ck.type='checkbox';ck.disabled=r.pending;ref.hidden=true;ref.maxLength=200;
+      ck.type='checkbox';ck.disabled=r.pending;ck.dataset.blot=r.id;ck.checked=blots.has(r.id);ref.hidden=!ck.checked;ref.maxLength=200;
+      ref.value=blotRefs.get(r.id)||'';ref.oninput=()=>blotRefs.set(r.id,ref.value);
       ref.placeholder=t('填写未裁剪原膜的交付编号，不写本机路径','Uncropped blot reference, not a local path');ref.setAttribute('aria-label',ref.placeholder);
-      ck.onchange=()=>{ref.hidden=!ck.checked;if(ck.checked)blots.set(r.id,ref);else blots.delete(r.id);previewScope();};
+      ck.onchange=()=>{ref.hidden=!ck.checked;if(ck.checked)blots.add(r.id);else blots.delete(r.id);previewScope();};
       line.append(ck,el('span',r.title+t(' · 原膜索引（不含图片）',' · blot reference only')));source.append(line,ref);
     }
     function selectedPanels(excel=false){
@@ -596,7 +645,7 @@ function mount(host){
         const analysis={};for(const key of ['design','primary_test','primary_estimand','multiplicity','experimental_unit_column','group_n','group_order','scope'])if(a[key]!=null)analysis[key]=a[key];
         if(r.annotation)analysis.annotation=r.annotation;
         const p=base.project.panels.find(p=>p.id===r.id);
-        const extra=excel?{notes:notes.get(r.id)||'',unit:p.recipe?.subject||'',measures:[p.recipe?.value].filter(Boolean)}:{};
+        const extra=excel?{notes:notes.get(r.id)||'',unit:p.recipe?.subject||'',replication:replication(r),measures:[p.recipe?.value].filter(Boolean)}:{};
         return {id:r.id,label:r.label,revision:r.revision,tableKey:r.key,rows:r.table,analysis,...extra};
       });
     }
@@ -605,18 +654,21 @@ function mount(host){
     if(records.some(x=>x.table))controls.append(button(t('下载已选数据与分析 JSON','Save selected data & analyses'),()=>json({schema:'figure-studio-source-data/1',panels:selectedPanels()},'figure-source-data.json'),'researchSources'));
     if(records.some(x=>x.table||x.wb))controls.append(button(t('导出本图 Excel 与索引','Export figure workbook'),()=>{
       const panels=selectedPanels(true),refs=records.filter(r=>blots.has(r.id)).map(r=>{
-        const ref=blots.get(r.id).value.trim();
+        const ref=(blotRefs.get(r.id)||'').trim();
         if(!ref||/[\\/]/.test(ref))throw Error(t('请填写原膜编号，不含路径。','Enter the blot reference without a path.'));
         return {label:r.label||r.id,ref,revision:r.revision};
       });
       return host.download(StudioDelivery.workbook(panels,plan.number,refs),'figure-source-data.xlsx');
     },'researchWorkbook','primary'));else source.append(el('p',t('当前图中没有绑定数据表。','No bound tables.')));
     source.append(controls);
-    body.append(source);
+    if(records.some(x=>x.table||x.wb)){
+      source.append(el('p',t('切换上方标签会保留勾选与说明。关闭前请导出，保存规划不含本次勾选和备注。','Selections and notes persist across tabs. Export before closing. Saving the plan does not save these selections or notes.')));
+      body.prepend(source);
+    }else body.append(source);
   }
   const memory={};
   function share(){
-    if(memory.owner!==projectId){memory.owner=projectId;memory.packet=null;}
+    if(memory.owner!==projectId){memory.owner=projectId;memory.packet=memory.merge=null;}
     const inv={...inventory(base),...host.inventory()},card=el('article','','rs-card');
     const counters=el('div','','rs-stats');
     card.append(el('h3',t('完整工程包含的内容','Inside the full project')));
@@ -646,7 +698,13 @@ function mount(host){
         const choose=el('details');choose.append(el('summary',t('选择需要固定到背景的文字','Choose labels to flatten')));
         const next=new Set(flatten);
         result.labels.forEach((label,i)=>{
-          const line=el('label','','rs-confirm'),ck=el('input');ck.type='checkbox';ck.onchange=()=>ck.checked?next.add(result.retained[i]):next.delete(result.retained[i]);line.append(ck,el('span',label));choose.append(line);
+          const line=el('label','','rs-confirm'),ck=el('input');ck.type='checkbox';
+          ck.onchange=()=>{
+            if(ck.checked)next.add(result.retained[i]);else next.delete(result.retained[i]);
+            ok.checked=false;ok.disabled=download.disabled=true;
+            status.textContent=t('固定文字已调整。请重新生成并比对画面后再确认。','Text selection changed. Rebuild and compare before confirming.');
+          };
+          line.append(ck,el('span',label));choose.append(line);
         });
         choose.append(el('p',t('固定后仍能看见这些字。敏感内容请先回原图删除。','Flattened labels remain visible. Remove sensitive material at source.')),
           button(t('重新生成并比对画面','Rebuild and compare pixels'),()=>prepare(true,next),'recheckShare'));
@@ -656,8 +714,8 @@ function mount(host){
       const consent=el('label','','rs-confirm'),ok=el('input');ok.type='checkbox';ok.id='researchConsent';
       consent.append(ok,el('span',t('已核对画面及文字，允许交付','I checked the figure and text for sharing')));
       const download=button(t('保存分享文件','Save sharing file'),async()=>{
-        current();host.assertReady();if(ok.checked)await host.download(result.blob,result.name);
-      },'researchDownload','primary');download.disabled=true;ok.onchange=()=>download.disabled=!ok.checked;
+        current();host.assertReady();if(ok.checked&&!ok.disabled)await host.download(result.blob,result.name);
+      },'researchDownload','primary');download.disabled=true;ok.onchange=()=>download.disabled=ok.disabled||!ok.checked;
       info.append(consent,download);out.append(info);status.textContent='';body.scrollTop=body.scrollHeight;
     }
     const controls=el('div','','rs-actions');
@@ -667,7 +725,17 @@ function mount(host){
     StudioDelivery.comments({box:body,records,projectId,t,el,button,save:json,locate:id=>leave(()=>host.focus(id)),current,readPreview:()=>sharingFile(host,false),status,memory});
   }
   for(const [id,index] of [['researchOpen',0],['researchStart',0],['shareOpen',3]])if(by(id))by(id).onclick=()=>open(index);
-  by('researchOpen')?.addEventListener('studio-materials',async()=>{await open(2);by('researchScope')?.scrollIntoView({block:'center'});});
+  const openSources=async event=>{
+    if(dialog.open)return;
+    await open(2);
+    const section=by('researchDataSection');if(!section)return;
+    const boxes=[...section.querySelectorAll('input[data-source],input[data-blot]')];
+    const selected=boxes.find(x=>!x.disabled&&event.detail?.panel===(x.dataset.source||x.dataset.blot))||boxes.find(x=>!x.disabled);
+    (selected||section).focus({preventScroll:true});
+    (selected||section).scrollIntoView({block:'nearest'});
+  };
+  by('researchOpen')?.addEventListener('studio-materials',openSources);
+  doc.addEventListener('studio:open-source-data',openSources);
   by('shareOpen')?.addEventListener('studio-comments',async()=>{await open(3);const box=by('researchNewNotes')?.closest('details');if(box){box.open=true;box.scrollIntoView({block:'nearest'});}});
 }
 return {PLAN,EXCHANGE,validate,propose,entry,anchors,bindingVerified,scopePlan,audit,inventory,importPlan,exportPlan,sharingFile,mount};

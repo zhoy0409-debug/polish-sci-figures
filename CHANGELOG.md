@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.14.0 — Figure Studio 0.10.0
+
+- Separate the start view from editing. Choose tables, images or a saved project, then use contextual tools, recent commands and four export shortcuts.
+- Keep interior blanks aligned to sample IDs and retain commas inside a single pasted column. Review pasted changes before recalculation and undo individual draft edits.
+- Preserve linked fluorescence titles, flag exact duplicate planes and fix scale lengths in place. Resume an unapplied draft in the same session.
+- Exclude supplementary-only sentences from main figure plans, keep workbook unit notes, renew consent after a share change and surface conflicting offline comment states.
+
 ## v1.13.0 — Figure Studio 0.9.0
 
 - Retain compatible analysis choices during linked refresh and distinguish primary and displayed methods in legends and source data. Locate experimental unit conflicts by row.

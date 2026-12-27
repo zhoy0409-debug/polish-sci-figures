@@ -156,7 +156,7 @@ await test('mixed CSV and SVG imports recompute every pending Auto target withou
  const f=fixture(),c=f.ctx;await c.importFiles([file('first.svg'),file('second.svg')]);const [first,second]=c.state().order;
  for(const id of [first,second]){c.panel(id).table={rows:[['group','value'],['A','1']]};c.panel(id).recipe={family:'gallery',parameters:{view:'compare'}};}
  c.dataDrafts[second]=[['group','value'],['A','8']];c.dataValidationTimer=null;c.dataPage=0;c.renderDataEditor=()=>{};
- vm.runInContext(source.split('\n').filter(line=>line.startsWith('  function editData(')||line.startsWith('  function stageDataText(')).join('\n'),c);
+ vm.runInContext(source.slice(source.indexOf('  const draftTrails='),source.indexOf('  async function recomputeData('))+'\n'+source.split('\n').find(line=>line.startsWith('  function stageDataText(')),c);
  const pending=c.importFiles([file('replacement.csv','group,value\nA,22'),file('next.svg')],{dataPanelId:first});await until(()=>f.d.getElementById('fileDataImportDialog')?.open);await f.d.getElementById('applyFileDataImport').onclick();await pending;
  const final=c.selectedPanel;c.selected=['e1'];c.elementSelections=[{id:final,vi:0,keys:['e1']}];c.panelSelection=[final];assert.equal(c.panel(final).name,'next.svg');
  for(let step=0;f.timers.size&&step<20;step++){const [id,fn]=f.timers.entries().next().value;f.timers.delete(id);await fn();}
