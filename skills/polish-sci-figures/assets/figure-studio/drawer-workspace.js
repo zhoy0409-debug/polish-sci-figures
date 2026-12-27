@@ -197,16 +197,17 @@ const StudioDrawerWorkspace=(()=>{
       menu.id='drawerQuickMenu';more.setAttribute('aria-controls',menu.id);more.setAttribute('aria-expanded','false');menu.setAttribute('role','group');overflow.append(more,menu);quickBar.insertBefore(overflow,view);overflow.hidden=true;
       const secondary=[node('quickImportFiles'),node('boxSelect'),node('contextColorAction'),node('contextImageActions'),node('quickAlignmentToggle')?.closest('.quick-tool-group'),quickBar.querySelector('.quick-object-group'),node('quickDelete')].filter(Boolean).map(n=>{const marker=doc.createComment('toolbar '+n.id);n.before(marker);return{n,marker};});
       function setMore(open){quickBar.classList.toggle('drawer-more-open',open);more.setAttribute('aria-expanded',String(open));if(open){const r=more.getBoundingClientRect(),width=Math.min(240,win.innerWidth-24),top=r.bottom+6;menu.style.width=width+'px';menu.style.left=Math.max(12,Math.min(r.left,win.innerWidth-width-12))+'px';menu.style.top=top+'px';menu.style.maxHeight=Math.max(80,win.innerHeight-top-12)+'px';}}
-      let compact=null,roomy=null;
+      let compact=null,roomy=null,showImport=null;
       // Keep import and box selection visible when they fit. Move original
       // controls, so their handlers and keyboard behaviour stay identical.
       function reflowQuick(){
         const width=quickBar.clientWidth,next=width<1200,room=width>=830;
-        if(next===compact&&room===roomy)return;
-        compact=next;roomy=room;setMore(false);overflow.hidden=!compact;
+        const directImport=width>=390;
+        if(next===compact&&room===roomy&&directImport===showImport)return;
+        compact=next;roomy=room;showImport=directImport;setMore(false);overflow.hidden=!compact;
         quickBar.classList.toggle('drawer-quick-compact',compact);
         for(const {n,marker}of secondary){
-          if(compact&&!(roomy&&['quickImportFiles','boxSelect'].includes(n.id)))menu.append(n);
+          if(compact&&!(showImport&&n.id==='quickImportFiles')&&!(roomy&&n.id==='boxSelect'))menu.append(n);
           else marker.after(n);
         }
       }

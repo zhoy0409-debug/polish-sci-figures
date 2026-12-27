@@ -219,9 +219,11 @@ body.studio-drawers>header .toolbar{width:100%;max-width:100%;flex-wrap:wrap;jus
   #projectStart .project-start-actions button:active{transform:scale(.99)}
 }
 @media(min-width:751px){
-  .workspace.studio-drawer-shell:has(>main>#projectStart:not([hidden])){grid-template-columns:0 0 minmax(0,1fr) 0 0!important}
+  /* Preserve the layout below the start screen. Closing it must not move
+     Import between the toolbar and More while a click is in progress. */
+  .workspace.studio-drawer-shell:has(>main>#projectStart:not([hidden])){position:relative}
   .studio-drawer-shell:has(>main>#projectStart:not([hidden]))>:is(.inspector,.navigator,.workspace-splitter){visibility:hidden}
-  .studio-drawer-shell>main:has(>#projectStart:not([hidden])){grid-column:3;position:relative}
+  .studio-drawer-shell>main:has(>#projectStart:not([hidden])){position:static}
   .studio-drawer-shell>main>#projectStart:not([hidden]){position:absolute;inset:0;z-index:8;padding:clamp(22px,5vh,60px) 6%}
   .studio-drawer-shell>main:has(>#projectStart:not([hidden]))>:is(.canvas-tools,#viewport,.status){visibility:hidden}
   .studio-drawer-shell>main:has(>#viewport.is-file-drop)>#projectStart:not([hidden]){box-shadow:inset 0 0 0 3px var(--fs-accent)}
