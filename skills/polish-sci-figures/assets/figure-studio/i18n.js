@@ -692,6 +692,7 @@ const StudioI18n = (() => {
   };
   Object.assign(en,{
     "结果小数位无效": "Invalid number of decimal places for results.",
+    "继续编辑 WB 草稿": "Resume WB draft",
     "还原共用表格": "Reset shared table",
     "保留旧行 ": "Old rows kept ",
     "已替换整表 · ": "Full replacement · ",

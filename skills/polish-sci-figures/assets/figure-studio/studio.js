@@ -7804,7 +7804,7 @@ if (typeof document !== 'undefined') (async () => {
     try{
       if(record.archived){
         if(localStorage.getItem(recentKey)===record.id)localStorage.removeItem(recentKey);
-      }else if(record.payload.project.panels.some(p=>p.provenance!=='blank-canvas')||record.payload.state.overlays?.length||record.payload.state.researchPlan){
+      }else if(record.payload.wbDraft||record.payload.project.panels.some(p=>p.provenance!=='blank-canvas')||record.payload.state.overlays?.length||record.payload.state.researchPlan){
         localStorage.setItem(recentKey,record.id);
       }
       startStamp='';
@@ -7863,6 +7863,7 @@ if (typeof document !== 'undefined') (async () => {
     // Keep the home flow separate from export and editing commands.
     start.hidden=!!resourcePreviewDraft?.showing||welcomeDismissed||!!state().overlays?.length||!!state().alignmentGuides?.length||!state().order.every(id=>panel(id).provenance==='blank-canvas'&&!Object.values(state().panels[id].insertedElements||{}).some(records=>records.length));
     $('startTemplates').disabled=!localEngine;
+    if($('startBlot'))$('startBlot').textContent=T(wbDraftKey?'继续编辑 WB 草稿':'WB 条带组图');
     $('startEngineNote').hidden=!!localEngine;
     if(typeof renderContinue==='function')renderContinue(start);
   }
