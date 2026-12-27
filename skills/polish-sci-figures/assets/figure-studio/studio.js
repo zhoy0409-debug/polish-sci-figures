@@ -6403,8 +6403,11 @@ if (typeof document !== 'undefined') (async () => {
       let reviewed=null,goToCell=null;
       const apply=action('confirmLinkedUpdate',external?StudioDataSources.text.repeat():localText('预览重算结果','Preview recalculation'),async()=>{
         if(goToCell){
-          box.addEventListener('close',()=>{if(project===owner&&selectedPanel===id&&state()===base)focusDataError(goToCell);},{once:true});
-          return;
+          // Finish native dialog focus restoration before selecting the duplicate.
+          // A deferred close listener can steal focus back after the next user action.
+          box.close();
+          if(project===owner&&selectedPanel===id&&state()===base&&serial===dataSerial)focusDataError(goToCell);
+          return false;
         }
         if(dataBusy||blocked.length)return;
         if(reviewed){
