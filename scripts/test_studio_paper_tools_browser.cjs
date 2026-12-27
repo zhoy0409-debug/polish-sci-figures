@@ -134,7 +134,7 @@ function fixture(){
     assert.deepEqual(inverted.project.panels[0].table,saved.project.panels[0].table);
     await page.locator('#undo').click();assert.deepEqual((await H.save(page)).state,saved.state);
     await open('openPanelTemplates');
-    await dialog.locator('input').fill('My grid');await page.locator('#paperSaveTemplate').click();
+    await dialog.locator('#paperTemplateName').fill('My grid');await page.locator('#paperSaveTemplate').click();
     assert.equal(await page.locator('#paperTemplate option:checked').innerText(),'My grid');
     await close();
     await open('openPanelTemplates');await page.locator('#paperTemplate').selectOption({label:'My grid'});await close();

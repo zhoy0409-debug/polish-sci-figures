@@ -147,6 +147,7 @@ SUPPORT_FILES = (
     'scripts/prepare_real_image_regression.py',
     'scripts/evaluate_scientific_images.py',
     'scripts/benchmark_image_screening.py',
+    'scripts/audit_rendered_pdf.py',
     'scripts/audit_private_image_corpus.py',
     'scripts/test_private_raster_api.py',
     'scripts/prepare_axis_real_data_qa.py',

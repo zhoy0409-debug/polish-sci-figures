@@ -339,7 +339,7 @@ const StudioPaperTools=(()=>{
           }catch(e){showError(e);}
         }
         menu.onchange=()=>{retain=false;resetOrder();};
-        const saveName=el('input');saveName.maxLength=48;saveName.placeholder=t('模板名称','Template name');
+        const saveName=el('input');saveName.id='paperTemplateName';saveName.maxLength=48;saveName.placeholder=t('模板名称','Template name');
         const roleList=el('textarea'),style=el('select');
         roleList.id='paperRoleNames';roleList.maxLength=1000;roleList.rows=2;
         roleList.placeholder=t('如 全景，局部，定量','e.g. Overview, Detail, Quantification');

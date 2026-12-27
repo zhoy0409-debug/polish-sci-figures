@@ -216,6 +216,10 @@
     const items=el('ol','captionResults');
     let owner,entries=[],language,busy=false,serial=0,edited=false,lastState,lastData,sequence=0;
     let cached=null,undoImport=null,localBefore=null;
+    // The linked-table preview only needs IDs from the open review log.
+    // Do not copy reviewer text, private notes or replies into project data.
+    host.bindReviewReferences?.(ids=>owner!==host.captionProject()||edited?[]:entries.filter(entry=>
+      (entry.bound??entry.before).some(panel=>ids.includes(panel.id))).map(entry=>entry.id));
     const nextId=()=>{
       if(sequence>=99999999)throw Error(t('返修编号已用尽，请新建返修记录。','No revision numbers left. Start a new log.'));
       return 'R'+(++sequence);

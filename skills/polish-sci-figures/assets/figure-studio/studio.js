@@ -282,7 +282,7 @@ function validateState(state, project) {
     if(s?.contentBackgrounds!==undefined){if(!s.contentBackgrounds||typeof s.contentBackgrounds!=='object'||Array.isArray(s.contentBackgrounds))throw Error('图形缩放参数无效');for(const [vi,keys]of Object.entries(s.contentBackgrounds))if(!p.variants[vi]||!Array.isArray(keys)||keys.length>10000||keys.some(k=>!/^e\d+$/.test(k)))throw Error('图形缩放参数无效');}
     if(s?.label?.stretch!==undefined&&(!Number.isFinite(s.label.stretch)||s.label.stretch<1e-6||s.label.stretch>1e6))throw Error('图号参数无效');
     if(s?.statistics!==undefined)validateStatistics(s.statistics);
-    if(s?.comparisonOrigin!==undefined&&(typeof s.comparisonOrigin!=='string'||!/^panel-\d{1,10}$/.test(s.comparisonOrigin)))throw Error('比较来源无效 / Invalid comparison origin');
+    if(s?.comparisonOrigin!==undefined&&(typeof s.comparisonOrigin!=='string'||!/^panel-\d{1,10}$/.test(s.comparisonOrigin)))throw Error('比较来源无效');
     if(s?.heatmapLabels!==undefined)validateHeatmapLabels(s.heatmapLabels);
     if(s?.heatmapPalette!==undefined)validateHeatmapPalette(s.heatmapPalette);
     if(s?.methodChoice&&(!['primary_test','sensitivity_test'].includes(s.methodChoice.key)||!Number.isFinite(p.analysis?.[s.methodChoice.key]?.p_value)||typeof s.methodChoice.reason!=='string'||s.methodChoice.reason.length>500))throw Error('分析选择无效');
@@ -5914,10 +5914,10 @@ if (typeof document !== 'undefined') (async () => {
       note.textContent=recipe.subject+t(' 为编号列。请确认独立单位、视野或技术重复，编号数不自动用作样本量。',' is the ID column. Verify units, fields and technical repeats. Unique IDs do not establish sample size.');
       info.append(note);
       const problems={missing:t('检查组别、编号和数值','Check group, ID and value'),repeat:t('组内重复编号','Repeated ID within group'),across:t('独立组间编号相同','Shared ID across independent groups'),unpaired:t('未成对编号','Unpaired ID')};
-      for(const input of $('editableData').querySelectorAll('.unit-conflict'))input.classList.remove('unit-conflict');
-      for(const err of errors){
-        for(const row of [err.row,err.first].filter(Boolean))$('editableData').querySelector('[data-row="'+row+'"][data-column="'+err.column+'"]')?.classList.add('unit-conflict');
-      }
+      const invalidCells=new Set();
+      for(const err of errors)for(const row of [err.row,err.first].filter(Boolean))invalidCells.add(row+':'+err.column);
+      for(const input of $('editableData').querySelectorAll('input[data-row]'))
+        input.classList.toggle('unit-conflict',invalidCells.has(input.dataset.row+':'+input.dataset.column));
       let start=0;
       function page(){
         for(const err of errors.slice(start,start+10)){
@@ -6203,6 +6203,8 @@ if (typeof document !== 'undefined') (async () => {
         const mark=annotationRecord(k,p,statisticalAnalysisFor(k,base)),anchors=base.researchPlan?.rows.filter(r=>r.panel===k&&r.source)||[];
         if(mark)put('small',annotationDescription(mark,StudioI18n.language==='en'),line);
         for(const r of anchors)put('small',localText('需重核正文与图注 · ','Recheck Results and legend · ')+r.source,line);
+        const comments=reviewReferences([k,p.comparisonOrigin].filter(Boolean));
+        if(comments.length)put('small',localText('需重核返修意见 · ','Recheck reviewer comments · ')+comments.join(', '),line);
       }
       if(why)blocked.push(k);
     }
@@ -7065,7 +7067,7 @@ if (typeof document !== 'undefined') (async () => {
   $('checkpoint').onclick=()=>{const name=$('versionName').value.trim();if(!name)return say(T('请输入版本名称。'));if(checkpoints.length>=20)return say(T('已保存 20 个版本，请另存工程后继续整理。'));checkpoints.push({name,state:copy(state())});$('versionName').value='';persist();render();learnPreferences();say(T('已保存版本「{0}」',name));};
 
   const libraryIds=new Set();let libraryQueue=Promise.resolve(),libraryRecords=[],presetRecords=[];
-  let paperCapture,paperLocate,paperRefresh,fileReview;
+  let paperCapture,paperLocate,paperRefresh,fileReview,reviewReferences=()=>[];
   if($('panelHandoff'))$('panelHandoff').onclick=guard(openPanelHandoff);
   for(const id of ['openDataRelations','dataRelations'])if($(id))$(id).onclick=guard(openDataRelations);
   function setupQualityWorkspace(){
@@ -7089,6 +7091,7 @@ if (typeof document !== 'undefined') (async () => {
       keptProfile:()=>state().submissionProfile,
       guideFor:id=>StudioSubmissionProfiles.ruleFor(id),describeRule:(r,en)=>StudioSubmissionProfiles.describe(r,en),
       captionProject:()=>project.id,
+      bindReviewReferences:fn=>{reviewReferences=fn;},
       captionState:state,
       captionGeneration:()=>dataSerial,
       downloadText:(value,name)=>download(new Blob([value],{type:'text/plain;charset=utf-8'}),name),

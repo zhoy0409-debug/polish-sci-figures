@@ -22,7 +22,7 @@ author: a
 在编辑器按最终尺寸检查直线和可采样的曲线，需另看复杂路径、转曲与图片内部。Skill 可直接复检 PDF。以下命令从套件根目录运行，报告和预览目录使用新路径。
 
 ~~~sh
-python skills/polish-sci-figures/scripts/audit_rendered_pdf.py final.pdf --out review.json --preview review-pages
+python scripts/audit_rendered_pdf.py final.pdf --out review.json --preview review-pages
 ~~~
 
 报告给出页码、原生文字框坐标和疑似相交路径。原点在页面左下方，单位为 pt。无文字层的页面需人工核对。图片或嵌套对象令检查范围不完整。请同时查看生成的各页预览。
