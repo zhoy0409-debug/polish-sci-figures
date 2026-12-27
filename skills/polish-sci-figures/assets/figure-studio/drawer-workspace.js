@@ -20,7 +20,7 @@ const StudioDrawerWorkspace=(()=>{
     const workspace=doc.querySelector('.workspace'),left=doc.querySelector('.navigator'),right=doc.querySelector('.inspector');if(!workspace||!left||!right)return null;
     const node=id=>doc.getElementById(id),en=()=>adapter.language()==='en',t=(zh,eng)=>en()?eng:zh,labels=[],menus=catalog(adapter.actions);
     const el=(name,cls)=>{const n=doc.createElement(name);if(cls)n.className=cls;return n;},caption=(n,zh,eng)=>{labels.push([n,zh,eng]);return n;},button=(id,zh,eng,run)=>{const b=caption(el('button'),zh,eng);b.type='button';b.id=id;b.onclick=run;return b;};
-    let category='style',view='catalog',active=null,leftView='project',previousLanguage=null,immersive=null;
+    let category='style',view='catalog',active=null,leftView='project',previousLanguage=null,immersive=null,quickKindObserver=null;
     doc.body.classList.add('studio-drawers');workspace.classList.add('studio-drawer-shell');
     const oldLeft=[...left.children],oldRight=[...right.children],leftRail=el('nav','studio-drawer-rail'),rail=el('nav','studio-drawer-rail'),leftBody=el('div','studio-drawer-body'),body=el('div','studio-drawer-body'),bank=el('div','studio-tool-bank'),list=el('div','studio-tool-list'),context=el('div','studio-drawer-context');
     leftRail.setAttribute('aria-label',t('工程抽屉','Project drawers'));rail.setAttribute('aria-label',t('工具抽屉','Tool drawer'));
@@ -202,7 +202,8 @@ const StudioDrawerWorkspace=(()=>{
       // controls, so their handlers and keyboard behaviour stay identical.
       function reflowQuick(){
         const width=quickBar.clientWidth,next=width<1200,room=width>=830;
-        const directImport=width>=390;
+        const editingType=['text','multiple'].includes(quickBar.dataset.selectionKind);
+        const directImport=width>=(editingType?720:390);
         if(next===compact&&room===roomy&&directImport===showImport)return;
         compact=next;roomy=room;showImport=directImport;setMore(false);overflow.hidden=!compact;
         quickBar.classList.toggle('drawer-quick-compact',compact);
@@ -212,6 +213,8 @@ const StudioDrawerWorkspace=(()=>{
         }
       }
       const quickObserver=typeof win.ResizeObserver==='function'?new win.ResizeObserver(reflowQuick):null;quickObserver?.observe(quickBar);win.addEventListener('resize',reflowQuick);win.requestAnimationFrame?.(reflowQuick);
+      quickKindObserver=new win.MutationObserver(reflowQuick);
+      quickKindObserver.observe(quickBar,{attributes:true,attributeFilter:['data-selection-kind']});
       doc.addEventListener('pointerdown',e=>{if(!overflow.contains(e.target))setMore(false);});
       doc.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.isComposing&&e.keyCode!==229&&!e.defaultPrevented&&quickBar.classList.contains('drawer-more-open')){setMore(false);more.focus();e.preventDefault();e.stopPropagation();}});
       menu.addEventListener('click',e=>{if(e.target.closest('button')&&!e.target.closest('input,select'))setMore(false);});
@@ -257,7 +260,7 @@ const StudioDrawerWorkspace=(()=>{
     function refresh(){const language=adapter.language();if(language===previousLanguage)return;previousLanguage=language;for(const [n,zh,eng]of labels){n.textContent=t(zh,eng);if(n.id==='drawerImmersive')n.title=t('隐藏／恢复两侧面板，保留当前视图','Hide / restore side panels, keeping the current view');}updateBar();leftTitle.textContent=leftView==='layers'?t('图层与对象','Layers & objects'):t('工程与版本','Project & versions');if(view==='catalog')openCategory(category);else if(active)title.textContent=en()?menus.find(x=>x.id===active).action.en:menus.find(x=>x.id===active).action.zh;syncNavigation();const toggle=rail.firstElementChild;if(toggle)toggle.title=workspace.dataset.rightOpen==='true'?t('隐藏工具面板','Hide the tool panel'):t('展开工具面板，继续刚才的设置','Show the tool panel and resume your settings');}
     adapter.hierarchy.onReveal=revealControl;
     refresh();openLeft(false);openCategory('style');
-    return {runShortcut,openTool,openCategory,openLeft,prepare,revealControl,refresh,selection,paneFor,menus,bank,roots,destroy(){observer.disconnect();}};
+    return {runShortcut,openTool,openCategory,openLeft,prepare,revealControl,refresh,selection,paneFor,menus,bank,roots,destroy(){quickKindObserver?.disconnect();observer.disconnect();}};
   }
   return {create,catalog,canonical,SEARCH_ONLY};
 })();
