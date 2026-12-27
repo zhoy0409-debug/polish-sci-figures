@@ -41,7 +41,9 @@
     if(r.maxWidth)parts.push(r.minWidth+'–'+r.maxWidth+' mm');
     if(r.maxHeight)parts.push((english?'Height':'高度')+' ≤ '+r.maxHeight+' mm');
     if(r.minDpi||r.maxDpi)parts.push((r.minDpi===r.maxDpi?r.minDpi:r.maxDpi&&r.minDpi?r.minDpi+'–'+r.maxDpi:r.maxDpi?'≤ '+r.maxDpi:'≥ '+r.minDpi)+' dpi');
-    if(r.minText)parts.push((english?'Text ':'字号 ')+(r.maxText?r.minText+'–'+r.maxText:'≥ '+r.minText)+' pt');
+    const main=r.id?.startsWith('nature-main-');
+    if(main)parts.push(english?'Final panel labels a, b, c · bold upright 8 pt':'终稿面板号 a、b、c · 粗体正体 8 pt');
+    if(r.minText)parts.push((main?(english?'Other text ':'其他文字 '):(english?'Text ':'字号 '))+(r.maxText?r.minText+'–'+r.maxText:'≥ '+r.minText)+' pt');
     if(r.fonts)parts.push(r.fonts.join(', '));
     if(r.minLine)parts.push((english?'Line ':'线宽 ')+'≥ '+r.minLine+' pt');
     if(r.maxMB)parts.push('≤ '+r.maxMB+' MB');

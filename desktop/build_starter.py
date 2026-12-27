@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import sys
 
@@ -44,6 +45,11 @@ def build(output: Path) -> Path:
         temporary.unlink()
     write_html(starter_project(), temporary)
     html = temporary.read_text(encoding="utf-8").replace("<body>", '<body data-desktop-starter="true">', 1)
+    example = ROOT / "demo" / "first-figure" / "first-figure.json"
+    if example.is_file():
+        # Kept outside the active project. Only the explicit Try action copies this fixture.
+        fixture = json.dumps(json.loads(example.read_text("utf-8")), ensure_ascii=False).replace("<", "\\u003c")
+        html = html.replace("<header>", '<script type="application/json" id="startExamplePayload">' + fixture + '</script><header>', 1)
     temporary.write_text(html, encoding="utf-8")
     temporary.replace(output)
     return output

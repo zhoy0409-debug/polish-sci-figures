@@ -65,6 +65,64 @@ const values=x=>x.state.order.map(k=>x.project.panels.find(p=>p.id===k).table.ro
     assert(await page.locator('#dataAutoUpdate').isDisabled());
     await page.click('#recomputeData');assert.deepEqual((await H.save(page)).dataDrafts,{});
     const field=page.locator('#editableData input[data-row="1"][data-column="2"]');
+    const swap=async index=>{
+      if(!await page.locator('#panels .panel-button').first().isVisible())await page.click('#drawerLeft-project');
+      await page.locator('#panels .panel-button').nth(index).click();await data();
+    };
+    await field.fill('9.75');await swap(1);
+    assert.equal(await field.inputValue(),'9.75');
+    await cell(2,2).fill('10.5');await swap(0);
+    assert.equal(await cell(2,2).inputValue(),'10.5');
+    await page.click('#dataDraftUndo');assert.equal(await cell(2,2).inputValue(),'10.1');
+    await page.click('#recomputeData');assert(await apply.isEnabled());await page.keyboard.press('Escape');
+    const pending=await H.save(page);
+    await H.loadProject(page,pending);await data();await swap(1);
+    assert.equal(await field.inputValue(),'9.75');
+    await page.click('#discardData');assert.deepEqual((await H.save(page)).dataDrafts,{});
+    const legacy=structuredClone(pending),[firstId,secondId]=legacy.state.order;
+    legacy.dataDrafts[secondId]=structuredClone(legacy.dataDrafts[firstId]);
+    legacy.dataDrafts[secondId][1][2]='9.80';legacy.dataDrafts[secondId][2][2]='10.5';
+    await H.loadProject(page,legacy);await data();
+    assert(await field.isDisabled());await page.click('#reviewLinkedDrafts');
+    const merge=page.locator('#mergeLinkedDrafts');
+    assert(await merge.locator('footer button').isDisabled());
+    await page.keyboard.press('Escape');
+    assert.deepEqual((await H.save(page)).dataDrafts,legacy.dataDrafts);
+    await page.click('#reviewLinkedDrafts');await merge.locator('select').first().selectOption('0');
+    await merge.locator('footer button').click();await merge.waitFor({state:'hidden'});
+    await swap(1);assert.equal(await field.inputValue(),'9.75');assert.equal(await cell(2,2).inputValue(),'10.5');
+    await H.loadProject(page,copy);await data();
+    const short='Control\tA01\t48\nControl\tA02\t38\nTreatment\tB01\t15\nTreatment\tB02\t18';
+    // The picker resolves from its async close event. An existing fifth row
+    // tells us nothing about whether the grid has received the new draft.
+    const waitForPaste=async value=>{
+      await page.locator('#shortPasteDialog').waitFor({state:'detached'});
+      await page.waitForFunction(expected=>document.querySelector('#editableData input[data-row="1"][data-column="2"]')?.value===expected,value);
+    };
+    await block(1,0,short);
+    assert.match(await page.locator('#pasteReplaceTable').innerText(),/Control 12 → 2.*Treatment 12 → 2/);
+    assert.match(await page.locator('#pasteKeepTail').innerText(),/Control 12 → 10.*Treatment 12 → 14/);
+    await shot('short-paste');await page.keyboard.press('Escape');await waitForPaste('9.4');
+    assert.equal(await field.inputValue(),'9.4');assert.deepEqual((await H.save(page)).dataDrafts,{});
+    await block(1,0,short);await page.click('#pasteKeepTail');await waitForPaste('48');
+    await cell(5,2).waitFor();assert.equal(await cell(5,2).inputValue(),'11.2');
+    assert.match(await page.locator('#dataGridNotice').innerText(),/\b20\b/);
+    const kept=(await H.save(page)).dataDrafts[firstId],originalRows=copy.project.panels.find(p=>p.id===firstId).table.rows;
+    assert.deepEqual(kept.slice(1,5),short.split('\n').map(row=>row.split('\t')));
+    assert.equal(kept.length-5,20);assert.deepEqual(kept.slice(5),originalRows.slice(5));
+    await page.click('#dataDraftUndo');assert.equal(await field.inputValue(),'9.4');
+    await block(1,0,short);await page.click('#pasteReplaceTable');await waitForPaste('48');
+    await cell(5,2).waitFor({state:'detached'});
+    await swap(1);assert.equal(await cell(5,2).count(),0);
+    assert.equal(await field.inputValue(),'48');await page.click('#dataDraftUndo');
+    assert.equal(await field.inputValue(),'9.4');
+    await H.loadProject(page,copy);await data();
+    await cell(1,1).fill('C02');
+    await page.click('#recomputeData');await apply.click();
+    await dialog.getByText(/使用相同的编号/).waitFor({timeout:90000});
+    await apply.click();await dialog.waitFor({state:'hidden'});
+    assert(await cell(2,1).evaluate(n=>n===document.activeElement));
+    await H.loadProject(page,copy);await data();
     let calls=0;
     await page.route('**/api/render',route=>{
       if(++calls===2)return route.fulfill({status:400,json:{error:'synthetic failed render'}});
@@ -83,6 +141,11 @@ const values=x=>x.state.order.map(k=>x.project.panels.find(p=>p.id===k).table.ro
     await page.click('#recomputeData');await apply.click();
     await dialog.getByText('确认替换',{exact:true}).waitFor({timeout:240000});
     assert.match(await dialog.innerText(),/变更项/);
+    assert.equal(await dialog.locator('[role=status] .linked-diff').count(),1);
+    assert.doesNotMatch(await dialog.innerText(),/primary_estimand|2\.475000000000/);
+    assert.match(await dialog.innerText(),/95% CI/);
+    assert(await apply.evaluate(b=>{const r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}));
+    await shot('summary');
     await apply.click();
     await dialog.waitFor({state:'hidden',timeout:65000});
     const good=await H.save(page);assert.deepEqual(values(good),['9.75','9.75']);

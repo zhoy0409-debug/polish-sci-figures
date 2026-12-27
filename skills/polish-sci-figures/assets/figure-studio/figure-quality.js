@@ -338,7 +338,13 @@
   function inspect(manifest,settings={}){
     const p=profile(settings),issues=[],items=manifest.items||[],paper=manifest.paper;let findingCount=0;
     if(!paper||!['x','y','width','height'].every(k=>Number.isFinite(paper[k]))||paper.width<=0||paper.height<=0)throw Error('缺少真实画布测量');
-    const add=(code,item,message,extra={})=>{findingCount++;if(issues.length<2000)issues.push({id:code+':'+item.id+':'+findingCount,code,severity:'review',target:item.target||null,message,...extra});};
+    const add=(code,item,message,extra={})=>{
+      findingCount++;if(issues.length>=2000)return;
+      const issue={id:code+':'+item.id+':'+findingCount,code,severity:'review',target:item.target||null,message,...extra};
+      // Keep geometry in the measured output frame, independent of canvas zoom.
+      if(item.box&&['x','y','width','height'].every(k=>Number.isFinite(item.box[k])))issue.bounds={...item.box};
+      issues.push(issue);
+    };
     const coverage=[],scientific=scientificChecks(manifest,add,coverage);
     const texts=[],buckets=new Map(),pairs=new Set(),cell=36;
     let pairLimit=false,comparisons=0;
@@ -347,13 +353,24 @@
       if(b.x<paper.x-.6||b.y<paper.y-.6||b.x+b.width>paper.x+paper.width+.6||b.y+b.height>paper.y+paper.height+.6)add('outside-canvas',item,'内容超出最终画布，请检查是否会被裁切。',{severity:'warning'});
       if(item.kind==='text'&&item.clipped)add('text-clipped',item,'文字被内部裁切边界截断，请定位检查。',{severity:'warning'});
       if(item.kind==='text'){
-        if(p.maxTextPt&&item.sizePt>p.maxTextPt+.05)add('large-text',item,'最终字号 '+item.sizePt.toFixed(1)+' pt，超过设置上限 '+p.maxTextPt+' pt。',{english:'Final text size '+item.sizePt.toFixed(1)+' pt exceeds the '+p.maxTextPt+' pt limit.'});
         const g=p.guide;
+        // Only explicit panel labels receive Nature's separate production rule.
+        // A single 'a' in an axis title or a legend remains ordinary text.
+        const natureLabel=g?.id?.startsWith('nature-main-')&&(item.target?.label===true||item.role==='panel-label');
+        if(natureLabel){
+          const size=Number.isFinite(item.sizePt)?item.sizePt.toFixed(1)+' pt':'—';
+          if(!Number.isFinite(item.sizePt)||Math.abs(item.sizePt-8)>.05||!/^[a-z]$/.test(item.text?.trim())||
+              (item.fontWeight!=null&&item.fontWeight!=='bold'&&!(Number(item.fontWeight)>=700))||
+              (item.fontStyle!=null&&item.fontStyle!=='normal')){
+            add('journal-panel-label',item,'此面板号为 '+size+'。Nature 正刊终稿主图请用 8 pt 粗体正体小写字母。',{
+              english:'Panel label at '+size+'. Use 8 pt bold, upright lowercase letters for final Nature main figures.'});
+          }
+        }else if(p.maxTextPt&&item.sizePt>p.maxTextPt+.05)add('large-text',item,'最终字号 '+item.sizePt.toFixed(1)+' pt，超过设置上限 '+p.maxTextPt+' pt。',{english:'Final text size '+item.sizePt.toFixed(1)+' pt exceeds the '+p.maxTextPt+' pt limit.'});
         if(g?.fonts&&item.family&&!g.fonts.some(f=>f.toLowerCase()===item.family.toLowerCase()))
           add('journal-font',item,'声明字体为 '+item.family+'，请核对指南列出的 '+g.fonts.join(' / ')+'。',{english:'Declared font '+item.family+'. Check against '+g.fonts.join(' / ')+'.'});
-        if(g&&((item.sizePt>=p.minTextPt-.05&&item.sizePt<g.minText-.05)||(!(item.sizePt>p.maxTextPt+.05&&p.maxTextPt)&&item.sizePt>g.maxText+.05)))
+        if(!natureLabel&&g&&((item.sizePt>=p.minTextPt-.05&&item.sizePt<g.minText-.05)||(!(item.sizePt>p.maxTextPt+.05&&p.maxTextPt)&&item.sizePt>g.maxText+.05)))
           add('journal-text',item,'字号不在所选指南范围，请复核。',{english:'Text size is outside the selected guidance.'});
-        if(Number.isFinite(item.sizePt)&&item.sizePt<p.minTextPt-.05)add('small-text',item,`最终字号 ${item.sizePt.toFixed(1)} pt，小于当前阈值 ${p.minTextPt} pt。`,{sizePt:item.sizePt,thresholdPt:p.minTextPt});
+        if(!natureLabel&&Number.isFinite(item.sizePt)&&item.sizePt<p.minTextPt-.05)add('small-text',item,`最终字号 ${item.sizePt.toFixed(1)} pt，小于当前阈值 ${p.minTextPt} pt。`,{sizePt:item.sizePt,thresholdPt:p.minTextPt});
         // Contrast is evaluated only on a measured, opaque uniform background.
         if(item.background&&item.opaque){const ratio=contrast(item.color,item.background);if(ratio!==null&&ratio<p.minContrast)add('text-contrast',item,`文字与已确认背景的对比度 ${ratio.toFixed(2)}，低于 ${p.minContrast}。`,{contrast:ratio,threshold:p.minContrast});}
         const startX=Math.floor(b.x/cell),endX=Math.floor((b.x+b.width)/cell),startY=Math.floor(b.y/cell),endY=Math.floor((b.y+b.height)/cell),neighbours=new Set();
@@ -477,7 +494,10 @@
         // the text can establish its actual background. No assumed white canvas.
         if(text){let previous=node.previousElementSibling;for(let count=0;previous&&count++<12;previous=previous.previousElementSibling){if(['metadata','title','desc','defs'].includes(previous.localName))continue;const previousStyle=view.getComputedStyle(previous);if(previousStyle.display==='none'||previousStyle.visibility==='hidden'||Number(previousStyle.opacity)===0)continue;if(previous.localName!=='rect')break;const bs=view.getComputedStyle(previous),bm=inv.multiply(previous.getScreenCTM()),bb=boxOf(previous);if(Math.abs(bm.b)>1e-6||Math.abs(bm.c)>1e-6||previous.hasAttribute('filter')||bs.filter!=='none'||bs.clipPath!=='none'||Number(previous.getAttribute('rx')||0)>0||Number(previous.getAttribute('ry')||0)>0||Number(bs.opacity)!==1||Number(bs.fillOpacity)!==1)continue;if(bb.x<=box.x&&bb.y<=box.y&&bb.x+bb.width>=box.x+box.width&&bb.y+bb.height>=box.y+box.height){background=rgb(bs.fill);break;}}}
         const geometry={};
-        if(text)geometry.rotated=Math.abs(m.a*m.b)+Math.abs(m.c*m.d)>1e-7;
+        if(text){
+          geometry.rotated=Math.abs(m.a*m.b)+Math.abs(m.c*m.d)>1e-7;
+          if(label)Object.assign(geometry,{role:'panel-label',fontWeight:style.fontWeight,fontStyle:style.fontStyle});
+        }
         else if(!clipped.excluded&&opacity>.4){
           if(stroked&&Number(style.strokeOpacity)*opacity>.4&&style.strokeDasharray==='none'&&parseFloat(style.strokeWidth)>0&&segmentBudget>0){
             const segments=lineGeometry(node,m,scale);

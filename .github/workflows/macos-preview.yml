@@ -9,15 +9,18 @@ on:
         default: both
         options: [both, arm64, x86_64]
   push:
-    branches: [release-v1.14.0, codex/macos-local-preview, codex/skill-suite-1.6.0]
+    branches: [release-v1.15.0, codex/macos-local-preview, codex/skill-suite-1.6.0]
     paths:
       - 'desktop/**'
+      - 'demo/first-figure/**'
       - 'skills/**'
       - 'sci_figures.py'
       - 'scripts/build_release.py'
-      - 'docs/release-notes-v1.14.0.md'
+      - 'docs/release-notes-v1.15.0.md'
       - 'requirements.txt'
       - 'scripts/run_macos_browser_acceptance.py'
+      - 'scripts/test_studio_carbon_helpers.cjs'
+      - 'scripts/test_*_browser.cjs'
       - 'scripts/macos_window_probe.swift'
       - '.github/workflows/macos-preview.yml'
 

@@ -2,6 +2,29 @@
 const assert=require('node:assert/strict');
 const from=name=>require('../skills/polish-sci-figures/assets/figure-studio/'+name+'.js');
 const C=from('figure-caption'),Q=from('figure-quality'),W=from('quality-workspace');
+{
+  const M=from('manuscript-references');
+  const record={id:'panel-1',label:'A',groups:[{name:'Control',n:12},{name:'Treatment',n:12}],
+    estimand:{name:'mean(Treatment) - mean(Control)',estimate:2.475,ci95:[1.948615,3.001385]}};
+  const signed='Fig. 2A · Treatment − Control = 2.48 (95% CI 1.95–3.00)';
+  const opposite='图 2A · Treatment − Control = −2.48（95% 置信区间 −3.00 至 −1.95）';
+  const status=(text,change={})=>C.compare(text,[{...record,...change}],'2').effects[0]?.status;
+  assert.equal(status(signed),'consistent');
+  assert.equal(status('Fig. 2A Treatment − Control = 2.48, 95% confidence interval 1.95 to 3.00.'),'consistent');
+  assert.equal(status(opposite),'mismatch');
+  assert.equal(status(opposite.replace('Treatment − Control','Control − Treatment')),'reversed');
+  assert.equal(status(signed.replace('1.95','1.50')),'mismatch');
+  assert.equal(status(signed.replace('2.48','2.84')),'mismatch');
+  assert.equal(status(signed,{pending:true}),'unverified');
+  assert.equal(status(signed.replace('Treatment − Control','Mean difference')),'unverified');
+  assert.equal(status(signed.replace('Fig. 2A','Fig. 2A–C')),'unverified');
+  assert.equal(status(signed.replace('Fig. 2A','Fig. 3A')),undefined);
+  assert.equal(status(signed.replace('2.48','2.48 mg')),'unverified');
+  assert.equal(status(signed.replace('2.48','2.48e-5')),'unverified');
+  const observed=M.inspect(M.quartoLines(opposite),[record],'2',C);
+  assert.deepEqual(observed.find(x=>x.kind==='mismatch').targets,['panel-1']);
+  console.log('PASS signed two-group mean differences and interval endpoints respect direction, precision and scope');
+}
 const records=['A','B','C','D','E','F'].map((label,i)=>({id:'panel-'+i,label,method:'',pending:false,revision:String(i).repeat(64),groups:[{name:'Control',n:i?8:12}]}));
 assert.deepEqual(C.references('Fig. 2A, B and C','2'),['A','B','C']);
 assert.deepEqual(C.references('图2A、B和C','2'),['A','B','C']);

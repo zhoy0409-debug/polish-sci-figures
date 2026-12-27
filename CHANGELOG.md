@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v1.15.0 — Figure Studio 0.11.0
+
+- Resume a local project or open an isolated example. Keep common actions by the selection, expose full categories on demand and fit the canvas to the available space.
+- Share linked drafts, resolve compatible cell conflicts explicitly, distinguish short replacement from an overlay and check the impact before recalculation.
+- Bind scale geometry and statistical labels to their sources, offer recovery for conflicting edits and preserve nonzero estimates at display precision.
+- Preview crops across channels of the same field, navigate proposed panels by reading order and check explicit two-group estimates and confidence intervals in figure text.
+- Inspect export annotations at higher zoom. Add separate marked PDF previews for possible text overlap, clipping, small type and intersecting paths.
+
 ## v1.14.0 — Figure Studio 0.10.0
 
 - Separate the start view from editing. Choose tables, images or a saved project, then use contextual tools, recent commands and four export shortcuts.

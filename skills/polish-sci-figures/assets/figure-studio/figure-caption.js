@@ -60,11 +60,45 @@
       return prefix+(parts.length?parts.join(english?'. ':'。')+(english?'.':'。'):english?'[Describe the panel and source]':'[补充小图内容与来源]');
     }).join('\n');
   }
+  // Compare only explicit two-group mean differences with a stated direction.
+  // Unit conversion, model identity and alternative estimands require review.
+  function compareEffect(body,panel){
+    if(!/(?:\bmean difference\b|均值差|均数差|95\s*[%％]\s*(?:CI\b|confidence\s+interval\b|置信区间))/i.test(body))return null;
+    const unknown={status:'unverified',label:panel?.label||'',display:''};
+    const e=panel?.estimand;
+    if(panel?.pending||!e||panel.groups.length!==2||!Number.isFinite(e.estimate)||!Array.isArray(e.ci95)||
+        e.ci95.length!==2||!e.ci95.every(Number.isFinite)||e.ci95[0]>e.ci95[1])return unknown;
+    const names=panel.groups.map(g=>g.name);
+    if(names[0]===names[1]||names.some(n=>typeof n!=='string'||!n||n.length>100||/[()\r\n]/.test(n)))return unknown;
+    const order=[names,[names[1],names[0]]].find(([a,b])=>e.name==='mean('+a+') - mean('+b+')'||e.name==='paired mean('+a+' - '+b+')');
+    if(!order)return unknown;
+    const escape=s=>s.replace(/[.*+?^$()|[\]\\]/g,'\\$&');
+    const direction=(a,b)=>new RegExp('(?:^|[^\\p{L}\\d_])(?:mean\\()?'+escape(a)+'\\)?\\s*[-−–减]\\s*(?:mean\\()?'+escape(b)+'\\)?(?![\\p{L}\\d_])','u').test(body);
+    const same=direction(...order),inverse=direction(order[1],order[0]);
+    const original=[e.estimate,...e.ci95],fmt=n=>Number(n.toPrecision(6));
+    unknown.display=order.join(' − ')+' = '+fmt(original[0])+' (95% CI '+fmt(original[1])+' – '+fmt(original[2])+')';
+    if(same===inverse||/(?:adjusted|standardized|standardised|校正|调整后|标准化)/i.test(body))return unknown;
+    const numeric='([+−-]?(?:\\d{1,12}(?:\\.\\d{1,12})?|\\.\\d{1,12}))';
+    const pairs=new RegExp(numeric+'\\s*[（(,，;；]?\\s*95\\s*[%％]\\s*(?:CI\\b|confidence\\s+interval\\b|置信区间)\\s*[:：=＝]?\\s*[\\[(（]?\\s*'+numeric+
+      '\\s*(?:to|至|到|[-–—−,，])\\s*'+numeric+'(?![\\deE%％]|\\.\\d)','gi');
+    const matches=[...body.matchAll(pairs)];
+    if(matches.length!==1)return unknown;
+    const m=matches[0],before=body.slice(0,m.index);
+    if(/[\d.eE%％]$/.test(before)||/[\d]\s*,\s*$/.test(before)||
+        /(?:median|risk ratio|odds ratio|hazard ratio|中位数|风险比|\b(?:HR|OR|RR|SD|SE)\b)/i.test(body))return unknown;
+    const expected=same?original:[-original[0],-original[2],-original[1]];
+    const mismatch=m.slice(1).some((text,i)=>{
+      const value=Number(text.replace('−','-')),precision=(text.split('.')[1]||'').length;
+      const tolerance=.5*10**(-precision)+Number.EPSILON*Math.max(1,Math.abs(expected[i]))*8;
+      return (value*expected[i]<0)||Math.abs(value-expected[i])>tolerance;
+    });
+    return {...unknown,status:mismatch?'mismatch':inverse?'reversed':'consistent'};
+  }
   function compare(line,records,number){
-    const parts=spans(line,number),targets=[],missing=[],ambiguous=[],counts=[];
+    const parts=spans(line,number),targets=[],missing=[],ambiguous=[],counts=[],effects=[];
     // Without an explicit choice, a multi-figure excerpt cannot safely be
     // linked to this canvas, even if two figures have an A and a B.
-    if(parts.some(r=>r.ambiguous))return {labels:[],targets,missing,ambiguous,counts,unassigned:true};
+    if(parts.some(r=>r.ambiguous))return {labels:[],targets,missing,ambiguous,counts,effects,unassigned:true};
     const labels=[...new Set(parts.filter(g=>g.active).flatMap(g=>g.labels))];
     let unassigned=false;
     const unique=new Map();
@@ -78,6 +112,8 @@
       if(!part.active)continue;
       const body=line.slice(part.end,part.stop);
       const panel=part.labels.length===1&&!part.ambiguous&&unique.get(part.labels[0]);
+      const effect=compareEffect(body,panel);
+      if(effect)effects.push(effect);
       let matched=0;
       if(panel&&!panel.pending)for(const g of panel.groups){
         const name=g.name.replace(/[.*+?^$()|[\]\\]/g,'\\$&');
@@ -89,7 +125,7 @@
       }
       if(part.ambiguous||matched<(body.match(/\b[nN]\s*[=＝]\s*\d+/g)||[]).length)unassigned=true;
     }
-    return {labels,targets,missing,ambiguous,counts,unassigned};
+    return {labels,targets,missing,ambiguous,counts,effects,unassigned};
   }
   const SCHEMA='figure-studio-revisions/1',MAX_BYTES=8*1024*1024;
   const newUid=()=>globalThis.crypto?.randomUUID?.()||require('node:crypto').randomUUID();
@@ -192,7 +228,7 @@
       const n=el(tag,id,parent);n.textContent=t(zh,en);translations.push([n,zh,en]);return n;
     }
     named('summary','','图注、正文与返修','Legends, text & revisions');
-    named('p','','输入图号并每行粘贴一条意见。仅对图号和面板归属明确的分组核对样本量。请人工确认含义、检验与单位。','Enter a figure number and one comment per line. Counts require an unambiguous panel and group. Verify meaning, tests and units manually.');
+    named('p','','每行一条。按面板核对组样本量、明确写出两组相减方向的均值差与 95% CI。检验、单位与其他结果请人工核实。','One item per line. Checks group counts and explicit two-group mean differences with 95% CI by panel. Verify tests, units and other results manually.');
     const zh=named('button','captionZh','中文草稿','Chinese draft'),en=named('button','captionEn','英文草稿','English draft');
     const output=el('textarea','captionDraft');output.readOnly=true;output.rows=3;output.hidden=true;output.setAttribute('aria-label','图注草稿 / Caption draft');
     const figure=el('input','captionNumber',named('label','','图号（可选，例如 2 或 S1）','Figure number (optional, e.g. 2 or S1)'));figure.maxLength=8;
@@ -289,6 +325,14 @@
         if(match.ambiguous.length)info('图号重复 '+match.ambiguous.join(', '),'Duplicate labels · '+match.ambiguous.join(', '));
         if(match.unassigned)info('有跨图或不能唯一归属的引用或样本量，请人工核实。','Some references or counts cannot be assigned unambiguously. Check manually.');
         if(!redirected)for(const n of match.counts)info(n.label+' · '+n.name+' 样本量不符，文中 '+n.text+'，记录 '+n.record,n.label+' · '+n.name+' count differs. Text '+n.text+', record '+n.record);
+        if(!redirected)for(const effect of match.effects){
+          const names={mismatch:['均值差方向、数值或区间不符','Mean difference or interval mismatch'],
+            reversed:['相减方向相反，按反向核算数值相符，请确认方向','Reversed contrast matches numerically. Confirm direction'],
+            consistent:['均值差和区间与显示精度相符，仍需核实单位','Mean difference and interval match at displayed precision. Verify units'],
+            unverified:['未能核实效应量和区间，请核对分组、方向及来源','Estimate and interval unverified. Check groups, direction and source']};
+          const suffix=effect.display?' · '+effect.display:'';
+          info(names[effect.status][0]+suffix,names[effect.status][1]+suffix);
+        }
         if(now.some(r=>r.pending))info('含草稿或过期统计，未引用该图结果。','Results omitted for pending data or outdated statistics.');
         if(missing.length)info('原小图已移除 · '+missing.join(', '),'Original panel removed · '+missing.join(', '));
         if(redirected)info('图号指向已变化。保留原面板关联，请核对引用。','Reference changed. The original panel link has been kept.');

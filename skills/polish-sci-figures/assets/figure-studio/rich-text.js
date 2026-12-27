@@ -153,7 +153,7 @@ const StudioRichText = (() => {
       sync(target){
         const t=adapter.t;same: {const same=current?.identity===target?.identity;current=target||null;host.hidden=!target;if(!target)break same;const active=document.activeElement===field,start=field.selectionStart,end=field.selectionEnd;
           if(field.value!==target.text)field.value=target.text;if(same&&active)field.setSelectionRange(Math.min(start,field.value.length),Math.min(end,field.value.length));else if(!same)selection=[0,0];field.disabled=!!target.locked;
-          title.textContent=t('字符格式');hint.textContent=t('文字输入自动应用；选中字符设置格式。也可双击画布文字或按 F2 直接编辑。');field.setAttribute('aria-label',t('文字与字符格式'));
+          title.textContent=t('字符格式');hint.textContent=target.bound?'':t('文字输入自动应用；选中字符设置格式。也可双击画布文字或按 F2 直接编辑。');field.setAttribute('aria-label',t('文字与字符格式'));
           status.textContent=target.manual?t('此处为手动显示文字；分析记录中的数值未更改。'):target.statistical?t('统计数值随数据更新。字符格式保留在未变化的文字上。'):'';
           for(const {button,label}of buttons){button.disabled=!!target.locked;button.title=t(label);button.setAttribute('aria-label',t(label));}
         }

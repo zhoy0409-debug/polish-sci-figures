@@ -126,11 +126,17 @@ assert.equal(sandbox.inspectZoom().svg,originalNode);assert.equal(redraws,0);
 const pointerStart=source.indexOf('    svg.onpointerdown=e=>{');
 const pointerEnd=source.indexOf('    svg.onpointermove=',pointerStart);
 assert.ok(pointerStart>=0&&pointerEnd>pointerStart);
+// The pointer handler checks group membership even on an empty canvas.
+// Include the actual lookup in this isolated VM, using the ungrouped state below.
+const groupStart=source.indexOf('  function objectGroupAtTarget(');
+const groupEnd=source.indexOf('  function selectObjectGroup(',groupStart);
+assert.ok(groupStart>=0&&groupEnd>groupStart);
 svg.querySelectorAll=()=>[];svg.classList={add(){}};svg.setPointerCapture=()=>{};
 vm.runInContext(`let original=false,layoutMode=false,boxSelect=true,marquee=null,selectionAfterMarquee=false,selectedAlignmentGuide=null;
   const drawAlignmentGuides=()=>{},renderAlignmentGuideControls=()=>{},chooseBehind=()=>false;
   const viewport=$('viewport');viewport.classList={add(){}};
   const canvasPoint=()=>({x:.5,y:.5}),state=()=>({overlays:[]}),screenRect=el=>el.getBoundingClientRect();
+  ${source.slice(groupStart,groupEnd)}
   ${source.slice(source.indexOf('    const beginMarquee='),source.indexOf('    const stopMarqueeFeedback='))}
   ${source.slice(pointerStart,pointerEnd)}
   globalThis.inspectMarquee=()=>marquee;

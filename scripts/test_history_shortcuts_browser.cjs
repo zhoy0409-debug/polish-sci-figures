@@ -11,7 +11,7 @@ const url=H.localUrl(process.argv[2]),out=path.resolve(process.argv[3]);assert(!
     await page.goto(url);await page.waitForFunction(()=>document.body.inert===false&&!!document.getElementById('save'));await H.dismiss(page);
     const irisFile=path.join(H.ROOT,'.cache/axis-real-data-qa/iris-axis-project.json');
     if(fs.existsSync(irisFile)){await H.loadProject(page,H.publicIris());report.publicIris150=true;}
-    else{await H.newProject(page,'PUBLIC shortcut regression');report.publicIris150=false;}
+    else{await H.newProject(page,'PUBLIC shortcut regression');await H.dismiss(page);report.publicIris150=false;}
     const source=await save('original.json');
     await H.revealTool(page,'quickInsertText');await page.locator('#quickInsertText').click();await page.locator('#artboard').click({position:{x:150,y:100}});
     const editor=page.locator('.canvas-text-editor');await editor.waitFor({state:'visible'});await editor.fill('实验组');await page.locator('#viewport').click({position:{x:12,y:12}});await editor.waitFor({state:'hidden'});
