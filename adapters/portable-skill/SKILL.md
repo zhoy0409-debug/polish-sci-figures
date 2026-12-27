@@ -11,9 +11,13 @@ At handoff, distinguish charts with data and recipes from editable vector object
 
 ## Start with the research task
 
+Read the supplied project and supporting files first. Use confirmed evidence directly and ask only about gaps that affect the result. For a local edit, continue from **Open project** at the affected panel. New work can start with **Plot data** or **Import images**. The guide is optional.
+
 When asked to plan a figure from Results, state the question and map each panel to a specific excerpt, supporting data or image, role and independent unit. A vacant slot is preferable to invented evidence. Follow the [research workflow](suite/docs/research-workflow.md). For an existing project use `python suite/sci_figures.py project-ops evidence figure.json --results results.txt --figure 2 --out proposed.json` and preview the proposal in **Project → Plan & review figures → Materials**. Node.js 18+ is required only for this command.
 
-For revised data, compare counts, effect estimates, uncertainty, tests and changed annotations across related panels. For a reviewer request, retain its ID, actual modifications and before/after locations. Never mark planned work complete. Save review notes separately. Distinguish full recovery projects from reviewed PNG previews, editable text copies and the explicitly selected tables containing source data.
+For revised data, check blank rows and sample IDs after pasting. Compare counts, estimates, uncertainty, tests and annotations across linked panels. Review automatic and manually edited titles when renaming fluorescence fields or channels. For a reviewer request, preserve its ID, original quote, changes and before/after locations. Save review notes separately and resolve conflicting statuses before merging.
+
+In **Export**, choose the requested image, submission settings, source workbook or sharing copy. Verify selected tables, independent units, replication and measurement units. Preview main and supplementary excerpts before exporting a plan. Rebuild an editable copy after changing the labels to flatten. Check visible identifiers. Keep the full recovery project separate.
 
 ## Start from the user's data
 
@@ -67,7 +71,7 @@ The check runs in the host's Python environment and does not upload images to a 
 
 ## Deliver editable outputs
 
-For desktop editing, use [Figure Studio Setup for Windows 10/11 x64](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.13.0/polish-sci-figures-Studio-0.9.0-Setup-x64.exe). Double-click Setup and open Figure Studio from the desktop or Start menu to work offline. For help installing or invoking the AI package, use the [Claude and Codex guide](https://github.com/zhoy0409-debug/polish-sci-figures/blob/main/docs/platform-installation.en.md).
+For desktop editing, use [Figure Studio Setup for Windows 10/11 x64](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.14.0/polish-sci-figures-Studio-0.10.0-Setup-x64.exe). Double-click Setup and open Figure Studio from the desktop or Start menu to work offline. For help installing or invoking the AI package, use the [Claude and Codex guide](https://github.com/zhoy0409-debug/polish-sci-figures/blob/main/docs/platform-installation.en.md).
 
 Generate an editable project from the reviewed SVG or data bundle. In Figure Studio, choose **Project → Open project** and select the JSON. Add the standalone HTML when browser editing is also requested.
 

@@ -30,7 +30,7 @@ const StudioDelivery=(()=>{
   function entries(panels,number,blots=[]){
     if(!panels.length&&!blots.length)throw Error('请先勾选内容 / Select content first');
     const title='Fig '+(String(number||'').replace(/[^a-z0-9._-]/gi,'').slice(0,22)||'1');
-    const index=[row(['Figure','Panel','Data range','Analysis unit','Design','Primary test','Primary P','Annotation method','Annotation P','Role','Comparison','Displayed','Revision','Table SHA-256','Units / notes'],true)];
+    const index=[row(['Figure','Panel','Data range','Unit ID column','Design','Primary test','Primary P','Annotation method','Annotation P','Role','Comparison','Displayed','Revision','Table SHA-256','Measurement units / notes','Independent unit and replication','Binding reviewed'],true)];
     const data=[],widths=[],notes=[row(['Panel','Field','Value'],true)];
     let count=0;
     for(const panel of panels){
@@ -50,11 +50,12 @@ const StudioDelivery=(()=>{
         data.push(row(values,i===0));
       });
       index.push(row([title,label,'A'+first+':'+column(rows[0].length-1)+(first+rows.length-1),a.experimental_unit_column||panel.unit||'',a.design,
-        a.primary_test?.name,a.primary_test?.p_value,anno?.method,anno?.p_value,anno?.role,anno?.comparisonId,anno?String(anno.active):'',panel.revision,panel.tableKey,panel.notes]));
+        a.primary_test?.name,a.primary_test?.p_value,anno?.method,anno?.p_value,anno?.role,anno?.comparisonId,anno?String(anno.active):'',panel.revision,panel.tableKey,panel.notes,
+        panel.replication?.text||'',panel.replication?.text?(panel.replication.verified?'yes':'review needed'):'not specified']));
       for(const k of ['primary_test','primary_estimand','multiplicity','group_n','group_order','scope','annotation'])
         if(a[k]!=null)notes.push(row([label,k,JSON.stringify(a[k])]));
     }
-    const sheets=[['Index',worksheet(index,[16,12,20,22,18,34,24,34,24,19,27,12,22,22,32])]];
+    const sheets=[['Index',worksheet(index,[16,12,20,22,18,34,24,34,24,19,27,12,22,22,32,48,23])]];
     if(data.length)sheets.push([title,worksheet(data,widths,panels.length===1?2:1)],['Analysis',worksheet(notes,[16,26,100])]);
     if(blots.length)sheets.push(['Blots',worksheet([row(['Panel','Uncropped source reference','Revision'],true),...blots.map(b=>row([b.label,b.ref,b.revision]))],[18,66,28])]);
     const parts=sheets.map((_,i)=>['worksheets/sheet'+(i+1)+'.xml','worksheet']).concat([['styles.xml','styles']]);
@@ -88,12 +89,26 @@ const StudioDelivery=(()=>{
       panels:p.panels.map(({id,label,revision})=>({id,label,revision})),
       comments:p.comments.map(({id,panel,x,y,text,done})=>({id,panel,x,y,text,done}))};
   }
+  function mergeReviews(previous,incoming,t){
+    const doc=validateReview(incoming);
+    if(previous.id!==doc.id||previous.preview!==doc.preview||previous.project!==doc.project||JSON.stringify(previous.panels)!==JSON.stringify(doc.panels))throw Error(t('原图或版本不一致','Snapshot mismatch'));
+    const conflicts=[],byId=new Map(doc.comments.map(c=>[c.id,c]));
+    for(const old of previous.comments){
+      const other=byId.get(old.id);
+      if(!other)doc.comments.push(old);
+      else if(['text','panel','x','y'].some(k=>old[k]!==other[k]))throw Error(t('同一批注的原文或位置冲突','Conflicting text or location'));
+      else if(old.done!==other.done)conflicts.push({id:old.id,local:old.done,incoming:other.done});
+    }
+    // Neither participant has precedence. In particular an incoming re-open
+    // must never be silently marked as addressed by an older local snapshot.
+    return {doc:validateReview(doc),conflicts};
+  }
   function comments({box,records,projectId,t,el,button,save,locate,current,readPreview,status,memory}){
     const panel=el('details'),summary=el('summary',t('离线定点批注','Offline comments')),body=el('div'),tools=el('div','','rs-actions');
     panel.className='rs-card';panel.append(summary,el('p',t('仅导出当前画面、图号、版本标识和意见。对方可在此打开文件并回传。请先核对图中可见信息。','Only the rendered view, panel labels, revision IDs and comments travel. Open the file here to reply. Check all visible information first.')),tools,body);box.append(panel);
     const id=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
     function render(doc){
-      memory.packet=doc;body.replaceChildren();panel.open=true;
+      memory.packet=doc;memory.merge=null;body.replaceChildren();panel.open=true;tools.hidden=false;
       const board=el('div','','rs-board'),image=el('img'),pick=el('select'),msg=el('textarea'),list=el('div'),spot=el('b','+','rs-pin');
       image.src=doc.preview;image.alt=t('批注时的成图','Snapshot at review');spot.hidden=true;
       board.append(image,spot);
@@ -121,21 +136,43 @@ const StudioDelivery=(()=>{
         list.append(line);
       }
     }
+    function resolve(merge){
+      const {doc,conflicts}=merge,choices=new Map(),labels=new Map(doc.panels.map(r=>[r.id,r.label||r.id]));
+      memory.merge=merge;body.replaceChildren();panel.open=true;tools.hidden=true;
+      const message=el('p',t('批注状态不一致，请逐条选择。确认前不会更改本地批注。','Choose a status for each conflicting comment. Local notes will not change until you confirm.'),'rs-warn');
+      message.id='reviewNoteConflict';body.append(message);
+      const state=done=>done?t('已处理','Addressed'):t('待处理','Open');
+      for(const c of conflicts){
+        const note=doc.comments.find(x=>x.id===c.id),line=el('label'),pick=el('select');
+        pick.add(new Option(t('请选择保留状态','Choose a status'),''));
+        pick.add(new Option(t('保留本地 · ','Keep local · ')+state(c.local),'local'));
+        pick.add(new Option(t('使用传入 · ','Use incoming · ')+state(c.incoming),'incoming'));
+        pick.dataset.noteConflict=c.id;choices.set(c.id,pick);
+        line.append(el('span',labels.get(note.panel)+' · '+note.text),pick);body.append(line);
+      }
+      const actions=el('div','','rs-actions');
+      actions.append(button(t('确认合并','Confirm merge'),()=>{
+        current();const result=validateReview(doc);
+        for(const conflict of conflicts){
+          const choice=choices.get(conflict.id);
+          if(!choice.value){choice.focus();throw Error(t('请先选择每条批注的状态。','Choose a status for every conflicting note.'));}
+          result.comments.find(x=>x.id===conflict.id).done=conflict[choice.value];
+        }
+        render(result);status.textContent=t('批注已合并，请导出保存。','Notes merged. Export to save.');
+      },'researchResolveNotes','primary'),button(t('取消合并','Cancel merge'),()=>render(memory.packet),'researchCancelMerge'));
+      body.append(actions);message.scrollIntoView({block:'nearest'});
+    }
     const open=el('input');open.type='file';open.accept='.json';open.hidden=true;open.id='reviewNoteInput';
     open.onchange=async()=>{
       try{
         const f=open.files[0];if(!f)return;if(f.size>33000000)throw Error('File > 33 MB');
-        const doc=validateReview(JSON.parse(await f.text()));current();
+        const doc=validateReview(JSON.parse(await f.text()));current();if(!body.isConnected)return;
         const previous=memory.packet;
         if(previous&&previous.id===doc.id){
-          if(previous.preview!==doc.preview||previous.project!==doc.project||JSON.stringify(previous.panels)!==JSON.stringify(doc.panels))throw Error(t('原图或版本不一致','Snapshot mismatch'));
-          const incoming=new Map(doc.comments.map(c=>[c.id,c]));
-          for(const old of previous.comments){
-            const other=incoming.get(old.id);
-            if(!other)doc.comments.push(old);
-            else if(['text','panel','x','y'].some(k=>old[k]!==other[k]))throw Error(t('同一批注的原文或位置冲突','Conflicting text or location'));
-            else other.done=other.done||old.done;
-          }
+          const merged=mergeReviews(previous,doc,t);
+          if(merged.conflicts.length)resolve(merged);
+          else{render(merged.doc);status.textContent=t('批注已合并，重复内容已跳过。','Notes merged. Duplicates skipped.');}
+          return;
         }else if(previous?.comments.length&&!confirm(t('载入另一张图将替换本次批注。已单独保存？','Replace this review? Save it separately first.')))return;
         render(validateReview(doc));
       }catch(e){status.textContent=e.message;}
@@ -145,8 +182,9 @@ const StudioDelivery=(()=>{
       const result=await readPreview();current();
       render(validateReview({schema,id:id(),project:projectId,preview:result.preview,panels:records.map(({id,label,revision})=>({id,label,revision})),comments:[]}));
     },'researchNewNotes'),button(t('打开或合并批注','Open or merge comments'),()=>{open.value='';open.click();},'researchLoadNotes'),open);
-    if(memory.packet)render(memory.packet);
+    if(memory.merge)resolve(memory.merge);
+    else if(memory.packet)render(memory.packet);
   }
-  return {entries,workbook,validateReview,comments};
+  return {entries,workbook,validateReview,mergeReviews,comments};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=StudioDelivery;

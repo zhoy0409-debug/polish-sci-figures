@@ -4,17 +4,21 @@ author: a
 
 # 从结果段到返修
 
-适用于 Figure Studio 0.9.0 与 Suite v1.13.0。可用[示例工程](../demo/first-figure/README.md)练习。三个候选图共享同一批合成观测，不代表三次独立验证。操作前保留一份完整工程。
+适用于 Figure Studio 0.10.0 与 Suite v1.14.0。可用[示例工程](../demo/first-figure/README.md)练习。三个候选图共享同一批合成观测，不代表三次独立验证。操作前保留一份完整工程。
 
 ## 从哪一步开始
 
-### 0.9.0 常用操作
+首页可直接选择 **用表格作图**、**导入图片组图** 或 **打开工程**。已有工程会保留可用的来源、图形和编辑状态。只想改一处时，直接选中目标对象，按需打开向导。
 
-- **改一列数值**。右键数据图打开数据表，查看编号提示。行号按当前绘图表计算，第一行为表头，导入时跳行或筛选后可能与原工作簿不同。不同组中的相同编号需要核实研究设计。重跑前比较受影响的图和标注，确认后重开核实。主分析保留自己的效应估计与区间。
-- **改一张图**。改视野或通道名称时保留原图关联。真正换组要检查裁剪位置、通道强度与标尺。WB 调整单行尺寸后检查各行的标题、条件和泳道指向。
-- **改一句话**。同一个面板可逐句定位。改动自由标注后重新核对相关面板。位置归属有歧义时请核对所有可能受影响的面板。可在三项复核中读取 Word 或 Quarto 文稿来检查引用，不会回写原稿。
-- **按图交付**。填写图号后进入投稿材料，勾选所需面板，填写单位或必要说明。Excel 的 Index 表标明面板、单元格范围、主分析与所选标注。当前图的工作表按面板分段，Analysis 保留详细字段。可选 Blots 表只记录研究者填写的完整原膜编号，原图需另附。较长编号、带前导零的字符串与需要保留末位零的数值可能按文字保存。按期刊要求核实共享范围、原始文件与精度。
-- **返修和交流**。审稿原话与现图号分开保存。选择项目中的分享副本，展开离线定点批注，先指定面板，再点击画面和填写意见。导出后合作者可在相同位置打开、添加意见并回传。合并同一快照时按内部编号去重。批注文件包含整张预览图和批注文案，请在关闭前单独保存。固定到背景的文字仍然可见，敏感信息应先从图中移除。
+从 **导出** 选择要交付的内容。**保存图片** 生成成图，**投稿设置** 用于核对最终尺寸和格式，**源数据 Excel** 打开待选表，**分享副本** 用于给合作者看图和批注。需要继续分析时另存完整工程。
+
+### 0.10.0 常用操作
+
+- **改一列数值**。右键数据图打开绘图表。粘贴 Excel 区域时，中间的空行占原位置。先核对首尾样本、被覆盖的值和留空位置。行号按当前绘图表计算，第一行为表头，筛选后可能与工作簿不同。跨组重复编号须核实研究设计。重跑前比较联动图和标注，保留主分析自身的效应估计和区间。
+- **改一张图**。改视野或通道名称时检查联动标题。手工改过的标题可保留或同步。换来源时另查裁剪、通道强度与标尺。WB 调整单行尺寸后检查标题、条件与泳道是否对应。
+- **改一句话**。同一面板可逐句定位。改动自由标注后复核受影响的面板。三项复核可只读检查 Word 与 Quarto 引用。按图号导出规划前展开原句预览，核对主图和补图。跨图共用的句子默认排除，确需交付时再勾选。
+- **按图交付**。在“结果与面板”填写图号、独立单位和重复结构。通过“导出 → 源数据 Excel”勾选表，补充测量单位。切换复核页签会保留勾选和备注，关闭窗口前请导出。Excel 的 Index 表分别列出编号列名、独立单位与重复结构、核对状态和测量说明。用面板和单元格范围对账，结合 Analysis 核对主分析及图上标注。可选 Blots 表只记录完整原膜编号，原图需另附。长编号、前导零或末位零可能按文字保留，交付前核实共享范围、精度和期刊要求。
+- **返修和交流**。审稿原话与现图号分开保存。在“分享副本”展开离线定点批注，先指定面板，再点击画面填写意见。批注文件包含整张预览图和意见，需单独保存。同一快照合并时按编号去重。双方处理状态不一致时，逐条决定保留本地状态或采用传入状态。更改固定文字清单后须重新生成并比对画面。固定后的文字仍可见，敏感信息应先从图中移除。
 - **复用实验室布局**。打开科研组图模板，填写模板名称与位置用途，在实验室模板交换中记录通道顺序、配色和检查要点。导出网格、间距、全图字体与说明。导入后先看预览。新图需重新关联标定、图像、样本和统计结果。
 
 ### 成品检查
@@ -85,6 +89,12 @@ python sci_figures.py project-ops evidence figure.json --out current.json
 第一条以 UTF-8 结果段生成候选规划。每次处理一张图，最多 24 条、18,000 个字符。第二条读取现有规划，未建规划时列出当前非空小图。始终使用新输出文件。导入前核对 projectId。只有 plan 部分可作为建议，缺失或无法唯一识别的面板留空。面板关联需作者确认。默认不向外发送。
 
 ## English
+
+Start with **Plot data**, **Import images** or **Open project**. A saved project can be edited directly. Use the guide only when needed. When you paste cells from Excel, check the affected identifiers and any blank rows before applying. When you rename a fluorescence channel or field, review the updated titles and decide whether to keep manually edited titles.
+
+Open **Export** and choose **Save image**, **Publication settings**, **Source data · Excel** or **Share a copy**. Select only approved tables. Entries persist while switching tabs in the dialog. Export before closing it. The workbook separates the ID column, independent unit and replication, review status and measurement notes. Compare the plotted annotation with the primary analysis.
+
+Preview the actual sentences before exporting a plan. Check supplementary references separately. Excerpts shared by multiple figures require explicit inclusion. Rebuild the editable copy after changing the labels to flatten. Flattened text remains visible. When merging comments, resolve conflicting statuses before saving the updated snapshot.
 
 Open **Project → Plan & review figures**. Enter the figure number, question and Results excerpt. Preview sentence-based suggestions. Assign a real panel, an evidence role and the independent unit for each entry. Leave unsupported entries unassigned. The arrows move plan entries only. Apply the plan and save the full project. Recheck changed sources or panels before reuse.
 

@@ -53,6 +53,28 @@
 #fluorescenceDialog .fl-native-frame canvas{display:block;margin:0;max-width:100%;height:auto}
 #fluorescenceDialog .fl-pair{border-left:2px solid var(--fs-stroke-default);padding-left:10px;margin:8px 0}
 #fluorescenceDialog .fl-rename-form{flex:1 0 100%;padding:6px 0}
+#fluorescenceDialog .fl-review,#fluorescenceDialog #fluoDraftNotice{border:1px solid var(--fs-stroke-default);border-left:3px solid var(--fs-accent);border-radius:6px;padding:10px 12px;margin:10px 0;background:var(--fs-surface-raised);overflow-wrap:anywhere;font-size:13px}
+#fluorescenceDialog #fluoDraftNotice button,#fluorescenceDialog #fluoStatus button{margin-left:6px;font-size:12px;min-height:24px;padding:2px 7px}
+#fluorescenceDialog .fl-reuse-list{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+#fluorescenceDialog .fl-reuse-list button{display:grid;align-content:start;justify-items:center;gap:4px;max-width:164px;min-width:0;padding:6px;white-space:normal;overflow-wrap:anywhere}
+#fluorescenceDialog .fl-reuse-list img{object-fit:contain;width:100px;height:68px;background:#000}
+#fluorescenceDialog .fl-reuse-list small{max-width:136px;white-space:normal}
+#fluorescenceDialog .fl-invalid-scale{border-color:var(--fs-error)}
+#fluorescenceDialog .fl-row-bar{padding:4px 0}
+#fluorescenceDialog .fl-row-bar .fl-field{max-width:172px}
+#fluorescenceDialog .fl-row-bar .fl-line{justify-content:flex-start;align-items:end}
+#fluorescenceDialog .fl-row-bar .fl-line button{min-height:32px}
+#fluorescenceDialog #fluoClose{flex-shrink:0}
+#fluorescenceDialog #fluoTitles select{max-width:100%;min-height:30px}
+#fluorescenceDialog #fluoPending{color:var(--fs-accent-text);font-size:12px;padding:3px 7px;min-height:26px;white-space:normal}
+#fluorescenceDialog .fl-feedback:has(#fluoPending:not([hidden])) #fluoStatus:not(.fl-error){display:none}
+#fluorescenceDialog .fl-display .fl-line,#fluorescenceDialog .fl-row-bar{scroll-margin-block:10px}
+@media(max-width:540px){
+  #fluorescenceDialog .fl-head,#fluorescenceDialog .fl-foot{padding:8px 10px;gap:6px}
+  #fluorescenceDialog .fl-head p{display:none}
+  #fluorescenceDialog #fluoClose{font-size:12px;padding:4px 6px;max-width:47%;white-space:normal}
+  #fluorescenceDialog .fl-review{padding:8px 6px}
+}
 #fluorescenceDialog .fl-rename{padding:4px 9px;font-size:12px}
 #fluorescenceDialog #fluoChanges+.fl-check{background:var(--fs-surface-raised);border:1px solid var(--fs-stroke-default);border-radius:6px;padding:10px;margin-bottom:10px}
 #fluoApply{min-width:106px}

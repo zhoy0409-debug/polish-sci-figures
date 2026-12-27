@@ -489,6 +489,7 @@ jobs:
           node scripts/test_studio_paper_tools_browser.cjs "file://$GITHUB_WORKSPACE/.cache/selection-checks/starter.html" .cache/selection-checks/paper
           node scripts/test_studio_fluorescence_browser.cjs "file://$GITHUB_WORKSPACE/.cache/selection-checks/starter.html" .cache/selection-checks/fluorescence
           node scripts/test_studio_selection_actions_browser.cjs .cache/selection-checks/starter.html
+          node scripts/test_studio_task_paths.cjs .cache/selection-checks/starter.html
           node scripts/test_studio_feedback_five_browser.cjs "file://$GITHUB_WORKSPACE/.cache/selection-checks/starter.html" .cache/selection-checks/feedback
       - name: Native TIFF display, retained sources, project Worker and submission profiles in real browser
         env:

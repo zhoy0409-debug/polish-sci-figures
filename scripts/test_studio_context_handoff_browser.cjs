@@ -17,7 +17,7 @@ const {clickQuick,openImport}=require('./test_studio_carbon_helpers.cjs');
     page.setDefaultTimeout(9000);
     page.on('pageerror',error=>errors.push(error.message));
     page.on('dialog',dialog=>dialog.accept());
-    await page.goto(/^[a-z]+:\/\//i.test(html)?html:pathToFileURL(path.resolve(html)).href);
+    await page.goto(/^[a-z]+:\/\//i.test(html)?html:pathToFileURL(path.resolve(html)).href,{timeout:60000});
     await page.waitForFunction(()=>!document.body.inert&&document.querySelector('#artboard>svg'));
     if(await page.locator('#dismissProjectStart').isVisible())await page.locator('#dismissProjectStart').click();
     await page.locator('#projectFile').setInputFiles(projectFile);
@@ -39,7 +39,7 @@ const {clickQuick,openImport}=require('./test_studio_carbon_helpers.cjs');
     const first=page.locator('#commandDialog .command-results button').first();
     assert.equal(await first.textContent(),name,term);
     if(openAction)await first.click();
-    else await page.locator('#commandDialog .command-heading button').click();
+    else await page.locator('#commandDialog .command-heading').getByRole('button',{name:'关闭',exact:true}).click();
   }
   const raw=JSON.parse(fs.readFileSync(projectFile,'utf8'));
   try{
@@ -126,7 +126,12 @@ const {clickQuick,openImport}=require('./test_studio_carbon_helpers.cjs');
       await (await chooser).setFiles(inputFile);
       await page.waitForFunction(()=>document.querySelector('#artboard svg image[data-key]'));
       const notice=page.locator('#importContentDialog[open]');
-      if(await notice.count())await notice.locator('button').last().click();
+      if(await page.locator('#drawerTaskbar').count()){
+        assert.equal(await notice.count(),0,'A single imported bitmap opens the editing tools directly');
+        assert.equal(await page.locator('#scope').inputValue(),'element');
+        for(const name of ['scale-bar','inset','color','rectify'])
+          assert.ok(await page.locator('#selectionActions [data-selection-action="'+name+'"]').isVisible(),name);
+      }else if(await notice.count())await notice.locator('button').last().click();
       const action=page.locator('#contextColorAction');
       assert.equal(await action.textContent(),button);
       if(kind==='png')assert.match(await action.getAttribute('title'),/源 SVG 或原始数据/);

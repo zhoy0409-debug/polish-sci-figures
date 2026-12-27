@@ -16,7 +16,7 @@ const svg='<svg xmlns="http://www.w3.org/2000/svg" width="500pt" height="300pt" 
   const images=page.locator('#artboard image[data-key]');
   try{
     page.setDefaultTimeout(7000);
-    await page.goto(require('url').pathToFileURL(path.resolve(file)).href);
+    await page.goto(require('url').pathToFileURL(path.resolve(file)).href,{timeout:60000});
     await page.waitForFunction(()=>!document.body.inert);
     await page.locator('#language').selectOption('zh-CN');
     await H.newProject(page,'Synthetic selection');

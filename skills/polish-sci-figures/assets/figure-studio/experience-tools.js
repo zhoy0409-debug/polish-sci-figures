@@ -191,7 +191,7 @@ const StudioExperienceTools=(()=>{
     const helpGuide=button('',()=>{help.open=false;openGuide();},'openStudioGuide');
     const startGuide=button('',openGuide,'startStudioGuide');
     helpContent.append(helpGuide);help.append(helpTitle,helpContent);doc.querySelector('.toolbar')?.append(help);
-    doc.querySelector('.project-start-actions')?.prepend(startGuide);
+    (doc.querySelector('.project-start-other')||doc.querySelector('.project-start-actions'))?.append(startGuide);
     let feedbackButton=null,metricsButton=null;
     if(support){
       feedbackButton=button('',()=>{help.open=false;support.openFeedback();},'openStudioFeedback');
@@ -245,7 +245,7 @@ const StudioExperienceTools=(()=>{
     primaryColor.type='button';
     primaryColor.hidden=true;
     group.before(primaryColor);
-    const colorAliases=new Set(['换色','一键换色','改色','校色','一键校色','调色','换配色','recolor','recolour','auto color','auto colour']);
+    const colorAliases=new Set(['换颜色','改颜色','换色','一键换色','改色','校色','一键校色','调色','换配色','recolor','recolour','auto color','auto colour']);
     function colorAction(kind,objectOnly=false){
       const names={photo:['校色','Auto colour'],chart:objectOnly?['图元改色','Change object colour']:['换配色','Change palette'],raster:['显示调整','Adjust display'],wb:['WB 显示设置','WB display settings']};
       const name=names[kind];
@@ -253,7 +253,13 @@ const StudioExperienceTools=(()=>{
       return {id:'context-color',zh:name[0],en:name[1],category:kind==='chart'?'style':'image',run:()=>host.contextColor(kind,objectOnly)};
     }
     let workbench=null;
-    function launch(action){try{commands.close();images.close();if(typeof action!=='function'&&workbench?.prepare(action))return;const result=typeof action==='function'?action():action.run();if(result?.catch)result.catch(e=>host.say(e.message));}catch(e){host.say(e.message);}}
+    const recent=[];
+    function recall(id){
+      if(!id||['history-undo','history-redo','usage-guide','feedback'].includes(id))return;
+      const index=recent.indexOf(id);if(index!==-1)recent.splice(index,1);
+      recent.unshift(id);if(recent.length>3)recent.pop();
+    }
+    function launch(action){try{commands.close();images.close();recall(action?.id);if(typeof action!=='function'&&workbench?.prepare(action))return;const result=typeof action==='function'?action():action.run();if(result?.catch)result.catch(e=>host.say(e.message));}catch(e){host.say(e.message);}}
     function button(label,run,id){const b=doc.createElement('button');b.type='button';b.textContent=label;if(id)b.id=id;b.onclick=()=>launch(run);return b;}
     const click=id=>doc.getElementById(id)?.click();
     function openExportSettings(guided=false){
@@ -467,6 +473,8 @@ const StudioExperienceTools=(()=>{
         host.say(el?.title||t('请先选择适用的小图或数据表。','Select a compatible panel or table first.'));
       };
       const dedicated=[
+        ['save-picture','export','保存为图片','Save as image','保存图片 导出图片 图片另存为 导出成图片 save picture save as image export image',()=>host.savePicture?host.savePicture():openExportMenu()],
+        ['save-tiff','export','导出 TIFF 图片','Export TIFF image','TIF TIFF 无损图 导出图像 export image',()=>byId('tiff')?.click()],
         ['paint-figure','style','整图格式刷','Chart style painter','图表格式刷 格式刷 复制样式 复制格式 copy style format painter',()=>activate('chartStylePainter')],
         ['relations','data','多图联动与数据关系','Linked figures & data sources','多图联动 多图数据联动 数据联动 工作簿关系 关联图 数据源 linked charts',()=>activate('openDataRelations')],
         ['data-trace','data','图表与数据定位','Trace chart records','在图中选点 定位数据点 高亮来源 原始行 数据定位 trace source row highlight data point',()=>{
@@ -479,36 +487,59 @@ const StudioExperienceTools=(()=>{
         ['swap-image','image','替换当前小图','Replace current panel','换图 替换图片 换图片 replace image',()=>activate('importImage')],
         ['vision','export','灰度与色觉预览','Grayscale & colour vision preview','灰度预览 灰度 色盲 色觉预览 色盲模拟 color blindness grayscale preview',()=>reviewTask('qualityVision')],
         ['caption','export','图注、正文与返修','Caption and manuscript review','图注 图例说明 返修 figure caption',()=>reviewTask('figureCaption')],
-        ['figure-workbook','export','按图导出 Excel 与分析索引','Export figure workbook','源数据 投稿材料 source data xlsx WB',()=>byId('researchOpen')?.dispatchEvent(new CustomEvent('studio-materials'))],
+        ['figure-workbook','export','按图导出 Excel 与分析索引','Export figure workbook','源数据 投稿材料 source data xlsx WB',()=>doc.dispatchEvent(new doc.defaultView.CustomEvent('studio:open-source-data'))],
         ['figure-comments','project','离线定点批注','Offline comments','合作者 导师 交流 回传 圈选 留言 review pins',()=>byId('shareOpen')?.dispatchEvent(new CustomEvent('studio-comments'))],
         ['shortcuts','project','常用快捷键','Keyboard shortcuts','快捷键 快捷操作 shortcuts hotkeys',showKeys],
         ['handoff','project','小图来源与可编辑范围','Panel sources & editability','来源追溯 交接 可编辑性 handoff provenance',()=>activate('panelHandoff')]
       ].map(([id,category,zh,en,terms,run])=>({id,category,zh,en,terms,run,dialogOnly:true}));
       const aliases={'scale-bar':['加比例尺','比例尺','同一倍率','标尺','添加比例尺','插入标尺','scale bar','scalebar','add scale bar'],review:['自动检查','投稿检查','投稿预检','preflight','图形质检'],discovery:['导入 excel','导入excel','excel','excel 导入','import excel'],inset:['放大局部','局部放大'],'history-undo':['返回上一步','撤销','undo'],'object-align':['对齐','等间距','等距','align','distribute'],'paper-figures':['批量导出','batch export'],vision:['灰度预览','色盲','色觉','色盲模拟','color blindness'],'refresh-source':['更新 excel','刷新数据','update data','更换数据'],'paint-figure':['整图格式刷','格式刷','图表格式刷']};
+      Object.assign(aliases,{
+        'scale-bar':[...aliases['scale-bar'],'加标尺','加个比例尺','加个标尺','图像比例尺','画标尺','添加标尺','画比例尺','放标尺','add a scale bar'],
+        inset:[...aliases.inset,'图片放大','放大框','放大局部','局部细节','画放大图'],
+        'save-tiff':['导出tif','导出tiff','保存tif','保存tiff','export tif','export tiff'],
+        'legend-style':['图例','改图例','图例样式','legend'],caption:['图注','改图注','caption'],
+        research:['分析单位','实验单位','重复结构','analysis unit','experimental unit'],
+        'stat-annotation':['加星号','星号','标星','显著性','标显著性','加显著性','标注显著性','显著性标注','加P值','标P值','p值','significance','add stars','significance stars','p value','p-value'],
+        'data-table':['改数据','修改数据','编辑表格','看数据','看源表','原始数据','数据表','粘贴数据','edit data','edit table'],
+        'figure-workbook':['源表','源数据','投稿材料','导出源数据','原始数据导出','导出excel','excel导出','导出表格','导出xlsx','source data','export excel','export data','export workbook'],
+        'save-picture':['保存为图片','保存图片','存为图片','另存为图片','导出图片','图片另存为','export image','save picture'],
+        'chart-variants':['换图','换图型','换图形','换图表','切换图型','更换图型','change chart type'],
+        'paper-figures':[...aliases['paper-figures'],'补充材料','补充图','supplementary figures'],
+        'panel-templates':['组图','科研组图','组图模板','拼图模板','figure template'],
+        marks:['误差线','误差棒','加误差棒','加误差线','调整误差线','error bar','error bars'],
+        axes:['去掉网格线','网格线','设置坐标轴','改坐标轴','grid lines','gridlines'],
+        rectify:['切图','裁图','裁切','裁剪','裁剪图片','crop image'],layout:['拼图','排版','排图','间距','调整间距','arrange panels'],
+        annotations:['画箭头','加箭头','加文字','插入箭头','add arrow','add text'],fonts:['改字号','调字号','修改字体','字体大小','统一字体','font size']
+      });
       const key='figure-studio:favorite-commands',pins=new Set();
       try{for(const id of JSON.parse(localStorage.getItem(key)||'[]'))if(typeof id==='string')pins.add(id);}catch{}
       const pin=doc.createElement('button');pin.type='button';pin.id='editCommandPins';pin.textContent=t('固定常用','Pin favourites');
       let pinning=false;pin.setAttribute('aria-pressed','false');
       pin.onclick=()=>{pinning=!pinning;pin.setAttribute('aria-pressed',String(pinning));pin.textContent=pinning?t('完成固定','Done'):t('固定常用','Pin favourites');paint();input.focus();};
       header.insertBefore(pin,header.lastElementChild);
-      const normalize=x=>x.toLowerCase().replace(/[\s…]+/g,'');
+      const normalize=x=>x.normalize('NFKC').toLowerCase().replace(/[\s…。，！？!?]+/g,'').replace(/^(?:请帮我|请问|帮我|我要|我想|怎么|如何|请)+/,'');
       const catalog=[...dedicated,...actions];
       const paint=()=>{const q=input.value.trim().toLowerCase(),words=q.split(/\s+/);results.replaceChildren();
         for(const b of categoryBar.children)b.setAttribute('aria-pressed',String(!q&&b.dataset.category===currentCategory));
         const term=normalize(q),context=host.context?.()||{};
+        // Decide the destination from the verb before broad terms like "Excel".
+        const variant=/^(?:改成|换成|改为|更换为|画|做|切换成)?(?:柱状图|柱形图|条形图|散点图|箱线图|小提琴图|雨云图|折线图|barplot|barchart|boxplot|scatterplot)$/.test(term);
+        const destination=variant?(context.chart?'chart-variants':'discovery'):Object.keys(aliases).find(id=>aliases[id].some(x=>normalize(x)===term));
         const score=a=>{
+          if(destination===a.id)return 150;
           const exact=[a.zh,a.en,...(aliases[a.id]||[])].some(v=>normalize(v)===term);
           const label=(a.zh+' '+a.en).toLowerCase(),text=label+' '+a.terms.toLowerCase();
           const value=exact?100:label.includes(q)?70:words.every(w=>text.includes(w))?50:a.terms.toLowerCase().split(' ').some(w=>w.length>1&&q.includes(w))?10:0;
           return value+(value&&context.image&&a.category==='image'?1:0);
         };
-        const found=catalog.filter(a=>q?score(a)>0:currentCategory==='common'?common.includes(a.id)||pins.has(a.id):a.category===currentCategory);
-        found.sort((a,b)=>(q?score(b)-score(a):0)||Number(pins.has(b.id))-Number(pins.has(a.id)));
+        const found=catalog.filter(a=>q?score(a)>0:currentCategory==='common'?common.includes(a.id)||pins.has(a.id)||recent.includes(a.id):a.category===currentCategory);
+        const rank=id=>recent.includes(id)?3-recent.indexOf(id):0;
+        found.sort((a,b)=>(q?score(b)-score(a):0)||Number(pins.has(b.id))-Number(pins.has(a.id))||(!q&&currentCategory==='common'?rank(b.id)-rank(a.id):0));
         const matches=workbench?(()=>{const rows=new Map();for(const a of found){const item=workbench.menus.find(x=>x.aliases.includes(a.id)),id=item?.id||a.id;if(!rows.has(id))rows.set(id,{...(item?.action||a),id,category:item?.owner||a.category,run:a.run});}return [...rows.values()];})():found;
-        const preferred=colorAliases.has(q)?colorAction(host.context?.().color,q==='改色'):null;
+        const preferred=colorAliases.has(term)?colorAction(host.context?.().color,q==='改色'):null;
         if(preferred)matches.unshift(preferred);
         const sections=[];
-        if(q||currentCategory==='common'&&pins.size){
+        if(q||currentCategory==='common'&&(pins.size||recent.length)){
           for(const action of matches){
             if(sections.at(-1)?.id!==action.category)sections.push({id:action.category,items:[]});
             sections.at(-1).items.push(action);
@@ -524,7 +555,11 @@ const StudioExperienceTools=(()=>{
                 paint();byId(b.id)?.focus();};
             }
             const shortcut={ 'history-undo':'Ctrl Z','history-redo':'Ctrl Y' }[a.id];if(shortcut){const hint=doc.createElement('kbd');hint.textContent=shortcut;b.append(hint);}group.append(b);}results.append(group);}
-        if(!matches.length){const p=doc.createElement('p');p.textContent=t('未找到；试试“边框”“查重”“坐标轴”，或点击上方分类。','No matches; try border, duplicates or axis, or choose a category.');results.append(p);}
+        if(!matches.length){
+          const p=doc.createElement('p');p.textContent=t('未找到。也可以从当前任务直接开始。','No matches. Start from the current task.');results.append(p);
+          const ids=context.image?['scale-bar','inset','rectify']:context.chart?['data-table','stat-annotation','figure-workbook']:['discovery','images','layout'];
+          for(const id of [...ids,'usage-guide']){const a=catalog.find(v=>v.id===id);if(a){const b=button(en()?a.en:a.zh,a,'suggest-'+id);results.append(b);}}
+        }
       };
       for(const [id,zh,eng]of [['common','常用','Common'],...categories]){const b=doc.createElement('button');b.type='button';b.dataset.category=id;b.textContent=t(zh,eng);b.onclick=()=>{currentCategory=id;input.value='';paint();};categoryBar.append(b);}
       input.oninput=paint;input.onkeydown=event=>{if(event.isComposing||event.keyCode===229)return;if(event.key==='ArrowDown'){event.preventDefault();results.querySelector('button')?.focus();}else if(event.key==='Enter'){event.preventDefault();results.querySelector('button')?.click();}};
@@ -558,7 +593,7 @@ const StudioExperienceTools=(()=>{
       else if(journey&&journeyLanguage!==host.language())paintJourney();
       helpTitle.textContent=t('向导','Guide');helpGuide.textContent=startGuide.textContent=t('使用向导','Usage guide');
       const skipStart=doc.getElementById('dismissProjectStart');
-      if(skipStart)skipStart.textContent=t('跳过，直接编辑','Skip to editing');
+      if(skipStart)skipStart.textContent=t('空白编辑','Blank canvas');
       if(support){feedbackButton.textContent=t('使用反馈','Send feedback');metricsButton.textContent=t('下载统计（扣除验收）','Downloads excluding QA');}
       for(const a of actions.slice(0,5)){let b=nav.querySelector('[data-workflow="'+a.id+'"]');if(!b){b=button('',a);b.dataset.workflow=a.id;nav.append(b);}b.textContent=en()?a.en:a.zh;}
       searchButton.textContent=t('功能检索 · Ctrl K','Find function · Ctrl K');searchButton.onclick=openCommands;group.replaceChildren();
@@ -576,7 +611,7 @@ const StudioExperienceTools=(()=>{
     }
     doc.addEventListener('keydown',event=>{if(!event.defaultPrevented&&!event.isComposing&&event.keyCode!==229&&(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'&&!doc.querySelector('dialog[open]')){event.preventDefault();openCommands();}});
     const drawers=host.drawerWorkspace||(typeof StudioDrawerWorkspace!=='undefined'?StudioDrawerWorkspace:null);
-    if(hierarchy&&drawers)workbench=drawers.create({document:doc,language:host.language,hierarchy,actions,categories,legacyNavigation:nav,launch,drawInset:host.inset,syncPane:host.syncPane,captureViewAnchor:host.captureViewAnchor,restoreViewAnchor:host.restoreViewAnchor,onGuide:openGuide});
+    if(hierarchy&&drawers)workbench=drawers.create({document:doc,language:host.language,hierarchy,actions,categories,legacyNavigation:nav,launch,savePicture:host.savePicture,drawInset:host.inset,syncPane:host.syncPane,captureViewAnchor:host.captureViewAnchor,restoreViewAnchor:host.restoreViewAnchor,onGuide:openGuide});
     refresh();return {refresh,openImages,openCommands,openGuide,journeyEvent,guidingImport,actions,nav,workbench};
   }
   return {create,workspaceHierarchy};

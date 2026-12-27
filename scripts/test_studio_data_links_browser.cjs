@@ -18,6 +18,43 @@ const values=x=>x.state.order.map(k=>x.project.panels.find(p=>p.id===k).table.ro
     await page.goto(url);await page.waitForFunction(()=>!document.body.inert);
     await page.locator('#language').selectOption('zh-CN');
     await H.loadProject(page,original);await data();
+    // Exercise the real grid before linking. Simulate the clipboard payload
+    // without reading or replacing the operating-system clipboard.
+    const cell=(r,c)=>page.locator('#editableData input[data-row="'+r+'"][data-column="'+c+'"]');
+    const block=async (r,c,text)=>{
+      await cell(r,c).focus();
+      const intercepted=await cell(r,c).evaluate((input,raw)=>{
+        const event=new Event('paste',{bubbles:true,cancelable:true});
+        Object.defineProperty(event,'clipboardData',{value:{getData:type=>type==='text/plain'?raw:''}});
+        return !input.dispatchEvent(event);
+      },text);
+      assert(intercepted);
+    };
+    const grid=page.locator('#editableData'),originalRect=await grid.boundingBox();
+    assert((await cell(1,2).boundingBox()).y<page.viewportSize().height-20);
+    const initialCalls=[];
+    const observe=r=>{if(r.url().endsWith('/api/render'))initialCalls.push(r.url());};
+    page.on('request',observe);
+    await block(1,2,'10.1\r\n\r\n12.3\r\n');
+    assert.equal(await cell(1,2).inputValue(),'10.1');assert.equal(await cell(2,2).inputValue(),'');
+    assert.equal(await cell(3,2).inputValue(),'12.3');
+    assert(await page.locator('#recomputeData').isDisabled());
+    assert.equal(await cell(2,2).getAttribute('aria-invalid'),'true');
+    await shot('paste-blank');
+    await page.click('#dataGridJump');
+    assert(await cell(2,2).evaluate(input=>input===document.activeElement));
+    await page.keyboard.press('Control+z');assert.equal(await cell(1,2).inputValue(),'9.4');
+    await page.keyboard.press('Control+Shift+z');assert.equal(await cell(2,2).inputValue(),'');
+    await page.click('#dataDraftUndo');
+    await block(1,1,'001,1\r\n002,2\r\n003,3\r\n');
+    assert.equal(await cell(2,1).inputValue(),'002,2');assert.equal(await cell(2,2).inputValue(),'10.1');
+    await page.click('#dataGridWide');
+    assert((await grid.boundingBox()).width>originalRect.width);
+    await page.waitForTimeout(850);
+    assert.deepEqual(initialCalls,[]);
+    await shot('paste-wide');await page.click('#dataGridWide');
+    await page.click('#dataDraftUndo');assert.deepEqual((await H.save(page)).dataDrafts,{});
+    page.off('request',observe);
     await link.click();await page.selectOption('#linkedChartType','1');
     await page.click('#addLinkedChart');await dialog.waitFor({state:'hidden'});
     const copy=await H.save(page);

@@ -2,14 +2,14 @@ name: Windows maintenance release candidate
 
 on:
   push:
-    branches: [release-v1.13.0, codex/windows-stable-v1.6.2, codex/windows-stable-v1.6.3, codex/windows-stable-v1.6.4]
+    branches: [release-v1.14.0, codex/windows-stable-v1.6.2, codex/windows-stable-v1.6.3, codex/windows-stable-v1.6.4]
     paths:
       - 'desktop/**'
       - 'skills/**'
       - 'scripts/**'
       - 'sci_figures.py'
       - 'adapters/**'
-      - 'docs/release-notes-v1.13.0.md'
+      - 'docs/release-notes-v1.14.0.md'
   workflow_dispatch:
 
 permissions:
@@ -111,17 +111,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $prior = Join-Path $env:RUNNER_TEMP 'prior-stable'
-          gh release download v1.12.0 -R $env:GITHUB_REPOSITORY -D $prior -p 'polish-sci-figures-Studio-0.8.0-Setup-x64.exe' -p SHA256SUMS.txt
+          gh release download v1.13.0 -R $env:GITHUB_REPOSITORY -D $prior -p 'polish-sci-figures-Studio-0.9.0-Setup-x64.exe' -p SHA256SUMS.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $setup = Join-Path $prior 'polish-sci-figures-Studio-0.8.0-Setup-x64.exe'
+          $setup = Join-Path $prior 'polish-sci-figures-Studio-0.9.0-Setup-x64.exe'
           $digest = (Get-FileHash $setup).Hash.ToLowerInvariant()
-          if ($digest -ne '8d50ccc154fcb7ce8dc50a879e4fa0c0455646003e9a99d441b2c05fd930b7d4') { throw 'Unexpected 0.8.0 installer digest' }
-          if ((Get-Content (Join-Path $prior 'SHA256SUMS.txt')) -notcontains "$digest  polish-sci-figures-Studio-0.8.0-Setup-x64.exe") { throw 'Prior stable checksum mismatch' }
+          if ($digest -ne 'b698b29cac81b8d18685a4b7d8d4846aaa8ef56b29fee24409d9e4cf9d396cf7') { throw 'Unexpected 0.9.0 installer digest' }
+          if ((Get-Content (Join-Path $prior 'SHA256SUMS.txt')) -notcontains "$digest  polish-sci-figures-Studio-0.9.0-Setup-x64.exe") { throw 'Prior stable checksum mismatch' }
           "PRIOR_SETUP=$setup" >> $env:GITHUB_ENV
       - name: Verify real stable upgrade, persisted project and PNG export
         run: |
           $env:NODE_PATH = (Resolve-Path .cache/stable-upgrade/node_modules).Path
-          node scripts/test_studio_windows_stable_upgrade.cjs $env:PRIOR_SETUP dist/desktop/polish-sci-figures-Studio-0.9.0-Setup-x64.exe 0.8.0 0.9.0 (Join-Path $env:RUNNER_TEMP 'studio-upgrade-proof')
+          node scripts/test_studio_windows_stable_upgrade.cjs $env:PRIOR_SETUP dist/desktop/polish-sci-figures-Studio-0.10.0-Setup-x64.exe 0.9.0 0.10.0 (Join-Path $env:RUNNER_TEMP 'studio-upgrade-proof')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build and check Skill archives
         run: |

@@ -970,6 +970,7 @@ const StudioI18n = (() => {
   });
   Object.assign(en,{'智能选图':'Figure Discovery','智能选图已应用；可撤销':'Discovery view applied; undo is available'});
   function choose(saved,preferred='en'){return ['zh-CN','en'].includes(saved)?saved:/^zh\b/i.test(preferred)?'zh-CN':'en';}
+  Object.assign(en,{'准备从什么开始？':'What are you working with?','用表格作图':'Plot data','Excel、CSV 或粘贴数据':'Excel, CSV or pasted data','导入图片组图':'Import images','图片、SVG、PDF 或 TIFF':'Images, SVG, PDF or TIFF','继续编辑已保存的图':'Resume a saved figure','WB 条带组图':'Western blots'});
   function setLanguage(value){language=value==='en'?'en':'zh-CN';return language;}
   Object.assign(en,{"单向箭头": "Arrow", "双向箭头": "Double-headed arrow", "箭头样式": "Arrowheads", "无箭头": "No arrowheads", "末端箭头": "End arrowhead", "起点箭头": "Start arrowhead", "两端箭头": "Both arrowheads", "已更新箭头": "Arrowheads updated", "箭头参数无效": "Invalid arrow settings", "拖动画箭头；可拖动两端调整方向和长度。Esc 取消。": "Drag to draw an arrow; drag its ends to adjust direction and length. Esc cancels."});
   Object.assign(en,fontReplacementEnglish,{'请至少选择三个独立对象或组合。':'Select at least three separate objects or groups.'});

@@ -67,6 +67,22 @@ function tiff(name,seed=1,z=0){
   await page.mouse.move(r.x+r.width*.15,r.y+r.height*.15);await page.mouse.down();await page.mouse.move(r.x+r.width*.85,r.y+r.height*.85,{steps:6});await page.mouse.up();
   await page.locator('.fl-group button').first().waitFor();
   const dims=await tiles.evaluateAll(ns=>ns.map(n=>n.width));assert.ok(dims[0]<128);assert.deepEqual(dims,[dims[0],dims[0],dims[0],128,128,128]);
+  // The common 50 μm bar fits the intact field but exceeds the cropped width.
+  const wt=page.locator('.fl-group[data-sample="WT"]');
+  await page.locator('#fluoBar').fill('50');await wt.locator('.fl-alert').waitFor();
+  assert.equal(await tiles.count(),6);assert.equal(await wt.locator('.fl-bar').count(),0);assert.equal(await page.locator('.fl-bar').count(),3);
+  assert.ok(await apply.isDisabled());assert.match(await wt.locator('.fl-alert').innerText(),/μm.*μm/);await shot('row-limit');
+  await wt.locator('.fl-row-bar input').fill('10');await wt.locator('.fl-set-row-bar').click();
+  assert.equal(await wt.locator('.fl-bar').first().textContent(),'10 μm');
+  assert.equal(await page.locator('.fl-bar').last().textContent(),'50 μm');
+  await page.keyboard.press('Escape');await dlg.waitFor({state:'hidden'});await open();await tiles.nth(5).waitFor();
+  await page.locator('#fluoDraftNotice').waitFor();assert.equal(await page.locator('.fl-source').count(),4);
+  assert.equal(await page.locator('#fluoPitch').inputValue(),'0.5');assert.equal(await page.locator('#fluoBar').inputValue(),'50');
+  assert.deepEqual(await tiles.evaluateAll(ns=>ns.map(n=>n.width)),dims);assert.equal(await page.locator('.fl-bar').first().innerText(),'10 μm');
+  assert.ok(!await page.locator('#fluoConfirm').isChecked());
+  await page.locator('#fluoBar').fill('10');
+  await page.waitForFunction(()=>document.querySelectorAll('.fl-bar')[5]?.textContent==='10 μm');
+  await wt.locator('.fl-reset-row-bar').click();
   // Relabel one input at a time, including a temporary name while swapping
   // the two rows. Image coordinates must follow the files, not the names.
   const beforeSwap=await pixels();
@@ -148,6 +164,37 @@ function tiff(name,seed=1,z=0){
   const updated=await H.save(page);assert.equal(updated.state.order.length,6);
   assert.notEqual(updated.state.order[0],saved.state.order[0]);
   await page.locator('#undo').click();assert.deepEqual((await H.save(page)).state.order,saved.state.order);
+  // Keep a user-selected separator while rebinding both the row and the title.
+  const changeText=async(existing,next)=>{
+    await page.locator('#artboard text[data-key]').filter({hasText:existing}).first().dblclick();
+    const edit=page.locator('textarea.canvas-text-editor');await edit.waitFor();await edit.fill(next);await edit.press('Tab');await edit.waitFor({state:'hidden'});
+  };
+  await changeText('WT · DAPI','WT / DAPI');
+  await changeText('WT · FITC','WT tissue: FITC');
+  await page.locator('#artboard image[data-key="e1"]').first().dblclick();await tiles.nth(5).waitFor();
+  await page.locator('.fl-rename-field').first().click();await page.locator('.fl-rename-form input').fill('Control');await page.locator('.fl-rename-apply').click();
+  await page.locator('#fluoTitles').waitFor();await page.locator('#fluoConfirm').check();assert.ok(await apply.isDisabled());
+  await page.locator('#fluoPending').click();
+  assert.ok(await page.locator('#fluoTitles select').evaluate(el=>el===document.activeElement));
+  await page.locator('#fluoTitles select').selectOption('sync');await shot('title-review');await keep();
+  const renamed=await H.save(page);await H.loadProject(page,renamed);
+  const visible=await page.locator('#artboard text[data-key]').allTextContents();
+  assert.ok(visible.includes('Control / DAPI'));assert.ok(visible.includes('Control · FITC'));assert.ok(!visible.includes('WT / DAPI'));
+  const exported=(await H.exportBytes(page,'export')).toString('utf8');
+  assert.ok(exported.includes('Control / DAPI')&&!exported.includes('>WT / DAPI<'));
+  await H.newProject(page,'Identical pixels');await open();
+  // Legitimate TIFF offset padding changes the file digest, not the pixels.
+  const duplicate=tiff('KO_DAPI.tif'),offset=10+5*12+8,at=duplicate.buffer.readUInt32LE(offset);
+  duplicate.buffer=Buffer.concat([duplicate.buffer.subarray(0,at),Buffer.alloc(8),duplicate.buffer.subarray(at)]);
+  duplicate.buffer.writeUInt32LE(at+8,offset);
+  await files([f1,f2,duplicate,f4],4);await page.locator('#fluoReuseConfirm').waitFor();
+  assert.equal(await page.locator('.fl-reuse-list button').count(),2);
+  await page.locator('#fluoConfirm').check();assert.ok(await apply.isDisabled());await shot('reused-pixels');
+  await page.setViewportSize({width:390,height:844});await page.locator('#fluoPending').click();
+  assert.ok(await dlg.evaluate(el=>el.clientWidth+1>=el.scrollWidth));await shot('review-narrow');
+  await page.setViewportSize({width:1280,height:740});
+  await page.locator('#fluoReuseConfirm').check();await keep();
+  const checked=await H.save(page);assert.ok(Object.values(checked.project.fluorescence.batches)[0].reuseChecked);
   await H.newProject(page,'OME test');await open();
   await files([tiff('Purple_A.tif'),tiff('Orange_A.tif',2)],2);
   await page.locator('.fl-rules summary').click();await page.locator('#fluoRule').selectOption('first_');
@@ -189,7 +236,7 @@ function tiff(name,seed=1,z=0){
   },rgb.project);
   assert.ok(tampered);
   assert.deepEqual(errors,[]);assert.deepEqual(remote,[]);
-  console.log('PASS offline 16-bit fluorescence, missing/duplicate files, synchronized crop, scale bars, OME Z/C mapping, RGB split and recolor, save/reopen, tamper detection, cancel, edit and undo');
+  console.log('PASS offline 16-bit fluorescence, missing/duplicate files, decoded reuse, title rebind and SVG, session drafts, synchronized crop, row bars, OME Z/C mapping, RGB split and recolor, save/reopen, tamper detection, cancel, edit and undo');
  }catch(e){await shot('fluo-failure');console.error(errors,await dlg.count()?await dlg.innerText():await page.locator('#status').innerText());throw e;}
  finally{await context.close();await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
