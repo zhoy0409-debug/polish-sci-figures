@@ -2874,7 +2874,7 @@ if (typeof document !== 'undefined') (async () => {
     if(failure||conflict)status.classList.add('unsaved');else status.classList.remove('unsaved');
     status.textContent=conflict?T('其他窗口已更新 · 请先下载当前工程'):
       T(failure?'自动保存失败 · 请下载工程':savePhase==='pending'?'正在保存…':'已自动保存 · 含撤销记录');
-    status.title=status.textContent+(failure||conflict?'':localText(' · 本机草稿，点保存下载完整工程',' · Local draft. Save to download the project.'));
+    status.title=status.textContent+(failure||conflict?'':T(' · 本机草稿，点保存下载完整工程'));
     if(!conflict&&!failure){if(conflictBar)conflictBar.hidden=true;return;}
     if(!status.ownerDocument)return;
     if(!conflictBar){
@@ -4208,9 +4208,51 @@ if (typeof document !== 'undefined') (async () => {
       const summary=asset.analysis?.primary_estimand;
       const cleanResult=summary&&Number.isFinite(summary.estimate)&&!draft;
       const tab=(title,fn)=>action(nav,title,fn);
-      tab(t('样式','Style'),()=>drawer.openCategory('style',true)).setAttribute('aria-pressed','true');
-      tab(t('数据','Data'),data);
-      tab(t('结果','Results'),()=>{if(stat&&el?.localName==='text')showBoundText(stat,id);else stats();});
+      // Give the selection a read-only view of the saved analysis and the
+      // mapped record. Do not estimate missing values or parse plotted text.
+      function switchView(view){
+        if(dataDrafts[id]){data();return;}
+        const selected=nav.querySelector('[data-view="'+view+'"]');
+        if(view==='data'&&!row){data();return;}
+        if(view==='result'&&!cleanResult){
+          if(stat&&el?.localName==='text')showBoundText(stat,id);else stats();
+          return;
+        }
+        const previous=box.querySelector('.focus-details');
+        if(!previous&&view==='style'){drawer.openCategory('style',true);return;}
+        previous?.remove();
+        for(const b of nav.children)b.setAttribute('aria-pressed',String(b===selected));
+        for(const n of box.children)if(n!==nav)n.hidden=view!=='style';
+        if(view==='style')return;
+        const details=make('section',null,'focus-details');
+        const entry=(name,v)=>{
+          const line=make('div',null,'focus-pair',details);
+          make('span',name,null,line);return make('b',String(v),null,line);
+        };
+        if(view==='data'){
+          make('strong',t('数据记录','Record')+' '+row,null,details);
+          cols.forEach((name,k)=>entry(name,values[k]??'—'));
+          action(details,t('查看原表','View source table'),()=>trace.select(id,[row],false,true),'focus-source');
+          return;
+        }
+        const fmt=n=>String(Number(n.toPrecision(6)));
+        make('strong',summary.name||t('点估计','Estimate'),null,details);
+        entry(t('点估计','Estimate'),fmt(summary.estimate)).title=String(summary.estimate);
+        const ci=summary.ci95;
+        if(Array.isArray(ci)&&ci.length===2&&ci.every(Number.isFinite))entry('95% CI',ci.map(fmt).join(' – ')).title=ci.join(' – ');
+        if(summary.ci_method)entry(t('区间方法','CI method'),summary.ci_method);
+        for(const group of asset.analysis.group_order||[]){
+          const n=asset.analysis.group_n?.[group];
+          if(Number.isSafeInteger(n)&&n>=0){
+            const count=entry(group,'');
+            make('i','n',null,count);count.append(' = '+n);
+          }
+        }
+        action(details,t('查看分析','View analysis'),stats,'focus-source');
+      }
+      for(const [view,name] of [['style',t('样式','Style')],['data',t('数据','Data')],['result',t('结果','Results')]]){
+        const b=tab(name,()=>switchView(view));b.dataset.view=view;b.setAttribute('aria-pressed',String(view==='style'));
+      }
       box.dataset.focus='chart';
       if(draft){action(box,t('数据待更新 · 查看草稿','Data pending · Review draft'),data,'focus-source');return;}
       if(!el)return;
@@ -4269,10 +4311,10 @@ if (typeof document !== 'undefined') (async () => {
           action(line,t('查看原表 ›','View table ›'),()=>trace.select(id,[row],false,true)).id='focusSource';
           const info=action(box,'',()=>trace.select(id,[row],false,true),'focus-source');
           make('b',sample||t('数据行','Row')+' '+row,null,info);
-          make('span',t('表格第 ','Table row ')+(row+1)+t(' 行',''),null,info);
+          make('span',t('数据记录','Record')+' '+row,null,info);
           make('b',value('value')??value('y')??'',null,info);
         }else if(mark?.summary)action(box,t('查看对应数据','View source records')+' · '+mark.indexes.length,()=>trace.select(id,mark.indexes,true,true),'focus-source');
-        if(cleanResult)action(box,t('查看估计值','Estimate')+' · '+Number(summary.estimate.toPrecision(6))+'  ›',stats,'focus-result');
+        if(cleanResult)action(box,t('查看估计值','Estimate')+' · '+Number(summary.estimate.toPrecision(6))+'  ›',()=>switchView('result'),'focus-result');
       }else if(stat){
         box.dataset.focus='result';
         make('strong',t('分析生成 · 随数据更新','Computed from data'));

@@ -439,6 +439,12 @@ body.studio-drawers>header .toolbar{width:100%;max-width:100%;flex-wrap:wrap;jus
  #focusInspector .focus-swatches button{flex:0 1 23px;aspect-ratio:1;height:auto;min-height:0;border-radius:100%;background:var(--tone);padding:0}
  #focusInspector .focus-swatches button:is(:hover,[aria-pressed=true]){box-shadow:0 0 0 3px var(--fs-inspector-bg),0 0 0 5px var(--tone)}
  #focusInspector .focus-result{width:100%;margin:0;text-align:left;padding-inline:0}
+ #focusInspector>[hidden]{display:none!important}
+ #focusInspector .focus-details{display:grid;gap:5px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+ #focusInspector .focus-details strong{font-size:15px;margin:3px 0 10px}
+ #focusInspector .focus-pair{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--fs-surface-outline);color:var(--fs-text-secondary)}
+ #focusInspector .focus-pair b{font-weight:540;text-align:right;color:var(--fs-text-primary)}
+ #focusInspector .focus-details button{margin-top:10px}
  /* Tiny point marks have a dedicated size slider. Keep the centre visible. */
  .studio-drawer-shell:has(#drawerToolBody[data-mode=selection] #focusInspector[data-focus=point] #focus-pointScale) #artboard [data-selection-resize]{display:none}
  .studio-drawer-shell:has(#drawerToolBody[data-mode=selection] #focusInspector[data-focus=point] #focus-pointScale) #artboard .selection-outline{rx:50%;ry:50%;stroke-width:1.6px;stroke-dasharray:none;fill:none}
