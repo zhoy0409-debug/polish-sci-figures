@@ -11,6 +11,8 @@ At handoff, distinguish charts with data and recipes from editable vector object
 
 ## Start with the research task
 
+Use the selected point to trace an observation only when its source row is known. For an aggregate, show the contributing measurements or method. After linked data changes, review affected panels and their Results sentences. Reopen the source workbook and compare numeric counts, measurement precision and identifiers to the approved table.
+
 Read the supplied project and supporting files first. Use confirmed evidence directly and ask only about gaps that affect the result. For a local edit, continue from **Open project** at the affected panel. New work can start with **Plot data** or **Import images**. The guide is optional.
 
 When asked to plan a figure from Results, state the question and map each panel to a specific excerpt, supporting data or image, role and independent unit. A vacant slot is preferable to invented evidence. Follow the [research workflow](suite/docs/research-workflow.md). For an existing project use `python suite/sci_figures.py project-ops evidence figure.json --results results.txt --figure 2 --out proposed.json` and preview the proposal in **Project → Plan & review figures → Materials**. Node.js 18+ is required only for this command.
@@ -71,7 +73,7 @@ The check runs in the host's Python environment and does not upload images to a 
 
 ## Deliver editable outputs
 
-For desktop editing, use [Figure Studio Setup for Windows 10/11 x64](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.15.0/polish-sci-figures-Studio-0.11.0-Setup-x64.exe). Double-click Setup and open Figure Studio from the desktop or Start menu to work offline. For help installing or invoking the AI package, use the [Claude and Codex guide](https://github.com/zhoy0409-debug/polish-sci-figures/blob/main/docs/platform-installation.en.md).
+For desktop editing, use [Figure Studio Setup for Windows 10/11 x64](https://github.com/zhoy0409-debug/polish-sci-figures/releases/download/v1.16.0/polish-sci-figures-Studio-0.12.0-Setup-x64.exe). Double-click Setup and open Figure Studio from the desktop or Start menu to work offline. For help installing or invoking the AI package, use the [Claude and Codex guide](https://github.com/zhoy0409-debug/polish-sci-figures/blob/main/docs/platform-installation.en.md).
 
 Generate an editable project from the reviewed SVG or data bundle. In Figure Studio, choose **Project → Open project** and select the JSON. Add the standalone HTML when browser editing is also requested.
 

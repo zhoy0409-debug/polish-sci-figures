@@ -4,7 +4,7 @@
 .research-ui>header,.research-ui>nav,.research-ui>footer{padding:12px 20px;flex:none;border-bottom:1px solid var(--fs-stroke-subtle);position:static;height:auto;box-shadow:none}
 .research-ui>nav,.research-ui .rs-actions{justify-content:flex-start}
 .research-ui>nav{padding-block:8px}
-.research-ui>nav [aria-pressed=true]{font-weight:650;background:var(--fs-accent,#45c5ae);color:#0e2928;border-color:transparent}
+.research-ui>nav [aria-pressed=true]{font-weight:650;background:var(--fs-accent,#45c5ae);color:var(--fs-on-accent);border-color:transparent}
 .research-ui>footer{border:0;border-top:1px solid var(--fs-stroke-subtle)}
 .research-ui #researchStatus,.research-ui .rs-issue>span{flex:1;min-width:130px;overflow-wrap:anywhere}
 .research-ui h2{font-size:18px;margin:0}

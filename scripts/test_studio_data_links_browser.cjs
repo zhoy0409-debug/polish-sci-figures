@@ -138,7 +138,12 @@ const values=x=>x.state.order.map(k=>x.project.panels.find(p=>p.id===k).table.ro
     const failed=await H.save(page);assert.deepEqual(values(failed),values(copy));
     assert.equal(failed.project.panels.length,copy.project.panels.length);
     assert.equal(Object.values(failed.dataDrafts)[0][1][2],'9.75');
-    await page.click('#recomputeData');await apply.click();
+    await page.click('#exportMenu summary');await page.click('#deliverSource');
+    const approve=page.locator('[data-review-source]'),tables=page.locator('#researchDataSection [data-source]');
+    await approve.waitFor();assert.equal(await approve.count(),1);
+    assert.equal(await tables.count(),2);assert(await tables.first().isDisabled());
+    assert(await page.locator('#researchWorkbook').isHidden());
+    await shot('pending-exports');await approve.click();await apply.click();
     await dialog.getByText('确认替换',{exact:true}).waitFor({timeout:240000});
     assert.match(await dialog.innerText(),/变更项/);
     assert.equal(await dialog.locator('[role=status] .linked-diff').count(),1);
@@ -148,6 +153,28 @@ const values=x=>x.state.order.map(k=>x.project.panels.find(p=>p.id===k).table.ro
     await shot('summary');
     await apply.click();
     await dialog.waitFor({state:'hidden',timeout:65000});
+    await tables.first().waitFor();
+    assert.equal(await approve.count(),0);
+    for(const table of await tables.all()){
+      assert(await table.isEnabled());assert(!await table.isChecked());await table.check();
+    }
+    const [xlsx]=await Promise.all([page.waitForEvent('download'),page.click('#researchWorkbook')]);
+    await page.click('#researchClose');
+    await data();
+    const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.click('#refreshDataSource')]);
+    await chooser.setFiles({name:'linked.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:fs.readFileSync(await xlsx.path())});
+    const blocks=page.locator('#sourceBlock'),update=page.locator('#sourceApprove');
+    await blocks.waitFor();assert(await update.isDisabled());
+    assert.equal(await blocks.locator('option').count(),3);
+    for(const header of ['28','2']){
+      await blocks.selectOption(header);
+      await page.locator('#sourceWorkbookStatus').getByText(/已读取 24 行/).waitFor();
+      assert(await update.isEnabled());
+    }
+    await shot('source-block');await update.click();await apply.waitFor();
+    assert(await apply.isEnabled());assert.match(await dialog.innerText(),/A2:C26/);
+    assert.match(await dialog.innerText(),/新增 0 行，移除 0 行，变更 0 行/);
+    await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
     const good=await H.save(page);assert.deepEqual(values(good),['9.75','9.75']);
     assert.deepEqual(good.state.order.map(k=>good.project.panels.find(p=>p.id===k).variants[good.state.panels[k].variant].name),['estimation_graphic','raincloud']);
     assert.deepEqual(linked(good),linked(copy));assert.deepEqual(good.dataDrafts,{});

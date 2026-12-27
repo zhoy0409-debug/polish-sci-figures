@@ -47,7 +47,10 @@
 #fluorescenceDialog .fl-tile{text-align:center;font-size:12px;overflow-wrap:anywhere}
 #fluorescenceDialog .fl-surface{position:relative;touch-action:none;cursor:crosshair;margin-top:6px}
 #fluorescenceDialog canvas{display:block;width:100%;height:auto}
-#fluorescenceDialog .fl-bar{position:absolute;right:4%;bottom:3%;font:600 clamp(9px,1vw,14px) Arial;border-top:2px solid white;color:white;white-space:nowrap;line-height:1.4;text-shadow:0 1px 2px black;pointer-events:none}
+#fluorescenceDialog .fl-bar{position:absolute;right:4%;width:100%;bottom:3%;display:flex;justify-content:flex-end;font:600 clamp(9px,1vw,14px) Arial;white-space:nowrap;line-height:1.4;text-shadow:0 1px 2px black;pointer-events:none}
+#fluorescenceDialog .fl-bar-left{right:auto;left:4%;justify-content:flex-start}
+#fluorescenceDialog .fl-bar span{min-width:var(--bar-length);text-align:center;padding-top:2px}
+#fluorescenceDialog .fl-bar:before{content:"";display:block;position:absolute;top:0;background:currentColor;height:2px;width:var(--bar-length)}
 #fluorescenceDialog .fl-roi{position:absolute;pointer-events:none;border:1px solid white;box-shadow:0 0 0 1px black;background:#20ac9455}
 #fluorescenceDialog .fl-native-frame{position:relative;max-width:100%;display:inline-block;line-height:0}
 #fluorescenceDialog .fl-native-frame canvas{display:block;margin:0;max-width:100%;height:auto}

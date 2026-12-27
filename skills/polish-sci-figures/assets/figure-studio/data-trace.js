@@ -281,7 +281,7 @@ const StudioDataTrace=(()=>{
    }
   },true);
   sync();
-  return {bindTable,reset,canvas(){if(active)draw();if(armed&&area.closest('[hidden]'))reset();}};
+  return {bindTable,reset,lookup,select,canvas(){if(active)draw();if(armed&&area.closest('[hidden]'))reset();}};
  }
  return {mapping,shared,recordIndex,mount};
 })();

@@ -67,6 +67,54 @@ def review_workbook(missing=True):
 
 
 class SheetTests(unittest.TestCase):
+    def test_exported_source_blocks_roundtrip(self):
+        # Use the Studio writer, then a separate Excel reader and the import
+        # engine. Lossless cell text alone cannot prove that COUNT includes it.
+        code = r"""
+        const fs=require('node:fs'),vm=require('node:vm');
+        const D=require('./research-delivery.js');
+        const W=vm.runInNewContext(fs.readFileSync('wb-pptx.js','utf8')+'\nStudioWBPptx',{TextEncoder,Blob});
+        const data=require('../../../../demo/first-figure/first-figure.json').project.panels[0].table.rows;
+        const panel=(id,rows)=>({id,rows,analysis:{},measures:['value']});
+        const extra=[data[0],['Control','001','9.40'],['Control','=1+2','10.100'],['Control','C04','9.70'],
+          ['Treatment','0003','-0.10'],['Treatment','0004','0.1234567890123456'],['Treatment','T04','1.20e-5']];
+        W.archive(D.entries([panel('A',data),panel('B',extra)],'1')).arrayBuffer().then(b=>process.stdout.write(Buffer.from(b).toString('base64')));
+        """
+        directory = ROOT/'skills/polish-sci-figures/assets/figure-studio'
+        data = subprocess.check_output(['node', '-e', code], cwd=directory, text=True)
+        book = openpyxl.load_workbook(io.BytesIO(base64.b64decode(data)))
+        sheet = book['Fig 1']
+        self.assertEqual((sheet['C11'].value, sheet['C11'].number_format), (11, '0.0'))
+        self.assertEqual([sheet['C'+str(i)].number_format for i in (29, 30, 31)], ['0.00', '0.000', '0.00'])
+        self.assertTrue(all(c.data_type == 'n' for c in sheet['C'][2:26]))
+        values = [c.value for c in sheet['C'][2:26]]
+        self.assertAlmostEqual((sum(values[12:])-sum(values[:12]))/12, 2.475)
+        self.assertEqual(sheet['C33'].value, '0.1234567890123456')
+        self.assertEqual(sheet['B30'].data_type, 's')
+        self.assertEqual(sheet['B29'].value, '001')
+        catalog = import_table(dict(data=data, action='sheets'))
+        self.assertEqual([r['range'] for r in catalog['blocks']], ['A2:C26', 'A28:C34'])
+        request = dict(data=data, sheet='Fig 1', action='inspect')
+        self.assertEqual(import_table(request)['issue'], 'block')
+        first = import_table(dict(request, headerRow=2))['rows']
+        second = import_table(dict(request, headerRow=28))['rows']
+        self.assertEqual(len(first), 25)
+        self.assertEqual(first[9][2], '11.0')
+        self.assertEqual([x[2] for x in second[1:]], ['9.40','10.100','9.70','-0.10','0.1234567890123456','1.20e-5'])
+        # Formula and hidden-row review must be confined to the selected block.
+        def inspect(header):
+            out = io.BytesIO()
+            book.save(out)
+            return import_table(dict(request, data=base64.b64encode(out.getvalue()).decode(), headerRow=header))
+        sheet['C31'] = '=2+3'
+        sheet.row_dimensions[30].hidden = True
+        self.assertEqual(inspect(2)['rows'], first)
+        self.assertEqual(inspect(28)['issue'], 'formula')
+        sheet.insert_rows(10)
+        self.assertEqual(inspect(2)['issue'], 'index')
+        book['Index']['C2'] = 'A2:C4000'
+        self.assertEqual(inspect(2)['issue'], 'index')
+
     def test_list_with_non_tabular_first_sheet(self):
         data = workbook()
         self.assertEqual(import_table(dict(data=data, action='sheets')), {'sheets':['Instructions','实验数据']})

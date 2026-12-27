@@ -473,6 +473,8 @@ const StudioExperienceTools=(()=>{
         host.say(el?.title||t('请先选择适用的小图或数据表。','Select a compatible panel or table first.'));
       };
       const dedicated=[
+        ['print-figure','export','打印或存为 PDF','Print or save as PDF','保存成pdf 打印 pdf print as pdf',()=>host.printFigure?.()],
+        ['focus-canvas','project','专注画布','Focus canvas','只看画布 隐藏工具 专注模式 focus canvas',()=>activate('drawerImmersive')],
         ['save-picture','export','保存为图片','Save as image','保存图片 导出图片 图片另存为 导出成图片 save picture save as image export image',()=>host.savePicture?host.savePicture():openExportMenu()],
         ['panel-picture','export','单独导出小图','Export one panel','只导出选中小图 单独导出小图 单图另存为 export selected panel',()=>host.savePanelPicture?.(input.value)],
         ['save-tiff','export','导出 TIFF 图片','Export TIFF image','TIF TIFF 无损图 导出图像 export image',()=>byId('tiff')?.click()],
@@ -527,10 +529,22 @@ const StudioExperienceTools=(()=>{
         for(const b of categoryBar.children)b.setAttribute('aria-pressed',String(!q&&b.dataset.category===currentCategory));
         const term=normalize(q),context=host.context?.()||{};
         // Decide the destination from the verb before broad terms like "Excel".
-        const variant=/^(?:改成|换成|改为|更换为|画|做|切换成)?(?:柱状图|柱形图|条形图|散点图|箱线图|小提琴图|雨云图|折线图|barplot|barchart|boxplot|scatterplot)$/.test(term);
+        const variant=/^(?:改成|换成|改为|更换为|画|做|切换成)?(?:柱状图|柱形图|条形图|散点图?|箱线图|小提琴图|雨云图|折线图|barplot|barchart|boxplot|scatterplot)$/.test(term);
         // Match the requested operation before generic words such as “image” or “text”.
         // A sentence suggests a tool only. Numbers never apply measurements or edits.
         function intent(value){
+          if(/(?:原始?数据|源数据).*(?:在哪|哪里|查看|位置)|(?:查看|定位|找到)(?:原始?数据|原表)|source(?:row|table)/.test(value))return context.chart?'data-table':'discovery';
+          if(/(?:保存|导出|存成|另存|打印|export|save|print).*pdf|^pdf$/.test(value))return 'print-figure';
+          if(/(?:点|圆点|散点|标记|dot|marker|points?).{0,4}(?:大|小|粗|细|尺寸|size|bigger)|(?:放大|缩小|bigger).{0,3}(?:点|marker|dot)/.test(value))return 'marks';
+          if(/(?:拼|摆|分|排|布).{0,3}(?:[一二两三四五六七八九]|[1-9]\d?)(?:排|行|列)|(?:rows|columns)$/.test(value))return 'layout';
+          if(/(?:加|标|排|插入|添加).{0,3}(?:a[、,]?b[、,]?c|图号|面板编号)/.test(value))return 'panel-label';
+          if(/(?:画|添加|插入|绘制)?虚线|dashedline/.test(value))return 'annotations';
+          if(/(?:统一|同步|设置|修改|调整).{0,6}(?:[xy]轴|坐标轴)|[xy]轴.*(?:范围|最小|最大|起点)|[xy]axis/.test(value))return 'axes';
+          if(/(?:加|标|添加|显示).{0,4}(?:显著性|星号)|significancestars/.test(value))return 'stat-annotation';
+          if(/(?:恢复|回到|退回|返回|撤消)(?:上一步|上步|刚才)|^undo$/.test(value))return 'history-undo';
+          if(/只看画布|隐藏(?:侧栏|工具栏)|专注(?:画布|模式)|focuscanvas/.test(value))return 'focus-canvas';
+          if(/(?:字号|字体大小)(?:改成|设置为|调到|改为)?\d/.test(value))return 'fonts';
+          if(/(?:两组|组别|组间).*(?:颜色|配色)|交换颜色/.test(value))return 'palette';
           if(/(?:仅|只|单独).{0,5}(?:导出|保存).*(?:图|面板|panel)|(?:导出|保存)(?:图|面板)[a-z0-9]$/.test(value))return 'panel-picture';
           if(/(?:投稿?|投到|我要投|提交|适配|改成|改为)?(?:nature|science|cell)(?:投稿|期刊|终稿|主图)?$|(?:改|设|变|调|排).{0,3}(?:单栏|双栏)/.test(value))return 'submission-profile';
           if(/(?:比例尺|标尺|scalebar)/.test(value)&&!/(?:拉直|矫正|校正|旋转|straighten)/.test(value))return 'scale-bar';
@@ -566,6 +580,15 @@ const StudioExperienceTools=(()=>{
         }else for(const [id] of categories)sections.push({id,items:matches.filter(a=>a.category===id)});
         for(const {id,items}of sections){if(!items.length)continue;const [,zh,eng]=categories.find(c=>c[0]===id);const group=doc.createElement('section');group.className='command-category-results';const heading=doc.createElement('h3');heading.textContent=t(zh,eng);group.append(heading);
           for(const a of items){const b=button('',a,'command-'+a.id),name=doc.createElement('strong');name.textContent=en()?a.en:a.zh;b.setAttribute('aria-label',name.textContent);b.append(name);
+            if(a.id==='fonts'&&destination==='fonts'&&!pinning){
+              const match=term.match(/(?:字号|字体大小)(?:改成|设置为|调到|改为)?(\d+(?:\.\d+)?)(?:pt|磅)?$/);
+              if(match&&+match[1]>=.1&&+match[1]<=1000){
+                b.onclick=()=>{launch(a);const field=byId('fontSize');
+                  if(field&&!field.disabled){field.focus();field.value=match[1];field.dispatchEvent(new doc.defaultView.Event('input',{bubbles:true}));}
+                };
+                name.textContent+=' · '+match[1]+' pt '+t('预览','preview');
+              }
+            }
             const tip=(a.id==='scale-bar'&&!context.image)?t('先选原图或放大图，再设置标定和尺长','Select a source image or inset to calibrate it.'):
               a.id==='object-align'&&context.selectionCount<2?t('按住 Shift 再选一个对象，即可对齐','Shift-click a second object to align.'):
               a.id==='fonts'?t('调整所选文字或当前小图的字号','Change the size of the selection or panel text.'):

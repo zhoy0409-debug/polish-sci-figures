@@ -59,6 +59,8 @@ await run('linked-scale-bar',async(page,r)=>{
  assert.equal(record(manual).method,'two-point');assert.equal(record(manual).lengthUm,25);
  assert(Math.abs(record(manual).widthUm-100)<1);
  assert.equal(await label.textContent(),'10 μm');
+ await page.locator('#drawerBack').click();await label.click();
+ await picker.waitFor();assert.equal(await picker.inputValue(),'10');assert(!await page.locator('#scaleCalibration').isVisible());
  await page.locator('#scaleDock summary').click();
  await page.locator('#scaleDock input[type=number]').fill('40');
  await page.locator('#scaleDock .inset-calibrate-width').click();

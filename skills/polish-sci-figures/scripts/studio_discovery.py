@@ -21,7 +21,37 @@ def _choices(value):
     return value
 
 
-def _flags(archive, sheet, header):
+def _source_blocks(book):
+    """Recognise Studio's own Index, not arbitrary workbooks with an Index tab."""
+    from openpyxl.utils.cell import column_index_from_string
+    if 'Index' not in book.sheetnames:
+        return []
+    index = book['Index']
+    index.reset_dimensions()
+    rows = index.iter_rows(max_row=26, max_col=14, values_only=True)
+    names = next(rows, ())
+    if (names[:5] != ('Figure', 'Panel', 'Data range', 'Unit ID column', 'Design')
+            or names[12:] != ('Revision', 'Table SHA-256')):
+        return []
+    blocks = []
+    for row in rows:
+        if not any(v is not None for v in row):
+            continue
+        sheet, label, area = row[:3]
+        match = re.fullmatch(r'A([1-9][0-9]{0,6}):([A-Z]{1,2})([1-9][0-9]{0,6})', str(area))
+        if (not match or len(blocks) >= 24 or sheet not in book.sheetnames
+                or not str(sheet).startswith('Fig ') or not isinstance(label, str) or not label
+                or len(label) > 256 or blocks and blocks[0]['sheet'] != sheet):
+            return None
+        header, width, end = int(match[1]), column_index_from_string(match[2]), int(match[3])
+        if (header != (blocks[-1]['end'] + 2 if blocks else 2) or width > 100
+                or end <= header or end > 1048576 or end - header > 10000):
+            return None
+        blocks.append(dict(sheet=sheet, label=label, range=area, header=header, end=end, width=width))
+    return blocks
+
+
+def _flags(archive, sheet, header, block=None):
     """Read row visibility and formula locations only, never the expressions.
 
     Read-only openpyxl does not expose row_dimensions. Use its selected
@@ -29,7 +59,7 @@ def _flags(archive, sheet, header):
     """
     from openpyxl.xml.functions import iterparse
     from openpyxl.utils.cell import column_index_from_string
-    hidden, formulas = set(), set()
+    hidden, formulas, literals = set(), set(), {}
     row = col = 0
     default_hidden = False
     with archive.open(sheet._worksheet_path) as stream:
@@ -39,7 +69,7 @@ def _flags(archive, sheet, header):
                 default_hidden = elem.get('zeroHeight') in ('1', 'true')
             elif tag == 'row':
                 row = int(elem.get('r', row + 1))
-                if row >= header:
+                if row >= header and (not block or row <= block['end']):
                     if elem.get('hidden', '1' if default_hidden else '0') in ('1', 'true'):
                         hidden.add(row)
                     col = 0
@@ -52,8 +82,17 @@ def _flags(archive, sheet, header):
                             if row > header + 10000 or col > 100:
                                 raise OverflowError
                             formulas.add((row, col))
+                        elif block and cell.get('t', 'n') == 'n' and row > header:
+                            # openpyxl parses 11.0 as a float. For a Studio
+                            # source block retain the exact numeric spelling.
+                            value = next((v.text for v in cell if v.tag.endswith('}v')), None)
+                            # Ignore floating-point noise introduced by a
+                            # spreadsheet application's XML serialiser.
+                            if (value and re.fullmatch(r'[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?', value)
+                                    and len(re.split(r'[eE]', value)[0].lstrip('+-').replace('.', '').strip('0')) <= 15):
+                                literals[(row, col)] = value
                 elem.clear()
-    return hidden, formulas
+    return hidden, formulas, literals
 
 
 def _text(value):
@@ -71,14 +110,30 @@ def _record(review, kind, example):
         entry['examples'].append(example)
 
 
-def _worksheet(sheet, header, archive, choices):
+def _worksheet(sheet, header, archive, choices, block=None, following=None):
     from openpyxl.utils.cell import get_column_letter
-    hidden, formulas = _flags(archive, sheet, header)
+    hidden, formulas, literals = _flags(archive, sheet, header, block)
     # Stream cached values, ignoring unreliable worksheet dimension hints.
     sheet.reset_dimensions()
     review, padding, rows, numbers = {}, {}, [], []
     end, width = header - 1, 0
-    for number, cells in enumerate(sheet.iter_rows(min_row=header), header):
+    start = header - 1 if block else header
+    boundary_ok = following is None
+    for number, cells in enumerate(sheet.iter_rows(min_row=start), start):
+        if block and (number < header or number > block['end']):
+            # A stale Index must never silently trim inserted observations
+            # or combine neighbouring panels. Verify both block boundaries.
+            if number < header or following:
+                expected = following if number > header else block
+                if ([c.value for c in cells[:2]] != [sheet.title, expected['label']]
+                        or any(c.value is not None for c in cells[2:])):
+                    raise ValueError()
+                if number > header:
+                    boundary_ok = True
+                    break
+            elif any(c.value is not None for c in cells):
+                raise ValueError()
+            continue
         if number > header + 10000:
             raise OverflowError
         data = []
@@ -102,6 +157,13 @@ def _worksheet(sheet, header, archive, choices):
             raw = _text(value)
             if number > header and type(value) in (int, float) and math.isfinite(value):
                 fmt = str(cell.number_format or '').strip()
+                if block and not is_formula:
+                    raw = literals.get((number, column), raw)
+                    # Excel may rewrite <v>11.0</v> as <v>11</v> on save.
+                    # Recover the declared scale only when it loses no digits.
+                    if re.fullmatch(r'0\.0{1,30}', fmt) and 'e' not in raw.lower():
+                        whole, _, fraction = raw.partition('.')
+                        raw = whole + '.' + fraction.ljust(len(fmt)-2, '0')
                 if re.fullmatch(r'0{2,100}', fmt) and value >= 0 and value == int(value):
                     display = raw.zfill(len(fmt))
                     if raw != display:
@@ -114,6 +176,8 @@ def _worksheet(sheet, header, archive, choices):
         if included:
             rows.append(data)
             numbers.append(number)
+    if block and (not boundary_ok or end != block['end'] or width != block['width']):
+        raise ValueError()
     if header in hidden:
         review['hiddenHeader'] = header
     for number in sorted(hidden):
@@ -150,13 +214,36 @@ def _inspect(raw, sheet, header, choices, action):
         book = load_workbook(io.BytesIO(raw), read_only=True, data_only=True, keep_links=False)
         try:
             names = [ws.title for ws in book.worksheets]
+            blocks = _source_blocks(book)
+            if blocks is None:
+                if action in ('sheets', 'inspect'):
+                    return {'sheets': names, 'issue': 'index'}
+                raise ValueError()
             if action == 'sheets':
-                return {'sheets': names}
+                return {'sheets': names, **({'blocks': blocks} if blocks else {})}
             if isinstance(sheet, int):
                 sheet = names[sheet]
             if sheet not in names:
                 raise ValueError()
-            rows, numbers, review = _worksheet(book[sheet], header, archive, choices)
+            block = following = None
+            if blocks and sheet == blocks[0]['sheet']:
+                for i, candidate in enumerate(blocks):
+                    if header == candidate['header']:
+                        block = candidate
+                        following = blocks[i+1] if i+1 < len(blocks) else None
+                        break
+                if block is None:
+                    if action == 'inspect':
+                        return {'issue': 'block', 'blocks': blocks}
+                    raise ValueError()
+            elif header > 10001:
+                raise ValueError()
+            try:
+                rows, numbers, review = _worksheet(book[sheet], header, archive, choices, block, following)
+            except ValueError:
+                if block and action == 'inspect':
+                    return {'issue': 'index'}
+                raise
         finally:
             book.close()
 
@@ -191,7 +278,7 @@ def import_table(payload):
     sheet = payload.get('sheet', 0)
     header = payload.get('headerRow', 1)
     choices = _choices(payload.get('choices', {}))
-    if (action not in ('sheets', 'inspect', 'read') or type(header) is not int or not 1 <= header <= 10001
+    if (action not in ('sheets', 'inspect', 'read') or type(header) is not int or not 1 <= header <= 1048576
             or type(sheet) not in (str, int) or isinstance(sheet, int) and sheet < 0):
         raise ValueError('Invalid local workbook selection')
     try:

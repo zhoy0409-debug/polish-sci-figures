@@ -10,7 +10,7 @@ async function exercise(browser,url,source,out,viewport){
   const {context,page,errors,remote}=await H.browserPage(browser,{viewport});
   const workflow=page.getByRole('region',{name:'首次编辑流程',exact:true});
   const guide=page.getByRole('dialog',{name:'使用向导',exact:true});
-  const review=page.getByRole('complementary',{name:'图形质检与协作',exact:true});
+  const review=page.getByRole('complementary',{name:'检查与导出',exact:true});
   const click=(name,scope=page)=>scope.getByRole('button',{name,exact:true}).click();
   const shot=name=>page.screenshot({path:path.join(out,name+'.png')});
   const notes={viewport,sourceSha256:sha};

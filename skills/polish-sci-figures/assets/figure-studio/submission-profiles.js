@@ -29,6 +29,13 @@
     (line?'线稿':'非线稿')+'，栅格图分辨率要求。TIFF 应为扁平单页，另核对具体刊物。', (line?'Line art':'Other images')+'. Resolution applies to raster images. Use single-page flat TIFF. Check the individual journal.',
     {minDpi:line?1200:300,formats:['tif','eps','jpg','pdf']});
   const ruleFor=id=>catalog.find(item=>item.id===id);
+  // Only suggest encoders actually present in the offline editor. A draft
+  // can still be saved as PNG even if a journal lists vector formats only.
+  function recommendFormat(profile,stage='submission'){
+    if(stage==='draft')return 'png';
+    const rule=ruleFor(profile?.ruleId);
+    return rule?.formats.find(format=>['svg','tif','png'].includes(format))||'svg';
+  }
   function preset(id,widthMm){
     const r=ruleFor(id);if(!r)throw Error('Unknown journal snapshot');
     return validate({schema:EXTENDED,ruleId:id,name:r.title,source:r.source,checkedOn:r.checked,notes:'',
@@ -99,5 +106,5 @@
     const guidance=checkRule(p,output),rule=ruleFor(p.ruleId);
     return {schema:'figure-studio-submission-assessment/1',profile:p,checks,guidance,rule,settingsMatch:checks.every(c=>c.ok),certified:false};
   }
-  return {SCHEMA,EXTENDED,LIBRARY,MAX_PROFILES,MAX_BYTES,validate,library,parse,assess,catalog:Object.freeze(catalog),preset,ruleFor,checkRule,describe};
+  return {SCHEMA,EXTENDED,LIBRARY,MAX_PROFILES,MAX_BYTES,validate,library,parse,assess,catalog:Object.freeze(catalog),preset,ruleFor,checkRule,describe,recommendFormat};
 });

@@ -373,3 +373,117 @@ body.studio-drawers>header .toolbar{width:100%;max-width:100%;flex-wrap:wrap;jus
   #projectStart .project-start-other{gap:2px;margin:0}
   #projectStart .project-start-other button{padding:5px 8px;font-size:12px}
 }
+/* One selection inspector. The category index and detailed tool keep their own space. */
+@media(min-width:751px){
+ body.studio-drawers>header:has(#drawerTaskbar){border-bottom:1px solid var(--fs-surface-outline);box-shadow:none;padding-inline:16px}
+ .studio-drawers #drawerTaskbar{border:0;gap:1px;padding:3px;background:var(--fs-surface-1);border-radius:11px;min-height:36px}
+ .studio-drawers #drawerTaskbar button{min-height:30px;height:30px;font-weight:500;padding-inline:10px}
+ .studio-drawers #drawerTaskbar button[aria-pressed=true]{background:var(--fs-surface-raised);color:var(--fs-accent-text);box-shadow:0 1px 4px #152c4220}
+ body.studio-drawers>header .brand .mark{font:italic bold 24px Georgia,serif;letter-spacing:-1.5px;box-shadow:inset 0 1px 2px #ffffff38,0 1px 3px #152c4212}
+ .studio-drawers .studio-drawer-shell[data-right-open=true]>.inspector{grid-template-columns:18px minmax(0,1fr)}
+ .studio-drawer-shell[data-right-open=true]>.inspector>.studio-drawer-rail{padding:0;justify-content:center;background:var(--fs-inspector-bg);border:0}
+ .studio-drawer-shell[data-right-open=true]>.inspector #drawerTools{width:18px;min-width:18px;padding:0;min-height:60px}
+ .studio-drawers .studio-drawer-shell #drawerToolBody{padding:0 18px 26px 6px;box-shadow:none;background:var(--fs-inspector-bg);margin:0;height:100%;scrollbar-gutter:auto}
+ .studio-drawers .studio-drawer-shell .workspace-splitter{background:var(--fs-surface-outline);border:0}
+ .studio-drawers .studio-drawer-shell .workspace-splitter:hover{background:var(--fs-accent-selected-bg)}
+ .studio-drawers #drawerToolBody[data-mode=catalog][data-category=export]>#selectionActions,
+ .studio-drawers #drawerToolBody[data-mode=catalog]>.studio-drawer-context,
+ .studio-drawers #drawerToolBody:not([data-mode=selection])>#focusInspector,
+ .studio-drawers #drawerToolBody:has(>#selectionActions[hidden])>#focusInspector{display:none}
+ .studio-drawers #drawerToolBody[data-mode=selection]:has(#focusInspector)>.studio-drawer-heading{position:relative;padding:0!important;min-height:0;height:0;overflow:visible;border:none}
+ #drawerToolBody[data-mode=selection]:has(#focusInspector)>.studio-drawer-heading strong{display:none}
+ .studio-drawers #drawerToolBody[data-mode=selection]:has(#focusInspector) #drawerCloseTools{position:absolute;top:18px;right:0;height:34px;width:25px;min-width:25px;font-size:0;padding:0}
+ .studio-drawers #drawerToolBody[data-mode=selection]:has(#focusInspector) #drawerCloseTools:before{content:'›';font-size:23px;line-height:1}
+ .studio-drawers #drawerToolBody[data-mode=selection]:has(#focusInspector) .studio-drawer-context{display:none}
+ .studio-drawers #drawerToolBody[data-mode=selection]:has(#focusInspector:not([data-focus=chart])) #selectionActions>div{display:flex;gap:3px;flex-wrap:wrap}
+ .studio-drawers #drawerToolBody[data-mode=selection]:has(#focusInspector:not([data-focus=chart])) #selectionActions button{font-size:12px;padding:6px 8px;flex:1 0 28%;background:transparent;color:var(--fs-text-secondary);min-height:30px}
+ .studio-drawers #drawerToolBody[data-mode=selection]:has(#focusInspector:not([data-focus=chart])) #selectionActions button:hover{background:var(--fs-accent-selected-bg)}
+ body.studio-drawers>header:has(#drawerTaskbar) .header-document:has(#openQualityWorkspace){gap:3px}
+ body.studio-drawers>header:has(#drawerTaskbar) .header-document #openQualityWorkspace{background:var(--fs-accent);color:var(--fs-on-accent);border-radius:10px 3px 3px 10px;padding-inline:12px;height:35px;box-shadow:none;border:0}
+ body.studio-drawers>header:has(#drawerTaskbar) .header-document:has(#openQualityWorkspace) #exportMenu>summary{border-radius:3px 10px 10px 3px;background:var(--fs-accent);color:var(--fs-on-accent);height:35px;min-width:33px;display:flex;justify-content:center}
+ body.studio-drawers>header:has(#drawerTaskbar) .header-document:has(#openQualityWorkspace) #exportMenu>summary>span{position:absolute;display:block;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ body.studio-drawers>header:has(#drawerTaskbar) .header-document:has(#openQualityWorkspace) #exportMenu>summary>svg:first-child{display:none}
+ body.studio-drawers>header:has(#drawerTaskbar) .header-document :is(#openQualityWorkspace,#exportMenu>summary):hover{filter:brightness(1.10)}
+ body.studio-drawers>header:has(#drawerTaskbar) .toolbar{gap:6px}
+ body.studio-drawers>header:has(#drawerTaskbar) #drawerTaskbar{background:var(--fs-surface-1);border-radius:11px;padding:3px 4px}
+ body.studio-drawers>header:has(#drawerTaskbar) #drawerTaskbar button{padding-inline:10px}
+ body.studio-drawers>header:has(#drawerTaskbar) #appearanceMenu summary span:last-child{display:none}
+ body.studio-drawers>header:has(#drawerTaskbar) .project-identity{padding-left:5px}
+ .studio-drawers #drawerLeft-project:before,.studio-drawers #drawerLeft-layers:before{content:"";display:block;width:17px;height:13px;margin:0 auto 5px;border:1.5px solid currentColor;border-radius:3px}
+ .studio-drawers #drawerLeft-project:before{background:linear-gradient(to right,transparent 28%,currentColor 30% 35%,transparent 37%)}
+ .studio-drawers #drawerLeft-layers:before{height:11px;width:12px;transform:scaleY(.69) rotate(45deg);border-radius:2px;box-shadow:2px 2px var(--fs-surface-1),3px 3px currentColor}
+ .studio-drawers .studio-drawer-rail #drawerLeft-layers,.studio-drawers .studio-drawer-rail #drawerLeft-project{height:53px;font-size:11px}
+ .studio-drawers #drawerToolBody[data-mode=selection]:has(#focusInspector) #selectionActionsTitle{display:none}
+ .studio-drawers .studio-drawer-shell #drawerShowAll{font-size:13px;padding:12px 4px;color:var(--fs-accent-text)}
+ .studio-drawers #drawerToolBody[data-mode=selection] #selectionActions:not([hidden]){padding-top:16px;border-color:var(--fs-surface-outline)}
+ .studio-drawers #selectionActions .focus-quiet,.studio-drawers #selectionActions button:not(:first-child){border:0;box-shadow:none;background:var(--fs-surface-1);font-weight:500}
+ .studio-drawers #selectionActions button:not(:first-child):hover{background:var(--fs-accent-selected-bg)}
+ .studio-drawers #drawerToolBody:has(#focusInspector:not([data-focus=chart])) #selectionActions button:first-child{background:var(--fs-surface-1);color:var(--fs-accent-text);border:none;box-shadow:none}
+ #focusInspector{padding:16px 0 0;font-size:14px;color:var(--fs-text-primary)}
+ #focusInspector>*{margin:0 0 15px}
+ #focusInspector .focus-tabs{display:flex;align-items:center;padding:3px;gap:2px;margin-right:30px;background:var(--fs-surface-1);border-radius:11px}
+ #focusInspector button{font-size:13px;border:none;min-height:32px;padding:4px 8px;color:var(--fs-accent-text);background:transparent;box-shadow:none;border-radius:8px}
+ #focusInspector button:hover{background:var(--fs-accent-selected-bg)}
+ #focusInspector .focus-tabs button{flex:1;color:var(--fs-text-secondary)}
+ #focusInspector .focus-tabs [aria-pressed=true]{background:var(--fs-surface-raised);box-shadow:0 1px 4px #142c4520;color:var(--fs-text-primary);font-weight:620}
+ #focusInspector .focus-title,#focusInspector .focus-source{display:flex;gap:8px;align-items:center;justify-content:space-between;overflow-wrap:anywhere}
+ #focusInspector .focus-title strong{font-size:18px;font-weight:620;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ #focusInspector .focus-title button{flex:none}
+ #focusInspector .focus-title small,#focusInspector .focus-source span{color:var(--fs-text-muted);font-size:12px}
+ #focusInspector .focus-source{background:var(--fs-surface-1);padding:12px 10px;white-space:normal;width:100%;color:var(--fs-text-primary)}
+ #focusInspector .focus-source b{min-width:0;overflow-wrap:anywhere}
+ #focusInspector .focus-range{display:grid;grid-template-columns:1fr auto;gap:13px;align-items:center;margin-bottom:20px;font-size:13px;font-weight:500}
+ #focusInspector .focus-range output{grid-column:2;grid-row:1;border-radius:7px;background:var(--fs-surface-1);padding:5px 10px;font-variant-numeric:tabular-nums}
+ #focusInspector .focus-range input{grid-column:1/-1;display:block;width:100%;height:17px;min-height:0;accent-color:var(--fs-accent);padding:0;margin:0;cursor:pointer}
+ #focusInspector .focus-swatches{display:flex;justify-content:space-between;align-items:center;gap:4px;padding:0 5px 21px;border-bottom:1px solid var(--fs-surface-outline)}
+ #focusInspector .focus-swatches button{flex:0 1 23px;aspect-ratio:1;height:auto;min-height:0;border-radius:100%;background:var(--tone);padding:0}
+ #focusInspector .focus-swatches button:is(:hover,[aria-pressed=true]){box-shadow:0 0 0 3px var(--fs-inspector-bg),0 0 0 5px var(--tone)}
+ #focusInspector .focus-result{width:100%;margin:0;text-align:left;padding-inline:0}
+ /* Tiny point marks have a dedicated size slider. Keep the centre visible. */
+ .studio-drawer-shell:has(#drawerToolBody[data-mode=selection] #focusInspector[data-focus=point] #focus-pointScale) #artboard [data-selection-resize]{display:none}
+ .studio-drawer-shell:has(#drawerToolBody[data-mode=selection] #focusInspector[data-focus=point] #focus-pointScale) #artboard .selection-outline{rx:50%;ry:50%;stroke-width:1.6px;stroke-dasharray:none;fill:none}
+ #focusInspector .focus-title+.focus-source{margin-top:-9px}
+ #focusInspector[data-focus=chart] .focus-tabs:last-child{margin-bottom:0}
+ #focusInspector:not([data-focus=chart]){padding-bottom:10px;border-bottom:1px solid var(--fs-surface-outline)}
+ #startRecent:has(.recent-thumb)::before{display:none!important}
+ #startRecent .recent-thumb{display:block;max-width:73px;max-height:46px;flex:0 0 73px;background:white;border-radius:4px;overflow:hidden}
+ .studio-drawers .studio-drawer-shell .canvas-quickbar>#quickImportFiles{background:transparent;font-weight:550}
+ html[data-theme=pearl][data-canvas-surround=neutral] .studio-drawers #viewport{background:radial-gradient(ellipse at 46% 19%,#fafbfc,#e8eef2)}
+ html[data-theme=carbon][data-canvas-surround=neutral] .studio-drawers #viewport{background:radial-gradient(ellipse at 46% 19%,#3a4651,#2a333d)}
+ .studio-drawers #artboard{box-shadow:0 12px 36px -10px #1c334229,0 2px 6px #1c334212}
+}
+@media(min-width:751px) and (max-width:1179px){
+ .studio-drawers #drawerTaskbar{padding:1px 6px;background:transparent}
+ .studio-drawers #drawerTaskbar button{height:28px;min-height:28px;padding-inline:12px}
+}
+@media(min-width:751px) and (max-height:650px){
+ #focusInspector>*{margin-bottom:9px}#focusInspector .focus-range{margin-bottom:10px}
+}
+.studio-drawer-shell main:has(#sheetPreview){position:relative}
+#sheetPreview{display:none}
+.studio-drawer-shell:has(#drawerToolBody .studio-tool-bank[data-tool=discovery]:not([hidden])):has(#figureDiscoveryDialog[open]) #sheetPreview{
+ display:flex;position:absolute;z-index:5;inset:44px 0 32px;overflow:auto;overscroll-behavior:contain;padding:clamp(14px,3vw,36px);background:var(--fs-surface-0);color:var(--fs-text-primary)}
+#sheetPreview .sheet-content{margin:auto;max-width:760px;min-width:0;width:100%;border-radius:17px;padding:clamp(16px,2vw,28px);border:1px solid var(--fs-surface-outline);background:var(--fs-surface-raised);box-shadow:0 9px 32px #1323320e}
+#sheetPreview .sheet-preview-header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#sheetPreview h2{font-size:20px;margin:0 0 6px;color:var(--fs-text-primary);font-weight:630}
+#sheetPreview :is(p,small,span){color:var(--fs-text-secondary);line-height:1.6;font-size:13px;overflow-wrap:anywhere}
+#sheetPreview .sheet-preview-table{margin:16px 0 10px;overflow:auto;border:1px solid var(--fs-surface-outline);border-radius:10px;max-height:30vh}
+#sheetPreview table{border-collapse:collapse;width:100%;font-size:13px;text-align:left;font-variant-numeric:tabular-nums}
+#sheetPreview tr:not(:last-child){border-bottom:1px solid var(--fs-surface-outline)}
+#sheetPreview :is(td,th){padding:7px 12px;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sheetPreview th{font-weight:550;background:var(--fs-surface-1)}
+#sheetPreview tr :first-child{width:36px;color:var(--fs-text-muted)}
+#sheetPreview .sheet-decisions{margin:21px 0 0;display:flex;gap:11px;flex-wrap:wrap;align-items:center}
+#sheetPreview .sheet-decisions :is(p,strong){margin:0;flex-basis:100%;font-size:14px}
+#sheetPreview .sheet-options{display:flex;gap:8px;flex-wrap:wrap}
+#sheetPreview button{height:auto;min-height:36px;white-space:normal;border-radius:9px;padding:8px 12px}
+#sheetPreview .sheet-tiles{display:grid;width:100%;grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));gap:12px}
+#sheetPreview .sheet-tiles button{display:grid;gap:8px;font-size:12px;align-content:start}
+#sheetPreview .sheet-tiles svg{width:100%;height:100px;background:white;pointer-events:none}
+@media(max-height:650px){#sheetPreview .sheet-preview-table{max-height:21vh}}
+#printFigurePage{display:none}
+@media print{
+ body:has(>#printFigurePage),html:has(#printFigurePage){margin:0!important;padding:0!important;display:block!important;width:auto!important;height:auto!important;overflow:visible!important;background:white!important}
+ body:has(>#printFigurePage)>:not(#printFigurePage){display:none!important}
+ #printFigurePage,#printFigurePage>svg{display:block!important;padding:0!important;margin:0!important;box-shadow:none!important;print-color-adjust:exact}
+}

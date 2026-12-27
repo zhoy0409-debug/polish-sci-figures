@@ -163,6 +163,7 @@
       if(panel.reflowPending)issue('pending-layout',item,'排版更新尚未完成，请在图形重排后再次检查。','Layout is still updating. Review again after reflow.');
       if(panel.draft)issue('data-draft',item,'数据表有未应用的修改。本次检查使用画布上已确认的数据，请先应用或撤销草稿。','The table has pending edits. This review uses committed data. Apply or discard the draft.');
       if(panel.linkChanged)issue('linked-data',item,'关联小图使用的表格内容不一致，请核对数据来源。','Linked panels have different table content. Check their sources.');
+      if(panel.fieldConflict)issue('field-calibration',item,panel.fieldConflict+' · 同一视野标定不一致。请核对图像实际宽度后再导出。',panel.fieldConflict+' · Conflicting field calibration. Verify the source width before exporting.');
       if(panel.scaleWarning)issue('scale-unavailable',item,'原图比例尺无法绘制，请检查标定和裁剪范围。','A source bar cannot be rendered. Check calibration and crop bounds.');
       if(panel.annotationRequested){
         annotations++;
@@ -365,7 +366,7 @@
             add('journal-panel-label',item,'此面板号为 '+size+'。Nature 正刊终稿主图请用 8 pt 粗体正体小写字母。',{
               english:'Panel label at '+size+'. Use 8 pt bold, upright lowercase letters for final Nature main figures.'});
           }
-        }else if(p.maxTextPt&&item.sizePt>p.maxTextPt+.05)add('large-text',item,'最终字号 '+item.sizePt.toFixed(1)+' pt，超过设置上限 '+p.maxTextPt+' pt。',{english:'Final text size '+item.sizePt.toFixed(1)+' pt exceeds the '+p.maxTextPt+' pt limit.'});
+        }else if(p.maxTextPt&&item.sizePt>p.maxTextPt+.05)add('large-text',item,'最终字号 '+item.sizePt.toFixed(1)+' pt，超过设置上限 '+p.maxTextPt+' pt。',{english:'Final text size '+item.sizePt.toFixed(1)+' pt exceeds the '+p.maxTextPt+' pt limit.',sizePt:item.sizePt,thresholdPt:p.maxTextPt});
         if(g?.fonts&&item.family&&!g.fonts.some(f=>f.toLowerCase()===item.family.toLowerCase()))
           add('journal-font',item,'声明字体为 '+item.family+'，请核对指南列出的 '+g.fonts.join(' / ')+'。',{english:'Declared font '+item.family+'. Check against '+g.fonts.join(' / ')+'.'});
         if(!natureLabel&&g&&((item.sizePt>=p.minTextPt-.05&&item.sizePt<g.minText-.05)||(!(item.sizePt>p.maxTextPt+.05&&p.maxTextPt)&&item.sizePt>g.maxText+.05)))
