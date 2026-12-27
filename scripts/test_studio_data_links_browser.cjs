@@ -93,15 +93,26 @@ const values=x=>x.state.order.map(k=>x.project.panels.find(p=>p.id===k).table.ro
     await swap(1);assert.equal(await field.inputValue(),'9.75');assert.equal(await cell(2,2).inputValue(),'10.5');
     await H.loadProject(page,copy);await data();
     const short='Control\tA01\t48\nControl\tA02\t38\nTreatment\tB01\t15\nTreatment\tB02\t18';
+    // The picker resolves from its async close event. An existing fifth row
+    // tells us nothing about whether the grid has received the new draft.
+    const waitForPaste=async value=>{
+      await page.locator('#shortPasteDialog').waitFor({state:'detached'});
+      await page.waitForFunction(expected=>document.querySelector('#editableData input[data-row="1"][data-column="2"]')?.value===expected,value);
+    };
     await block(1,0,short);
     assert.match(await page.locator('#pasteReplaceTable').innerText(),/Control 12 → 2.*Treatment 12 → 2/);
     assert.match(await page.locator('#pasteKeepTail').innerText(),/Control 12 → 10.*Treatment 12 → 14/);
-    await shot('short-paste');await page.keyboard.press('Escape');
+    await shot('short-paste');await page.keyboard.press('Escape');await waitForPaste('9.4');
     assert.equal(await field.inputValue(),'9.4');assert.deepEqual((await H.save(page)).dataDrafts,{});
-    await block(1,0,short);await page.click('#pasteKeepTail');
+    await block(1,0,short);await page.click('#pasteKeepTail');await waitForPaste('48');
     await cell(5,2).waitFor();assert.equal(await cell(5,2).inputValue(),'11.2');
-    assert.match(await page.locator('#dataGridNotice').innerText(),/20/);await page.click('#dataDraftUndo');
-    await block(1,0,short);await page.click('#pasteReplaceTable');await cell(5,2).waitFor({state:'detached'});
+    assert.match(await page.locator('#dataGridNotice').innerText(),/\b20\b/);
+    const kept=(await H.save(page)).dataDrafts[firstId],originalRows=copy.project.panels.find(p=>p.id===firstId).table.rows;
+    assert.deepEqual(kept.slice(1,5),short.split('\n').map(row=>row.split('\t')));
+    assert.equal(kept.length-5,20);assert.deepEqual(kept.slice(5),originalRows.slice(5));
+    await page.click('#dataDraftUndo');assert.equal(await field.inputValue(),'9.4');
+    await block(1,0,short);await page.click('#pasteReplaceTable');await waitForPaste('48');
+    await cell(5,2).waitFor({state:'detached'});
     await swap(1);assert.equal(await cell(5,2).count(),0);
     assert.equal(await field.inputValue(),'48');await page.click('#dataDraftUndo');
     assert.equal(await field.inputValue(),'9.4');

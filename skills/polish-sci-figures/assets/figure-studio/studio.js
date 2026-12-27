@@ -1361,7 +1361,7 @@ if (typeof document !== 'undefined') (async () => {
       savePanelPicture:guard(query=>{
         const name=String(query).normalize('NFKC').match(/(?:导出|保存)\s*(?:图|面板)?\s*([a-z]|\d{1,2})(?:\s*图)?\s*$/i)?.[1];
         const matches=name?state().order.filter(id=>String(displayedPanelLabel(state(),id)?.text||'').replace(/[().、]/g,'').trim().toLowerCase()===name.toLowerCase()):[selectedPanel].filter(Boolean);
-        if(matches.length!==1||panel(matches[0])?.provenance==='blank-canvas')return say(localText('未找到唯一对应的小图，请先在画布选中一张小图。','Select one panel on the canvas. No unique match was found.'));
+        if(matches.length!==1||panel(matches[0])?.provenance==='blank-canvas')return say(T('未找到唯一对应的小图，请先在画布选中一张小图。'));
         return openImageExport(matches[0]);
       }),
       supportInfo:()=>localEngine?.updateInfo||{},syncPane:name=>{showPane(name,false);if(name==='data')renderDataEditor();},captureViewAnchor,restoreViewAnchor,
@@ -3188,7 +3188,7 @@ if (typeof document !== 'undefined') (async () => {
   }
   function changeRichText(value,target=richTextTarget()){
     if(!validRichTextTarget(target)||typeof value!=='string')return false;
-    if(target.bound&&value!==target.text){say(localText('计算值请从来源修改。','Change computed values at their source.'));return false;}
+    if(target.bound&&value!==target.text){say(T('计算值请从来源修改。'));return false;}
     const limit=target.kind==='label'?20:target.kind==='overlay'?2000:500;if(value.length>limit){say(T('文字长度超出当前元素限制'));return false;}
     if(value===target.text)return true;
     try{const record=StudioRichText.remap(target.record||StudioRichText.nativeStyles(target.el),value),next=copy(state());saveRichText(next,target,record,value);return commit(next,T(target.statistical?'已修改显示文字；分析记录保持原值':'已修改文字；请核对标签与数据含义'));}catch(error){say(T(error.message));return false;}
@@ -4172,9 +4172,9 @@ if (typeof document !== 'undefined') (async () => {
     const isResult=shortcutKind==='text'&&typeof boundText==='function'&&!!boundText(text[0]?.el);
     if($('canvasQuickToolbar').dataset.boundResult!==String(isResult))$('canvasQuickToolbar').dataset.boundResult=String(isResult);
     if($('quickEditText')&&typeof localText==='function'){
-      const edit=$('quickEditText'),caption=isResult?localText('查看来源','View source'):localText('编辑文字','Edit text');
+      const edit=$('quickEditText'),caption=isResult?T('查看来源'):localText('编辑文字','Edit text');
       if(edit.textContent!==caption)edit.textContent=caption;
-      if(isResult)edit.title=localText('查看计算来源和结果格式','View analysis and display settings');
+      if(isResult)edit.title=T('查看计算来源和结果格式');
     }
     const alignUnits=selectionAlignmentPlan.availability(panelTargets.length?panelTargets.map(id=>({kind:'panel',id,locked:!!StudioPanelCommands.lockedReason(state(),id)})):all,state());
     $('quickAlignAction').disabled=original||alignUnits.disabled;$('quickAlignAction').title=T(alignUnits.reason||'对齐');for(const option of $('quickAlignAction').options||[])if(option.value.startsWith('distribute-')){option.disabled=original||alignUnits.distributionDisabled;option.title=T(alignUnits.distributionReason||'');}
@@ -6055,7 +6055,7 @@ if (typeof document !== 'undefined') (async () => {
     if(dataBusy||!draftConflict(id))return;
     const source=panel(id).table.rows;
     if(ids.some(k=>!sameDataRows(panel(k).table.rows,source)))return openDataLinks();
-    const entries=ids.filter(k=>dataDrafts[k]).map(k=>({rows:dataDrafts[k],name:localText('图 ','Chart ')+(snapshot.order.indexOf(k)+1)}));
+    const entries=ids.filter(k=>dataDrafts[k]).map(k=>({rows:dataDrafts[k],name:T('图 ')+(snapshot.order.indexOf(k)+1)}));
     const keys=ids.flatMap(k=>{const r=panel(k).recipe;return [r.subject,r.unit,r.parameters?.unit,r.group];});
     const merged=await StudioDataSources.reconcileDrafts(source,entries,[...new Set(keys)]);
     if(!merged)return;
@@ -6063,7 +6063,7 @@ if (typeof document !== 'undefined') (async () => {
     if(ids.some(k=>StudioPanelCommands.lockedReason(snapshot,k)||snapshot.panels[k].layoutLock))return say(T('已锁定'));
     setGroupDraft(id,merged);manualDrafts.add(merged);dataSerial++;
     clearTimeout(dataTimer);persist();renderDataEditor();
-    $('dataEditStatus').textContent=localText('已合并为待核对的草稿，原图未变。','Drafts combined for review. Charts unchanged.');
+    $('dataEditStatus').textContent=T('已合并为待核对的草稿，原图未变。');
   }
   function repeatedUnit(recipe,rows){
     if(typeof StudioFigureQuality==='undefined'||!['independent','paired'].includes(recipe?.design))return null;
@@ -6071,7 +6071,7 @@ if (typeof document !== 'undefined') (async () => {
     if(!issue)return null;
     const unit=String(rows[issue.row][issue.column]).slice(0,50);
     const where=localText('第 ','Rows ')+issue.first+localText('、',' and ')+issue.row+localText(' 行','');
-    return {issue,message:where+localText(' 使用相同的编号 ',' share ID ')+unit+localText('。请核对编号与研究设计。','. Verify the ID and study design.'),where};
+    return {issue,message:where+T(' 使用相同的编号 ')+unit+T('。请核对编号与研究设计。'),where};
   }
   function refreshLinkStrip(){
     const strip=$('dataLinkStrip');if(!strip)return;
@@ -6397,8 +6397,8 @@ if (typeof document !== 'undefined') (async () => {
         if(draft)$('dataEditStatus').textContent=T('请点击更新按钮核对变更。');
       });
       save.className='primary';save.disabled=!!base.panels[id].locked;
-      if(draft)status.textContent=draftConflict(id)?localText('解除联动后各图分别保留原有草稿。','Unlink to keep each pending draft separate.'):
-        localText('草稿仅应用于勾选的图。取消勾选的图保留原始表格。','Only checked charts use this draft. Unchecked charts keep their committed tables.');
+      if(draft)status.textContent=draftConflict(id)?T('解除联动后各图分别保留原有草稿。'):
+        T('草稿仅应用于勾选的图。取消勾选的图保留原始表格。');
     }else{
       let reviewed=null,goToCell=null;
       const apply=action('confirmLinkedUpdate',external?StudioDataSources.text.repeat():localText('预览重算结果','Preview recalculation'),async()=>{
@@ -6428,7 +6428,7 @@ if (typeof document !== 'undefined') (async () => {
               const conflict=!external&&repeatedUnit(asset.recipe,rows);
               if(conflict&&/repeated experimental-unit IDs|duplicate.*(?:unit|subject)|repeated.*ID/i.test(result.error)){
                 goToCell=conflict.issue;status.textContent=conflict.message;
-                apply.textContent=localText('回到表格核对','Review cells')+' · '+conflict.where;
+                apply.textContent=T('回到表格核对')+' · '+conflict.where;
                 return false;
               }
               throw Error(title(k)+' · '+result.error);
@@ -6698,7 +6698,7 @@ if (typeof document !== 'undefined') (async () => {
     renderDataEditor();focusDraftCell({r,c});
   }
   function editData(rows,{typing=null,focus=null,range=null,review=false}={}){
-    if(draftConflict(selectedPanel)){say(localText('请先核对已有草稿。','Review existing drafts first.'));return;}
+    if(draftConflict(selectedPanel)){say(T('请先核对已有草稿。'));return;}
     const trail=draftTrail(),prior=dataDrafts[selectedPanel],after={rows,range};
     if(typeof StudioDataSources!=='undefined')StudioDataSources.carry(prior,rows);
     if(review||manualDrafts.has(prior))manualDrafts.add(rows);
@@ -7829,17 +7829,17 @@ if (typeof document !== 'undefined') (async () => {
         if(b.disabled||!fresh())return;
         b.disabled=true;
         try{await run();}
-        catch(e){meta.textContent=localText('未能打开，请从“项目”恢复或打开文件。','Open the file or restore it from Project.');}
+        catch(e){meta.textContent=T('未能打开，请从“项目”恢复或打开文件。');}
         finally{b.disabled=false;}
       };
       return b;
     };
     if(example){
-      const b=show(localText('试用示例','Try the example'),localText('两组比较 · 24 行模拟数据','Compare two groups · 24 simulated rows'),async()=>{
+      const b=show(T('试用示例'),T('两组比较 · 24 行模拟数据'),async()=>{
         // Always create an isolated project. Reopening a demo must never restore edits into it.
         const demo=JSON.parse(example.textContent);
         demo.project.id=Array.from(crypto.getRandomValues(new Uint8Array(10)),n=>n.toString(16).padStart(2,'0')).join('');
-        demo.project.title=localText('组间差异 · 模拟数据','Group difference · Synthetic data');
+        demo.project.title=T('组间差异 · 模拟数据');
         const file=new File([JSON.stringify(demo)],'example.json',{type:'application/json'});
         await openProjectFile(file,{example:true});
       });
@@ -7849,7 +7849,7 @@ if (typeof document !== 'undefined') (async () => {
     StudioLibrary.get('figures',id).then(record=>{
       if(!fresh()||!record?.payload||record.archived||record.id!==record.payload.project?.id)return;
       validatePayload(record.payload);
-      const b=show(localText('继续编辑 · ','Resume · ')+record.name,new Date(record.updatedAt).toLocaleString(StudioI18n.language),async()=>{
+      const b=show(T('继续编辑 · ')+record.name,new Date(record.updatedAt).toLocaleString(StudioI18n.language),async()=>{
         const live=await StudioLibrary.get('figures',id);
         if(!fresh()||!live||live.archived||live.id!==live.payload?.project?.id)return;
         await openCollected(live, fresh);
@@ -8244,22 +8244,22 @@ if (typeof document !== 'undefined') (async () => {
   function reviewEvidence(id){
     const snapshot=state(),p=snapshot.panels[id],issues=evidenceConflicts(editableSourceSnapshot(id,p.variant),p);
     if(!issues.length)return;
-    const ui=evidenceDialog(localText('核对图中数值','Review displayed values'));
-    ui.add((panel(id).name||id)+' · '+localText('图中存在手动覆盖。恢复后可撤销，原始数据不会改变。','Manual overrides found. Restoring is undoable and leaves the source data intact.'));
+    const ui=evidenceDialog(T('核对图中数值'));
+    ui.add((panel(id).name||id)+' · '+T('图中存在手动覆盖。恢复后可撤销，原始数据不会改变。'));
     for(const issue of issues){
       if(issue.expected&&issue.actual!==issue.expected){
-        ui.add(localText('当前显示　','Shown  ')+issue.actual);
-        ui.add(localText('来源　','Source  ')+issue.expected).style.fontWeight='600';
-      }else ui.add(localText('比例尺位置或大小与标定设置分离。','Scale bar geometry differs from calibration settings.'));
+        ui.add(T('当前显示　')+issue.actual);
+        ui.add(T('来源　')+issue.expected).style.fontWeight='600';
+      }else ui.add(T('比例尺位置或大小与标定设置分离。'));
     }
-    const restore=button(localText('恢复来源值','Restore source values'),()=>{
+    const restore=button(T('恢复来源值'),()=>{
       ui.dlg.close();if(state()!==snapshot)return;
       const next=copy(snapshot);clearEvidenceOverrides(next.panels[id],issues);
-      commit(next,localText('已恢复来源值','Restored source values'));
+      commit(next,T('已恢复来源值'));
     });
     restore.id='restoreBoundValues';restore.className='primary';
     restore.disabled=!!p.locked||issues.some(i=>p.lockedElements?.[p.variant]?.includes(i.key));
-    if(restore.disabled)ui.add(localText('请先解锁小图或标注。','Unlock the panel or label first.'));
+    if(restore.disabled)ui.add(T('请先解锁小图或标注。'));
     ui.actions.append(restore);ui.show();
   }
   function showBoundText(el,id){
@@ -8270,25 +8270,25 @@ if (typeof document !== 'undefined') (async () => {
       experienceTools?.workbench?.openTool('scale-bar');$('physicalScale').open=true;syncScaleControls();
       const field=$('scaleLength');field.focus();field.select();return;
     }
-    const ui=evidenceDialog(localText('结果与来源','Result and source'));
+    const ui=evidenceDialog(T('结果与来源'));
     const analysis=el.dataset.evidenceKind?panel(id).analysis:statisticalAnalysisFor(id);
     const label=ui.add(el.textContent);label.style.fontWeight='600';
     const e=analysis?.primary_estimand;
     ui.add([panel(id).name||id,el.dataset.evidenceKind?e?.name:analysis?.primary_test?.name].filter(Boolean).join(' · '));
-    ui.add(localText('数值由分析生成。修改结果请回到数据或统计设置。','Computed from analysis. Update the data or statistical settings to change this result.'));
+    ui.add(T('数值由分析生成。修改结果请回到数据或统计设置。'));
     if(el.dataset.evidenceKind==='effect'){
       const field=document.createElement('select'),line=ui.add('');
-      const caption=document.createElement('label');caption.textContent=localText('显示小数位　','Decimal places  ');caption.append(field);line.append(caption);
-      field.id='boundResultDecimals';for(const v of ['',2,3,4])field.add(new Option(v===''?localText('原图精度','Original'):String(v),v));
+      const caption=document.createElement('label');caption.textContent=T('显示小数位　');caption.append(field);line.append(caption);
+      field.id='boundResultDecimals';for(const v of ['',2,3,4])field.add(new Option(v===''?T('原图精度'):String(v),v));
       const values=[e.estimate,...e.ci95];
       for(const option of field.options)if(option.value)option.disabled=!safeEffectPrecision(values,Number(option.value));
       field.value=p.resultDecimals!=null&&safeEffectPrecision(values,p.resultDecimals)?p.resultDecimals:'';
       field.disabled=!!p.locked||!!p.lockedElements?.[vi]?.includes(el.dataset.key);
-      if([...field.options].some(option=>option.disabled))ui.add(localText('会把非零值显示为零或使区间两端相同的精度不可选。','Precision that would round a nonzero value to zero or collapse the interval is unavailable.'));
-      const apply=button(localText('应用','Apply'),()=>{
+      if([...field.options].some(option=>option.disabled))ui.add(T('会把非零值显示为零或使区间两端相同的精度不可选。'));
+      const apply=button(T('应用'),()=>{
         ui.dlg.close();if(snapshot!==state()||field.disabled)return;const next=copy(snapshot);
         if(field.value==='')delete next.panels[id].resultDecimals;else next.panels[id].resultDecimals=Number(field.value);
-        commit(next,localText('已更新结果显示精度','Updated result precision'));
+        commit(next,T('已更新结果显示精度'));
       });
       apply.id='applyBoundDecimals';apply.className='primary';apply.disabled=true;
       field.onchange=()=>{const preview=copy(snapshot);if(field.value==='')delete preview.panels[id].resultDecimals;else preview.panels[id].resultDecimals=Number(field.value);
@@ -8297,7 +8297,7 @@ if (typeof document !== 'undefined') (async () => {
       ui.actions.append(apply);
     }
     const hasTable=!!panel(id).table?.rows&&!(!el.dataset.evidenceKind&&p.statistics);
-    ui.actions.prepend(button(hasTable?localText('查看数据','View data'):localText('统计设置','Statistics'),()=>{
+    ui.actions.prepend(button(hasTable?localText('查看数据','View data'):T('统计设置'),()=>{
       ui.dlg.close();if(snapshot!==state())return;selectedPanel=id;
       if(hasTable)experienceTools?.workbench?.runShortcut('data-table');else $('configureStatistics').click();
     }));
@@ -8309,7 +8309,7 @@ if (typeof document !== 'undefined') (async () => {
     for(const root of svg.querySelectorAll('svg[data-panel]')){
       const id=root.dataset.panel,p=s.panels[id];if(s!==state()||!p||!Object.keys(p.edits?.[p.variant]||{}).length||!evidenceConflicts(root,p).length)continue;
       if(!badge){badge=button('',()=>{});badge.id='boundReview';badge.style.cssText='max-width:55vw;justify-self:start;margin-inline:10px;color:inherit;font-weight:600';$('status').before(badge);}
-      badge.hidden=false;badge.textContent=localText('⚠ 数值不一致 · 核对','⚠ Value mismatch · Review');badge.onclick=()=>reviewEvidence(id);break;
+      badge.hidden=false;badge.textContent=T('⚠ 数值不一致 · 核对');badge.onclick=()=>reviewEvidence(id);break;
     }
     const onScale=event=>{
       const owner=event.target.closest?.('[data-scale-owner]'),id=owner?.closest('svg[data-panel]')?.dataset.panel;
@@ -8337,7 +8337,7 @@ if (typeof document !== 'undefined') (async () => {
       const p=state().panels[id],record=p.statistics;
       if(typeof evidenceConflicts==='function'&&Object.keys(p.edits?.[p.variant]||{}).length&&evidenceConflicts(editableSourceSnapshot(id,p.variant),p).length){
         if(!document.querySelector('dialog[open]'))reviewEvidence(id);
-        throw Error(localText('图中数值与来源不一致。请点击“核对”恢复标定或分析结果。','Review and restore the calibration or analysis before export.'));
+        throw Error(T('图中数值与来源不一致。请点击“核对”恢复标定或分析结果。'));
       }
       if(record&&(record.stale||(record.tableKey??'')!==(panel(id).table?.sha256||''))){
         const name=panel(id).name||id;
