@@ -19,6 +19,8 @@ on:
       - 'docs/release-notes-v1.15.0.md'
       - 'requirements.txt'
       - 'scripts/run_macos_browser_acceptance.py'
+      - 'scripts/test_studio_carbon_helpers.cjs'
+      - 'scripts/test_*_browser.cjs'
       - 'scripts/macos_window_probe.swift'
       - '.github/workflows/macos-preview.yml'
 

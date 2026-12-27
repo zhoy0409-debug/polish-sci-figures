@@ -9,7 +9,13 @@ function localUrl(value){const u=new URL(value);assert.equal(u.protocol,'http:')
 function pressureSvg(count){assert.ok(Number.isInteger(count)&&count>=2&&count<=10000);let nodes='<text x="24" y="40" font-size="18" font-family="Arial" fill="#243349">Synthetic interaction fixture</text><rect x="24" y="65" width="34" height="28" fill="#4477aa"/>';
  for(let i=0;i<count-2;i++)nodes+=`<rect x="${8+(i%100)*4.8}" y="${115+Math.floor(i/100)*3.3}" width="3.2" height="2.4" fill="${i%2?'#66aabb':'#aa6677'}"/>`;
  return `<svg xmlns="http://www.w3.org/2000/svg" width="500pt" height="300pt" viewBox="0 0 500 300">${nodes}</svg>`;}
-async function dismiss(page){if(await page.locator('#dismissProjectStart').isVisible())await page.locator('#dismissProjectStart').click();}
+async function dismiss(page){
+  // Restoring an autosave can finish after the load event. Wait until the
+  // editor has decided whether the start screen or a canvas should be shown.
+  await page.waitForFunction(()=>document.body&&!document.body.inert);
+  const blank=page.locator('#dismissProjectStart');
+  if(await blank.isVisible())await blank.click();
+}
 async function newProject(page,title='PUBLIC visual acceptance'){await page.locator('#projectMenu summary').click();await page.locator('#newProject').click();await page.locator('#newProjectName').fill(title);await page.locator('#confirmNewProject').click();await page.locator('#newProjectDialog').waitFor({state:'hidden'});const value=await save(page);assert.equal(value.project.title,title);assert.equal(value.state.order.length,1);assert.equal(value.project.panels[0].provenance,'blank-canvas');}
 async function openImport(page){const start=page.locator('#startImportImage');if(await start.isVisible()){await start.click();return;}const button=await page.locator('#importFiles').isVisible()?'#importFiles':'#quickImportFiles';if(!await page.locator(button).isVisible()&&await page.locator('#drawerQuickMore').isVisible())await page.locator('#drawerQuickMore').click();await page.locator(button).click();}
 async function clickQuick(page,id){const control=page.locator('#'+id);if(!await control.isVisible()&&await page.locator('#drawerQuickMore').isVisible())await page.locator('#drawerQuickMore').click();await control.click();}
