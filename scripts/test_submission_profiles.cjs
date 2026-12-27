@@ -9,3 +9,18 @@ const measured={paper:{x:0,y:0,width:255,height:200},items:[{id:'label',kind:'te
 const {History,validateState}=require('../skills/polish-sci-figures/assets/figure-studio/studio.js'),project={panels:[{id:'panel-0',variants:[{}]}]},state={order:['panel-0'],columns:1,gap:12,panels:{'panel-0':{variant:0,edits:{}}},submissionProfile:p,exportSettings:{widthMm:90,dpi:600}};
 validateState(state,project);const history=new History(state);history.commit({...state,submissionProfile:{...p,name:'Second profile'}});assert.deepEqual(History.restore(history.toJSON(),project,history.current).current,history.current);assert.throws(()=>validateState({...state,submissionProfile:{...p,analysis:{}}},project));const corrupt=history.toJSON();corrupt.states[0].submissionProfile.dpi=300;assert.throws(()=>History.restore(corrupt,project,history.current));
 console.log('PASS versioned profiles, bounded allowlist, journal/source non-certification, actual dimensions and shared measured-content thresholds');
+for(const width of [89,183]){
+  const guide=core.ruleFor('nature-main-'+width+'-20261225');
+  const config={...core.preset(guide.id,width),guide};
+  const check=overrides=>quality.inspect({paper:measured.paper,items:[{
+    ...measured.items[0],target:{panel:'panel-0',label:true},fontWeight:700,fontStyle:'normal',sizePt:8,text:'a',...overrides
+  }]},config).issues;
+  assert.deepEqual(check({}),[]);
+  for(const bad of [{text:'A'},{sizePt:6},{fontWeight:400},{fontStyle:'italic'}]){
+    const issues=check(bad);
+    assert.deepEqual(issues.map(i=>i.code),['journal-panel-label']);
+    assert.deepEqual(issues[0].bounds,measured.items[0].box);
+  }
+  assert.deepEqual(check({target:{panel:'panel-0',key:'e1'}}).map(i=>i.code),['large-text']);
+}
+console.log('PASS Nature main-figure panel letters are checked independently of ordinary labels');

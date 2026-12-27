@@ -474,6 +474,7 @@ const StudioExperienceTools=(()=>{
       };
       const dedicated=[
         ['save-picture','export','保存为图片','Save as image','保存图片 导出图片 图片另存为 导出成图片 save picture save as image export image',()=>host.savePicture?host.savePicture():openExportMenu()],
+        ['panel-picture','export','单独导出小图','Export one panel','只导出选中小图 单独导出小图 单图另存为 export selected panel',()=>host.savePanelPicture?.(input.value)],
         ['save-tiff','export','导出 TIFF 图片','Export TIFF image','TIF TIFF 无损图 导出图像 export image',()=>byId('tiff')?.click()],
         ['paint-figure','style','整图格式刷','Chart style painter','图表格式刷 格式刷 复制样式 复制格式 copy style format painter',()=>activate('chartStylePainter')],
         ['relations','data','多图联动与数据关系','Linked figures & data sources','多图联动 多图数据联动 数据联动 工作簿关系 关联图 数据源 linked charts',()=>activate('openDataRelations')],
@@ -503,14 +504,16 @@ const StudioExperienceTools=(()=>{
         'data-table':['改数据','修改数据','编辑表格','看数据','看源表','原始数据','数据表','粘贴数据','edit data','edit table'],
         'figure-workbook':['源表','源数据','投稿材料','导出源数据','原始数据导出','导出excel','excel导出','导出表格','导出xlsx','source data','export excel','export data','export workbook'],
         'save-picture':['保存为图片','保存图片','存为图片','另存为图片','导出图片','图片另存为','export image','save picture'],
-        'swap-image':['换图','换图片','替换图片','替换当前小图','replace image'],
+        'swap-image':['换图','换图片','换一张图','换张图','替换这张图','替换图片','替换当前小图','replace image'],
         'chart-variants':['换图型','换图形','换图表','切换图型','更换图型','change chart type'],
         'paper-figures':[...aliases['paper-figures'],'补充材料','补充图','supplementary figures'],
         'panel-templates':['组图','科研组图','组图模板','拼图模板','figure template'],
         marks:['误差线','误差棒','加误差棒','加误差线','调整误差线','error bar','error bars'],
         axes:['去掉网格线','网格线','设置坐标轴','改坐标轴','grid lines','gridlines'],
         rectify:['切图','裁图','裁切','裁剪','裁剪图片','crop image'],layout:['拼图','排版','排图','间距','调整间距','arrange panels'],
-        annotations:['画箭头','加箭头','加文字','插入箭头','add arrow','add text'],fonts:['改字号','调字号','修改字体','字体大小','统一字体','font size']
+        annotations:['画箭头','加箭头','加文字','插入箭头','add arrow','add text'],fonts:['改字号','调字号','修改字体','字体大小','统一字体','font size'],
+        'submission-profile':['单栏','双栏','单栏宽度','改成单栏','双栏宽度','期刊尺寸','投稿尺寸','single column','double column'],
+        'panel-picture':['只导出选中的图','仅导出当前图','单独导出小图','导出这张小图','export selected panel']
       });
       const key='figure-studio:favorite-commands',pins=new Set();
       try{for(const id of JSON.parse(localStorage.getItem(key)||'[]'))if(typeof id==='string')pins.add(id);}catch{}
@@ -525,7 +528,22 @@ const StudioExperienceTools=(()=>{
         const term=normalize(q),context=host.context?.()||{};
         // Decide the destination from the verb before broad terms like "Excel".
         const variant=/^(?:改成|换成|改为|更换为|画|做|切换成)?(?:柱状图|柱形图|条形图|散点图|箱线图|小提琴图|雨云图|折线图|barplot|barchart|boxplot|scatterplot)$/.test(term);
-        const destination=variant?(context.chart?'chart-variants':'discovery'):Object.keys(aliases).find(id=>aliases[id].some(x=>normalize(x)===term));
+        // Match the requested operation before generic words such as “image” or “text”.
+        // A sentence suggests a tool only. Numbers never apply measurements or edits.
+        function intent(value){
+          if(/(?:仅|只|单独).{0,5}(?:导出|保存).*(?:图|面板|panel)|(?:导出|保存)(?:图|面板)[a-z0-9]$/.test(value))return 'panel-picture';
+          if(/(?:投稿?|投到|我要投|提交|适配|改成|改为)?(?:nature|science|cell)(?:投稿|期刊|终稿|主图)?$|(?:改|设|变|调|排).{0,3}(?:单栏|双栏)/.test(value))return 'submission-profile';
+          if(/(?:比例尺|标尺|scalebar)/.test(value)&&!/(?:拉直|矫正|校正|旋转|straighten)/.test(value))return 'scale-bar';
+          if(/(?:对齐|等距分布|分布均匀|均匀分布|alignobjects)/.test(value)&&!/(?:坐标|段落|文字|文本|轴)/.test(value))return 'object-align';
+          if(/(?:列|行).{0,3}(?:等宽|等高|一样宽|一样高|间距)|(?:两|三|四|[2-6])列排/.test(value))return 'layout';
+          if(/(?:字|字号|字体|文字).{0,5}(?:大点|小点|太小|太大|加大|放大|调大|调小|变大|变小|增大|缩小|大一|小一)|(?:放大|增大|缩小|调大|调小).{0,3}(?:字号|字|字体)|(?:larger|smaller)text/.test(value))return 'fonts';
+          if(/(?:去掉|删|移除|隐藏|取消).{0,5}(?:星号|显著性|显著标|p值)/.test(value))return 'stat-annotation';
+          if(/p值.*(?:来|源|算)|(?:统计|检验)方法/.test(value))return 'statistics';
+          if(/(?:换数据|换表|换成新表|重新导入数据)/.test(value))return 'data-table';
+          if(/(?:颜色|色彩).*(?:分不清|难区分|不好区分)|色盲|色觉/.test(value))return 'vision';
+          if(/(?:导出|保存|export).*tiff?$/.test(value))return 'save-tiff';
+        }
+        const destination=intent(term)||(variant?(context.chart?'chart-variants':'discovery'):Object.keys(aliases).find(id=>aliases[id].some(x=>normalize(x)===term)));
         const score=a=>{
           if(destination===a.id)return 150;
           const exact=[a.zh,a.en,...(aliases[a.id]||[])].some(v=>normalize(v)===term);
@@ -548,6 +566,11 @@ const StudioExperienceTools=(()=>{
         }else for(const [id] of categories)sections.push({id,items:matches.filter(a=>a.category===id)});
         for(const {id,items}of sections){if(!items.length)continue;const [,zh,eng]=categories.find(c=>c[0]===id);const group=doc.createElement('section');group.className='command-category-results';const heading=doc.createElement('h3');heading.textContent=t(zh,eng);group.append(heading);
           for(const a of items){const b=button('',a,'command-'+a.id),name=doc.createElement('strong');name.textContent=en()?a.en:a.zh;b.setAttribute('aria-label',name.textContent);b.append(name);
+            const tip=(a.id==='scale-bar'&&!context.image)?t('先选原图或放大图，再设置标定和尺长','Select a source image or inset to calibrate it.'):
+              a.id==='object-align'&&context.selectionCount<2?t('按住 Shift 再选一个对象，即可对齐','Shift-click a second object to align.'):
+              a.id==='fonts'?t('调整所选文字或当前小图的字号','Change the size of the selection or panel text.'):
+              a.id==='export'&&destination==='submission-profile'?t('按期刊和图件类型选择宽度，再预检','Choose the journal and figure type before checking.'):null;
+            if(q&&tip&&!pinning){const detail=doc.createElement('small');detail.className='command-task-tip';detail.textContent=tip;b.append(detail);}
             b.classList.toggle('command-starred',pins.has(a.id));
             if(pinning){
               b.setAttribute('aria-pressed',String(pins.has(a.id)));b.classList.add('command-pin-mode');
@@ -597,7 +620,7 @@ const StudioExperienceTools=(()=>{
       if(skipStart)skipStart.textContent=t('空白编辑','Blank canvas');
       if(support){feedbackButton.textContent=t('使用反馈','Send feedback');metricsButton.textContent=t('下载统计（扣除验收）','Downloads excluding QA');}
       for(const a of actions.slice(0,5)){let b=nav.querySelector('[data-workflow="'+a.id+'"]');if(!b){b=button('',a);b.dataset.workflow=a.id;nav.append(b);}b.textContent=en()?a.en:a.zh;}
-      searchButton.textContent=t('功能检索 · Ctrl K','Find function · Ctrl K');searchButton.onclick=openCommands;group.replaceChildren();
+      searchButton.textContent=t('功能检索 · Ctrl K','Find function · Ctrl K');searchButton.title=searchButton.textContent;searchButton.onclick=openCommands;group.replaceChildren();
       for(const [id,zh,eng]of [['openObjectBorder','对象边框','Object borders'],['openImageTools','图片工具','Image tools']]){const b=doc.getElementById(id);if(b)b.textContent=t(zh,eng);}
       const count=doc.querySelectorAll('#artboard svg image[data-key]').length;hint.hidden=count<2;hint.textContent=t('已导入多张图片 · 可手动查重','Multiple images · Screen duplicates');hint.title=t('点击后先确认检查范围，不会自动扫描。','Review the scope before starting; no automatic scan.');nav.append(hint);
       const context=host.context?.()||{},preferred=colorAction(context.color);

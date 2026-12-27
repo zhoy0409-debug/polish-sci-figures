@@ -509,7 +509,7 @@
     function open(panelId){
       if(current?.open)return;
       const context=snapshot(),{owner,base}=context,active=context.info(panelId||context.focus);
-      if(panelId&&active)context.columns=owner.fluorescence.batches[active.batch].channels.length+Number(owner.fluorescence.batches[active.batch].merged);
+      if(active)context.columns=owner.fluorescence.batches[active.batch].channels.length+Number(owner.fluorescence.batches[active.batch].merged);
       const dialog=document.createElement('dialog');current=dialog;dialog.id='fluorescenceDialog';dialog.setAttribute('aria-labelledby','fluoTitle');
       const node=(tag,parent,text,cls,id)=>{
         const el=document.createElement(tag);if(text!=null)el.textContent=text;if(cls)el.className=cls;if(id)el.id=id;parent?.append(el);return el;
@@ -985,6 +985,7 @@
           const cfg=configs.get(name),row=node('div',channelList,null,'fl-channel'),head=node('div',row,null,'fl-line');
           const color=input(head,name,'color',cfg.color);
           row.dataset.channel=name;rename(head,'channel',name);
+          if(active?.channel===name)row.classList.add('fl-focused');
           const enabled=input(head,t('参与合并','Merge'),'checkbox',cfg.include);
           const fields=node('div',row,null,'fl-line');
           const low=input(fields,t('下限','Min'),'number',cfg.low),high=input(fields,t('上限','Max'),'number',cfg.high),gamma=input(fields,'γ','number',cfg.gamma);
@@ -1216,7 +1217,14 @@
           show(t('请核对提示。当前工程没有改动。','Check the issues. Your project is unchanged.'),true);return;
         }
         reviewTitles(m);reviewPixels(m);
-        node('p',preview,t('拖动任一图像框选同视野区域。每行独立裁剪，通道和合并图同步。','Drag on a preview to crop that field across all channels and the merge.'));
+        const shared=m.groups.map(g=>g.sample);
+        for(const row of channelList.querySelectorAll('.fl-channel')){
+          const cfg=configs.get(row.dataset.channel);if(!cfg)continue;
+          const scope=row.querySelector('.fl-range-scope')||node('small',row,null,'fl-range-scope');
+          scope.textContent=t('显示范围同步 ','Display range across ')+shared.length+t(' 个视野',' fields')+(m.merged&&cfg.include?t('和对应合并图',' and their merges'):'');
+          scope.title=shared.join(' · ');
+        }
+        node('p',preview,t('拖动框选区域，同一行同步预览和裁剪。','Drag a region to preview and crop only this row.'));
         node('p',preview,t('直方图按裁剪区全部原始像素统计，纵轴为对数。低于和高于指超出显示范围，不等于采集饱和。','Histograms use all native pixels in each crop on a log count scale. Outside the display window does not imply detector saturation.'));
         if(clipping.checked)node('p',preview,t('单通道预览中，蓝色低于下限，橙色高于上限。标记按预览尺寸采样，不进入成图。','Single-channel preview only. Blue is below range, orange above. Markers are sampled at preview size and never exported.'),'fl-alert');
         for(const g of m.groups)previewRow(g,m);
@@ -1254,6 +1262,10 @@
         if(crops.has(g.sample))act(meta,t('还原裁剪','Reset crop'),()=>cropField(g.sample,null));
         const lengths=m.revision?unique(m.revision.cells.slice(slot,slot+m.cols).map(c=>measures(c.annotation).scale?.length??null)):[g.bar];
         barControls({...g,visibleBar:lengths.length===1?lengths[0]:null,mixedBars:lengths.length>1},row,meta);
+        const scope=node('small',row,null,'fl-crop-scope');
+        const names=m.channels.map(c=>c.name);if(m.merged)names.push('Merge');
+        const label=t('本行裁剪同步 ','Crop this row · ')+names.join(' · ');
+        scope.textContent=label;
         const tiles=node('div',row,null,'fl-tiles');tiles.style.setProperty('--fl-cols',m.cols);
         layers(g,m,480,(layer,channel,plane,cfg)=>{
           const tile=node('div',tiles,null,'fl-tile');
@@ -1292,19 +1304,21 @@
             counts.title=info.under+' / '+info.total+' < '+cfg.low+'\n'+info.over+' / '+info.total+' > '+cfg.high;
             if(info.under||info.over)counts.classList.add('fl-outside');
           }
-          let start,outline;
+          let start,outlines=[];
           const point=e=>{const r=surface.getBoundingClientRect();return [(e.clientX-r.x)/r.width,(e.clientY-r.y)/r.height].map(v=>Math.min(1,Math.max(0,v)));};
           surface.onpointerdown=e=>{
             if(e.button!==0||start)return;
-            e.preventDefault();surface.setPointerCapture(e.pointerId);start=point(e);outline=node('div',surface,null,'fl-roi');
+            e.preventDefault();surface.setPointerCapture(e.pointerId);start=point(e);
+            outlines=Array.from(tiles.querySelectorAll('.fl-surface'),target=>node('div',target,null,'fl-roi'));
           };
           const move=e=>{
             if(!start)return;const [x,y]=point(e);
             const r={x:Math.min(start[0],x),y:Math.min(start[1],y),w:Math.abs(start[0]-x),h:Math.abs(start[1]-y)};
-            Object.assign(outline.style,{left:r.x*100+'%',top:r.y*100+'%',width:r.w*100+'%',height:r.h*100+'%'});return r;
+            for(const outline of outlines)Object.assign(outline.style,{left:r.x*100+'%',top:r.y*100+'%',width:r.w*100+'%',height:r.h*100+'%'});
+            return r;
           };
           surface.onpointermove=move;
-          surface.onpointercancel=()=>{start=null;outline?.remove();};
+          surface.onpointercancel=surface.onlostpointercapture=()=>{start=null;for(const outline of outlines)outline.remove();outlines=[];};
           surface.onpointerup=e=>{
             const r=move(e);surface.onpointercancel();if(!r||r.w*canvas.clientWidth<5||r.h*canvas.clientHeight<5)return;
             const c=g.crop,x=Math.floor(r.x*c.w),y=Math.floor(r.y*c.h);

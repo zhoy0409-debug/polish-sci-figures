@@ -5,6 +5,7 @@ from contextlib import closing
 import io
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
@@ -74,6 +75,41 @@ def paint_pdf(mode='/Multiply', *, used=True, form=False, alpha=None, group=Fals
         page[NameObject('/Contents')] = writer._add_object(stream.flate_encode())
     output = io.BytesIO(); writer.write(output)
     return output.getvalue()
+
+
+class RenderedReviewTests(unittest.TestCase):
+    def test_annotations_are_separate_from_the_final_output(self):
+        import audit_rendered_pdf
+        writer = PdfWriter()
+        page = writer.add_blank_page(140, 100)
+        font = DictionaryObject({NameObject('/Type'): NameObject('/Font'),
+                                 NameObject('/Subtype'): NameObject('/Type1'),
+                                 NameObject('/BaseFont'): NameObject('/Helvetica')})
+        fonts = DictionaryObject({NameObject('/F1'): writer._add_object(font)})
+        page[NameObject('/Resources')] = DictionaryObject({NameObject('/Font'): fonts})
+        content = DecodedStreamObject()
+        content.set_data(b"""BT /F1 8 Tf 20 70 Td (Overlap) Tj ET
+BT /F1 8 Tf 21 70 Td (Repeat) Tj ET
+BT /F1 8 Tf 133 80 Td (Clipped) Tj ET
+q 0.5 0 0 0.5 30 30 cm BT /F1 6 Tf 0 0 Td (Small) Tj ET Q
+0.3 w 25 31 m 50 31 l S""")
+        page[NameObject('/Contents')] = writer._add_object(content)
+        with tempfile.TemporaryDirectory() as root:
+            path, preview = Path(root)/'fixture.pdf', Path(root)/'review'
+            writer.write(str(path))
+            original = path.read_bytes()
+            report = audit_rendered_pdf.audit(path, preview)['pages'][0]
+            issues = report['candidates']
+            self.assertEqual({i['code'] for i in issues},
+                             {'text-stroke', 'page-clipping', 'text-overlap', 'small-text'})
+            self.assertEqual(next(i['size_pt'] for i in issues if i['code']=='small-text'), 3)
+            self.assertEqual(original, path.read_bytes())
+            self.assertNotEqual((preview/'page-001.png').read_bytes(),
+                                (preview/report['diagnostic']).read_bytes())
+            lowered = audit_rendered_pdf.audit(path, min_pt=3)['pages'][0]
+            self.assertFalse(any(i['code']=='small-text' for i in lowered['candidates']))
+            with self.assertRaises(ValueError):
+                audit_rendered_pdf.audit(path, min_pt=float('nan'))
 
 
 class PdfImportTests(unittest.TestCase):

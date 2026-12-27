@@ -413,15 +413,35 @@ function mount(host){
 
   function planning(){
     const intro=el('div','','rs-grid');
-    const no=input('researchNumber',plan.number,12,v=>plan.number=v);no.autocomplete="off";no.placeholder='2 / S1';
+    const no=input('researchNumber',plan.number,12,v=>{plan.number=v;suggestion.replaceChildren();});no.autocomplete="off";no.placeholder='2 / S1';
     const question=input('researchQuestion',plan.question,500,v=>{plan.question=v;for(const row of plan.rows)row.revision='';redraw();});question.placeholder=t('这张图要回答哪个问题？','Which question does this figure address?');
     intro.append(field(t('图号','Figure'),no),field(t('科学问题','Question'),question));
-    const results=input('researchResults',plan.results,18000,v=>plan.results=v,true);results.rows=4;
+    const results=input('researchResults',plan.results,18000,v=>{plan.results=v;suggestion.replaceChildren();},true);results.rows=4;
     results.placeholder=t('粘贴结果段。建议每行一个结果，可带图号，如 Fig. 2A。','Paste Results, one finding per line if possible. Include references such as Fig. 2A.');
     const bar=el('div','','rs-actions'),suggestion=el('div'),list=el('div','','rs-list');
-    body.append(intro,field(t('结果原文 · 随完整工程保存','Results text · stored in the full project'),results),bar,suggestion,list);
+    const order=el('div');
+    body.append(intro,field(t('结果原文 · 随完整工程保存','Results text · stored in the full project'),results),bar,suggestion,order,list);
+    function readingOrder(target,rows,cards){
+      target.replaceChildren();
+      if(rows.length<2)return;
+      const title=t('阅读顺序','Reading order'),map=el('div','','rs-order');
+      map.setAttribute('role','group');map.setAttribute('aria-label',title);
+      for(const [i,row] of rows.entries()){
+        const panel=records.find(r=>r.id===row.panel&&!r.blank);
+        const tile=button('',()=>{
+          const card=cards.children[i],control=card.querySelector('select')||card;
+          control.focus({preventScroll:true});control.scrollIntoView({block:'center'});
+        });
+        tile.append(el('strong',[(i+1)+'.',row.reference||panel?.label,ROLES[row.role][+en()]].filter(Boolean).join(' ')),
+          el('span',panel?.title||t('待补材料','Unassigned')));
+        if(!panel)tile.className='rs-unassigned';
+        map.append(tile);
+      }
+      target.append(el('h3',title),map);
+    }
     function redraw(scroll=false){
       list.replaceChildren();
+      readingOrder(order,plan.rows,list);
       if(!plan.rows.length)list.append(el('p',t('可先写规划，再导入材料。缺少的数据会保留为空位。','Plan first or import material. Missing evidence stays unassigned.')));
       const labels=records.filter(r=>!r.blank);
       for(const [i,row] of plan.rows.entries()){
@@ -439,7 +459,7 @@ function mount(host){
         const bind=select(choices,row.panel,id=>{row.panel=id;row.revision='';redraw();});
         const check=el('input');check.type='checkbox';check.checked=bindingVerified(plan,row,panel);
         const change=()=>{row.revision='';check.checked=false;};
-        const role=select(Object.keys(ROLES).map(k=>[k,ROLES[k][+en()]]),row.role,v=>{row.role=v;change();});
+        const role=select(Object.keys(ROLES).map(k=>[k,ROLES[k][+en()]]),row.role,v=>{row.role=v;change();readingOrder(order,plan.rows,list);});
         grid.append(field(t('对应小图','Source panel'),bind),field(t('证据作用','Evidence role'),role));
         const area=input('',row.source,900,v=>{row.source=v;change();if(panel)refreshSource();},true);area.rows=2;
         const unit=input('',row.unit,180,v=>{row.unit=v;change();});unit.placeholder=t('如 动物，每只 5 个视野。未知时留空。','e.g. animal, 5 fields each. Leave unknowns blank.');
@@ -502,7 +522,12 @@ function mount(host){
       if(!proposed.length)throw Error(t('没有可用的结果句，请检查图号。','No matching sentences. Check figure number.'));
       const preview=el('article','','rs-card');
       preview.append(el('strong',t('建议仅用于规划，不会创建数据或改动画布。','Proposals do not create data or change the canvas.')));
-      for(const row of proposed)preview.append(el('p',[(row.reference||'—'),ROLES[row.role][+en()],records.find(r=>r.id===row.panel)?.title||t('待补','Unassigned'),row.source].join(' · ')));
+      const outline=el('div'),sources=el('div');
+      for(const [i,row] of proposed.entries()){
+        const excerpt=el('p',[(i+1)+'.',row.reference,proposed.length===1?ROLES[row.role][+en()]:'',row.source].filter(Boolean).join(' '));
+        excerpt.tabIndex=-1;sources.append(excerpt);
+      }
+      readingOrder(outline,proposed,sources);preview.append(outline,sources);
       preview.append(button(t('用建议替换下方规划','Replace plan below'),()=>{plan.rows=proposed;touch();redraw();suggestion.replaceChildren();},'researchUse'),
         button(t('取消','Cancel'),()=>suggestion.replaceChildren()));
       suggestion.replaceChildren(preview);

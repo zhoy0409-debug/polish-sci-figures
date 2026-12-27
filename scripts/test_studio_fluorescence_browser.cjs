@@ -64,7 +64,12 @@ function tiff(name,seed=1,z=0){
   await page.locator('.fl-channel input[type=number]').nth(1).fill('65535');
   await page.waitForFunction(uri=>document.querySelector('#fluoPreview canvas').toDataURL()===uri,mono[0]);
   await shot('fluo-before');const r=await tiles.first().boundingBox();
-  await page.mouse.move(r.x+r.width*.15,r.y+r.height*.15);await page.mouse.down();await page.mouse.move(r.x+r.width*.85,r.y+r.height*.85,{steps:6});await page.mouse.up();
+  await page.mouse.move(r.x+r.width*.15,r.y+r.height*.15);await page.mouse.down();await page.mouse.move(r.x+r.width*.85,r.y+r.height*.85,{steps:6});
+  assert.equal(await page.locator('.fl-group').first().locator('.fl-roi').count(),3);
+  assert.equal(await page.locator('.fl-group').last().locator('.fl-roi').count(),0);
+  assert.match(await page.locator('.fl-crop-scope').first().innerText(),/DAPI.*FITC.*Merge/);
+  assert.match(await page.locator('.fl-range-scope').first().innerText(),/2 个视野/);
+  await page.mouse.up();assert.equal(await page.locator('.fl-roi').count(),0);
   await page.locator('.fl-group button').first().waitFor();
   const dims=await tiles.evaluateAll(ns=>ns.map(n=>n.width));assert.ok(dims[0]<128);assert.deepEqual(dims,[dims[0],dims[0],dims[0],128,128,128]);
   // The common 50 μm bar fits the intact field but exceeds the cropped width.
@@ -124,6 +129,12 @@ function tiff(name,seed=1,z=0){
   assert.equal(Object.keys(saved.project.scientificSources).length,4);
   assert.equal(saved.project.scientificSources[H.sha(f1.buffer)].data,f1.buffer.toString('base64'));
   for(const [i,id]of saved.state.order.entries())assert.equal(saved.state.panels[id].scales[0].e1.calibration,dims[i]*.5);
+  const sourceImage=page.locator('#artboard svg[data-panel="'+saved.state.order[0]+'"] image[data-key="e1"]');
+  await sourceImage.click();await page.locator('[data-selection-action="fluorescence-group"]').click();
+  await tiles.nth(5).waitFor();
+  assert.equal(await page.locator('.fl-channel.fl-focused').getAttribute('data-channel'),'DAPI');
+  assert.equal(await page.locator('.fl-group.fl-focused').getAttribute('data-sample'),'WT');
+  await page.locator('#fluoClose').click();await dlg.waitFor({state:'hidden'});
   const mergeImage=page.locator('#artboard svg[data-panel="'+saved.state.order[5]+'"] image[data-key="e1"]');
   await mergeImage.dblclick();await dlg.waitFor();await tiles.nth(5).waitFor();
   assert.equal(await page.locator('.fl-group.fl-focused').getAttribute('data-sample'),'KO');

@@ -15,7 +15,11 @@ const StudioTheme = (() => {
     let preference = normalize(), storageFailed = false, lastKind = null;
     let store;
     try { store = Object.hasOwn(options, 'storage') ? options.storage : doc.defaultView?.localStorage; } catch { storageFailed = true; }
-    try { preference = normalize(JSON.parse(store?.getItem(storageKey) || 'null')); } catch {}
+    // Respect an explicit choice. On a first visit use the device appearance.
+    const system = doc.defaultView?.matchMedia?.('(prefers-color-scheme: light)');
+    let manual = false;
+    try { const saved = JSON.parse(store?.getItem(storageKey) || 'null'); manual = themes.has(saved?.theme); preference = normalize(saved); } catch {}
+    if (!manual && system?.matches) preference.theme = 'pearl';
     const apply = () => {
       root.dataset.theme = preference.theme;
       root.dataset.canvasSurround = preference.surround;
@@ -141,7 +145,10 @@ const StudioTheme = (() => {
       note.dataset.state = storageFailed ? 'warning' : 'info'; renderContext(); syncDocument();
       scheduleToolbar();
     }
+    const follow = () => { if (!manual) { preference.theme = system.matches ? 'pearl' : 'carbon'; apply(); refresh(); } };
+    system?.addEventListener?.('change',follow);
     function update(value) {
+      manual = true;
       preference = normalize({...preference, ...value}); apply();
       try { store?.setItem(storageKey, JSON.stringify(preference)); storageFailed = !store; } catch { storageFailed = true; }
       refresh();
@@ -157,7 +164,7 @@ const StudioTheme = (() => {
     if (saved) observer.observe(saved, {childList: true, characterData: true, subtree: true});
     // Observe just two short status/title nodes, never the artwork subtree.
     refresh(); setSelection(selection);
-    return {refresh, selection: setSelection, update, preferences: () => ({...preference}), destroy() { observer.disconnect(); toolbarObserver?.disconnect(); doc.defaultView.cancelAnimationFrame(toolbarFrame); doc.defaultView.clearTimeout(toolbarTimer); doc.defaultView.removeEventListener('resize', onResize); if (quick) quick.style.minHeight = ''; menu.remove(); context.remove(); if (saved) doc.querySelector('.header-controls')?.append(saved); identity.remove(); doc.getElementById('language')?.removeEventListener('change', onLanguage); doc.removeEventListener('pointerdown', onOutside); doc.removeEventListener('keydown', onEscape); }};
+    return {refresh, selection: setSelection, update, preferences: () => ({...preference}), destroy() { system?.removeEventListener?.("change",follow); observer.disconnect(); toolbarObserver?.disconnect(); doc.defaultView.cancelAnimationFrame(toolbarFrame); doc.defaultView.clearTimeout(toolbarTimer); doc.defaultView.removeEventListener('resize', onResize); if (quick) quick.style.minHeight = ''; menu.remove(); context.remove(); if (saved) doc.querySelector('.header-controls')?.append(saved); identity.remove(); doc.getElementById('language')?.removeEventListener('change', onLanguage); doc.removeEventListener('pointerdown', onOutside); doc.removeEventListener('keydown', onEscape); }};
   }
   return {mount, normalize, storageKey};
 })();

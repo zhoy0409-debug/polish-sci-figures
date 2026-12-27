@@ -133,6 +133,7 @@ function inspect(lines,records,number,caption){
     if(hit.ambiguous.length)add('duplicate',i,hit.ambiguous.join(', '));
     if(hit.unassigned)add('uncertain',i,'');
     for(const n of hit.counts)add('count',i,n.label+' · '+n.name+' · '+n.text+' ≠ '+n.record,hit.targets.filter(r=>r.label===n.label));
+    for(const e of hit.effects||[])add(e.status,i,[e.label,e.display].filter(Boolean).join(' · '),hit.targets.filter(r=>r.label===e.label));
     if(hit.targets.length)add('panel',i,hit.targets.map(r=>r.label).join(', '),hit.targets);
   }
   return items;
@@ -143,7 +144,7 @@ function mount(parent,{t,el,button,records,number,focus}){
   box.append(el('summary',t('检查 Word / Quarto 引用','Check Word / Quarto references')),
     el('p',t('仅检查所选文件。读取 Word 正文中的可见结果、书签和 REF 引用，或 Quarto 图标签与引用。不执行代码、不改写文件、不随工程保存。跨文件引用需要人工核实。',
       'One file only. Checks Word body text, bookmarks and REF fields or Quarto figure labels and references. No execution, write-back or project storage. Check external references manually.')),
-    el('p',number?t('正文面板匹配范围 · 图 ','Match printed panel labels for figure ')+number:t('请先在“结果与面板”填写图号，再核对正文面板。当前仅检查文档内部引用。','Choose a figure number to match printed panels. Checking internal references only.')),
+    el('p',number?t('匹配明确归属的组样本量、两组相减的均值差及 95% CI。单位和其他结果请人工核实。当前图号 ','Checks explicit counts, signed mean differences and 95% CIs. Verify units and other results manually. Figure ')+number:t('请先在“结果与面板”填写图号，再核对正文面板。当前仅检查文档内部引用。','Choose a figure number to match printed panels. Checking internal references only.')),
     button(t('选取本机文稿','Select local manuscript'),()=>pick.click(),'manuscriptSelect'),pick,body);
   parent.append(box);
   let sequence=0;
@@ -158,11 +159,13 @@ function mount(parent,{t,el,button,records,number,focus}){
       const hits=inspect(lines,records,number,number?StudioFigureCaption:{compare:()=>({targets:[],missing:[],ambiguous:[],counts:[]})});
       if(sequence!==current||!box.isConnected)return;
       const title={duplicate:t('重复或不唯一','Duplicate or ambiguous'),unresolved:t('本文件未找到目标','Unresolved here'),
+        mismatch:t('均值差方向、数值或区间不符','Mean difference or interval mismatch'),reversed:t('方向相反，反向数值相符，请确认','Reversed contrast matches numerically. Confirm direction'),
+        unverified:t('效应量或区间未核实','Estimate or interval unverified'),consistent:t('均值差和区间符合显示精度','Mean difference and interval match at displayed precision'),
         linked:t('已定位文档目标','Document target'),unused:t('本文件未引用','Not cited here'),panel:t('匹配面板','Panel match'),
         missing:t('未匹配面板','No panel'),count:t('样本量不符','Count mismatch'),uncertain:t('请核对归属','Check scope')};
       const unit=word?t('段 ','Paragraph '):t('行 ','Line ');
       const results=el('div'),controls=el('div','','rs-actions');
-      const issues=hits.filter(h=>!['linked','panel'].includes(h.kind));
+      const issues=hits.filter(h=>!['linked','panel','consistent'].includes(h.kind));
       body.replaceChildren(el('p',file.name+' · '+lines.length+t(word?' 段':' 行',word?' paragraphs':' lines')+t(' · 需核对 ',' · Review ')+issues.length),controls,results);
       function draw(items,page=0){
         results.replaceChildren();

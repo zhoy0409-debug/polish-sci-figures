@@ -81,7 +81,14 @@ if(!process.argv[2]){console.log('Research contract OK');process.exit(0);}
   await p.goto(url);await p.waitForFunction(()=>!document.body.inert&&!!document.querySelector('#projectMenu summary'));await $('#language').selectOption('zh-CN');await H.dismiss(p);
   await H.loadProject(p,demo);await open();
   await $('#researchNumber').fill('2');await $('#researchQuestion').fill('TRAINING-QUESTION-491');
-  await $('#researchResults').fill('Fig. 2A 展示组间差异。另有未准备的显微照片。');await click('researchSuggest');await click('researchUse');
+  await $('#researchResults').fill('Fig. 2A 展示组间差异。另有未准备的显微照片。');await click('researchSuggest');
+  assert.equal(await p.locator('#researchDialog .rs-order button').count(),2);
+  await click('researchUse');
+  await p.locator('#researchDialog .rs-order button').last().click();
+  assert(await p.locator('#researchDialog .rs-list article').last().locator('select').first().evaluate(n=>document.activeElement===n));
+  await click('researchSuggest');await $('#researchUse').waitFor();
+  await $('#researchResults').press('End');await $('#researchResults').press('Space');
+  assert.equal(await p.locator('#researchUse').count(),0,'edited excerpts must invalidate unused proposals');
   const card=$('#researchDialog .rs-list article').first();await card.locator('select').first().selectOption('panel-0');
   await card.locator('input:not([type=checkbox])').fill('subject');
   await card.locator('input[type=checkbox]').check();await shot('planning');await click('researchApply');await click('researchTab1');await shot('review');

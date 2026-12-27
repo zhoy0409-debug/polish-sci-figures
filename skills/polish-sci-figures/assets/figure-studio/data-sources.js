@@ -264,22 +264,46 @@ const StudioDataSources=(()=>{
   return changes.length?[t('变更项 ','Changes ')+changes.length,...changes.sort((a,b)=>a.rank-b.rank).map(change=>change.line)]:
    [t('分析记录一致','Analysis records match'),...examples];
  }
+ function summaryNumber(value){
+  if(!/^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value))return value;
+  const n=Number(value);
+  if(!Number.isFinite(n)||Number.isInteger(n))return value;
+  return String(Number(n.toPrecision(4)));
+ }
+ function summaryLabel(line){
+  const friendly=line
+   .replace(/^(analysis|statistics)\.group_n\.(.+?)(?= = | · )/,(_,key,name)=>name+t(' 样本量',' sample count'))
+   .replace(/^(analysis|statistics)\.rows_dropped_for_missing_group_or_outcome(?= = | · )/,t('因组别或测量值缺失而排除的行数','Rows excluded for missing group or outcome'))
+   .replace(/^(analysis|statistics)\.primary_test\.p_value(?= = | · )/,t('主检验 P 值','Primary test P value'))
+   .replace(/^(analysis|statistics)\.primary_estimand\.estimate(?= = | · )/,t('主分析效应估计','Primary estimate'))
+   .replace(/^(analysis|statistics)\.primary_estimand\.ci95\.0(?= = | · )/,t('95% CI 下限','95% CI lower bound'))
+   .replace(/^(analysis|statistics)\.primary_estimand\.ci95\.1(?= = | · )/,t('95% CI 上限','95% CI upper bound'))
+   .replace(/^annotation\.p_value(?= = | · )/,t('图上标注 P 值','Annotated P value'));
+  const parts=friendly.match(/^(.+ · )([^ ]+) → ([^ ]+)$/);
+  if(!parts||friendly===line)return friendly;
+  const [,label,a,b]=parts,x=summaryNumber(a),y=summaryNumber(b);
+  // Preserve distinctions even when two values round to the same display value.
+  if(x===y||[a,b].some((v,i)=>Number(v)!==Number(i?y:x)&&/ P /.test(label)&&[.05,.01,.001].includes(Number(i?y:x))))return friendly;
+  return label+x+' → '+y;
+ }
  function showComparison(parent,lines){
   const count=lines.length-1;
   function display(box,line){
-   const friendly=line
-    .replace(/^(analysis|statistics)\.group_n\.(.+?)(?= = | · )/,(_,key,name)=>name+t(' 样本量',' sample count'))
-    .replace(/^(analysis|statistics)\.rows_dropped_for_missing_group_or_outcome(?= = | · )/,t('因组别或测量值缺失而排除的行数','Rows excluded for missing group or outcome'))
-    .replace(/^(analysis|statistics)\.primary_test\.p_value(?= = | · )/,t('主检验 P 值','Primary test P value'))
-    .replace(/^(analysis|statistics)\.primary_estimand\.estimate(?= = | · )/,t('主分析效应估计','Primary estimate'))
-    .replace(/^annotation\.p_value(?= = | · )/,t('图上标注 P 值','Annotated P value'));
+   const friendly=summaryLabel(line).replace(/( · | → )(-?\d+(?:\.\d+)?)e([+-]?\d+)(?= → |$)/gi,(_,start,n,e)=>
+     start+n+' × 10'+[...e].map(c=>'⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻'['0123456789+-'.indexOf(c)]).join(''));
    const row=element(box,'div',friendly);
    if(friendly!==line)row.title=line;
+   const p=friendly.match(/^(主检验|图上标注|Primary test|Annotated) P (值|value)(.*)$/);
+   if(p){row.textContent=p[1]+' ';element(row,'i','P');row.append(' '+p[2]+p[3]);}
   }
-  for(const line of lines.slice(0,7))display(parent,line);
-  if(count<=6)return;
+  for(const line of lines.slice(0,7)){
+   if(/^(analysis|statistics|annotation)\./.test(line)&&summaryLabel(line)===line)continue;
+   display(parent,line);
+  }
+  if(count<1)return;
   const more=element(parent,'details',undefined,'analysis-delta');
-  element(more,'summary',t('查看全部 ','Review all ')+count+t(' 项变化',' changes'));
+  const unchanged=lines[0]===t('分析记录一致','Analysis records match');
+  element(more,'summary',unchanged?t('查看原始数值','View original values'):t('查看全部 ','Review all ')+count+t(' 项变化',' changes'));
   // Lazily page long result series. Every item is reachable without creating
   // thousands of DOM nodes when recalculating a large or multi-panel figure.
   const list=element(more,'div'),pages=element(more,'footer');
@@ -287,7 +311,7 @@ const StudioDataSources=(()=>{
   let first=0;
   function render(){
    list.replaceChildren();
-   for(const line of lines.slice(first+1,first+51))display(list,line);
+   for(const line of lines.slice(first+1,first+51))element(list,'div',line);
    label.textContent=(first+1)+'–'+Math.min(first+50,count)+' / '+count;
    prev.disabled=first===0;next.disabled=first+50>=count;pages.hidden=count<=50;list.scrollTop=0;
   }
@@ -325,6 +349,89 @@ const StudioDataSources=(()=>{
   build(box,accept);
   const closed=new Promise(resolve=>box.addEventListener('close',()=>{box.remove();resolve(result);},{once:true}));
   document.body.append(box);box.showModal();return closed;
+ }
+ // Legacy projects may contain independent drafts for one linked table.
+ // A row's identity and order must agree before offering a cell-level merge.
+ function draftPlan(rows,entries,keys=[]){
+  const head=rows[0],columns=keys.filter(Boolean).map(k=>head.indexOf(k)).filter(i=>i>=0);
+  const changes=[];
+  if(entries.some(({rows:table})=>table.length!==rows.length||
+    table.some((line,i)=>line.length!==head.length||line.length!==rows[i].length||
+     (i===0?line.some((v,c)=>v!==head[c]):columns.some(c=>line[c]!==rows[i][c])))))return null;
+  for(let r=1;r<rows.length;r++)for(let c=0;c<head.length;c++){
+   const before=rows[r][c],choices=[];
+   for(const entry of entries){
+    const value=entry.rows[r][c];if(value===before)continue;
+    const existing=choices.find(item=>item.value===value);
+    if(existing)existing.names.push(entry.name);
+    else choices.push({value,names:[entry.name]});
+   }
+   if(choices.length){
+    // Very large rewrites require an explicit unlink, never an implicit merge.
+    if(changes.length>=500)return null;
+    changes.push({r,c,before,choices,choice:choices.length===1?0:null});
+   }
+  }
+  return changes;
+ }
+ function reconcileDrafts(rows,entries,keys){
+  const changes=draftPlan(rows,entries,keys);
+  return picker('mergeLinkedDrafts',t('核对联动草稿','Review linked drafts'),(box,accept)=>{
+   if(!changes){
+    element(box,'p',t('表格结构、行标识或修改范围不适合逐格合并。请在多图数据联动中取消关联，分别核对。原有草稿保留。','Structure, row IDs or the change volume prevent a safe merge. Unlink the charts and review each draft independently. All drafts are kept.'));
+    return;
+   }
+   element(box,'p',t('仅合并草稿，不更改原表和图。相同单元格有不同值时，请逐一选择。','Merge drafts only. Choose between conflicting cells. Charts and committed data remain unchanged.'));
+   const body=element(box,'div',undefined,'draft-reconcile-list');
+   for(const change of changes){
+    const {r,c,before,choices}=change,field=element(body,'label');
+    const title=t('第 ','Row ')+r+t(' 行 · ',' · ')+rows[0][c];
+    element(field,'strong',title);element(field,'span',t('原值 ','Original ')+before);
+    const select=element(field,'select');
+    select.setAttribute('aria-label',title);
+    const options=choices.map(({value,names})=>value+' · '+names.join(' / '));
+    options.push(t('保留原值','Keep original'));
+    if(change.choice===null)element(select,'option',t('请选择','Choose')).value='';
+    options.forEach((value,i)=>{element(select,'option',value).value=String(i);});
+    select.onchange=()=>{change.choice=select.value===''?null:Number(select.value);update();};
+   }
+   const footer=element(box,'footer'),merge=element(footer,'button',t('合并为共用草稿','Use merged draft'),'primary');
+   const update=()=>{merge.disabled=changes.some(a=>a.choice===null);};
+   update();
+   merge.onclick=()=>{
+    const merged=rows.map(row=>row.slice());
+    for(const {r,c,choices,choice}of changes)if(choices[choice])merged[r][c]=choices[choice].value;
+    accept(merged);
+   };
+  });
+ }
+ function groupPreview(before,after,column){
+  const index=column?before[0].indexOf(column):-1;
+  if(index<0||before[0].lastIndexOf(column)!==index)return '';
+  const groups=new Map();
+  for(const [i,rows]of [before,after].entries())for(let r=1;r<rows.length;r++){
+   const key=String(rows[r][index]??'');
+   if(!key.trim()||key.length>32)return '';
+   if(!groups.has(key))groups.set(key,[0,0]);
+   if(groups.size>6)return '';
+   groups.get(key)[i]++;
+  }
+  return t('各组行数　','Rows by group  ')+[...groups].map(([name,n])=>name+' '+n[0]+' → '+n[1]).join(' · ');
+ }
+ function chooseShortPaste(rows,block,group){
+  const total=rows.length-1,count=block.range.height;
+  return picker('shortPasteDialog',t('如何使用这 ','How should we paste these ')+count+t(' 行？',' rows?'),(box,accept)=>{
+   element(box,'p',t('当前表格有 ','The table contains ')+total+t(' 行，复制的数据覆盖全部列。',' rows. The pasted cells span all columns.'));
+   const choice=(id,label,detail,replace)=>{
+    const b=element(box,'button',undefined,'paste-scope-choice');b.id=id;
+    element(b,'strong',label);element(b,'span',detail);
+    const counts=groupPreview(rows,replace?block.rows.slice(0,count+1):block.rows,group);
+    if(counts)element(b,'small',counts);
+    b.onclick=()=>accept(replace);
+   };
+   choice('pasteReplaceTable',t('替换整表','Replace table'),t('保留表头，只用新的 ','Keep the header and use only ')+count+t(' 行',' new rows'),true);
+   choice('pasteKeepTail',t('仅覆盖前 ','Overwrite the first ')+count+t(' 行',' rows'),t('保留后 ','Keep the remaining ')+(total-count)+t(' 行，合计 ',' rows, for a total of ')+total+t(' 行',' rows'),false);
+  });
  }
  function chooseInput({rows,targets,selected,canPaste,source}){
   const title=source?.name||t('检测到表格','Table detected');
@@ -457,6 +564,6 @@ const StudioDataSources=(()=>{
    }
   });
  }
- return {text,t,digest,delimiter,decode,snapshot,describe,reviewLines,originalRows,columnPlan,resolveColumns,reviewColumns,mapSource,read,remember,bind,attach,inherit,controls,compare,showComparison,carry,clipboardTable,chooseInput,workbookKey,workbookSets,candidates,revision,relations};
+ return {text,t,digest,delimiter,decode,snapshot,describe,reviewLines,originalRows,columnPlan,resolveColumns,reviewColumns,mapSource,read,remember,bind,attach,inherit,controls,compare,summaryLabel,showComparison,draftPlan,reconcileDrafts,chooseShortPaste,carry,clipboardTable,chooseInput,workbookKey,workbookSets,candidates,revision,relations};
 })();
 if(typeof module!=='undefined')module.exports=StudioDataSources;

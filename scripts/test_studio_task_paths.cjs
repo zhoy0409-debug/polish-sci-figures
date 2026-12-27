@@ -42,13 +42,19 @@ const sizes=[[1280,720],[1366,768],[1440,900],[1920,1080]];
     await $('#language').selectOption('zh-CN');
     for(const [width,height]of [[910,512],[1280,720]]){
       await p.setViewportSize({width,height});await settle();
-      for(const id of ['startDiscovery','startImportImage','startOpenProject','startFluorescence','startBlot','dismissProjectStart'])await hit('#'+id);
+      for(const id of ['startDiscovery','startImportImage','startOpenProject','startFluorescence','startBlot','startExample','dismissProjectStart'])await hit('#'+id);
     }
+    await $('#startExample').click();await action('data-table').waitFor();await settle();
+    await hit('[data-selection-action="data-table"]');
+    assert(await $('#drawerTaskbar').evaluate(n=>n.closest('header')?.getBoundingClientRect().height<70));
+    await H.newProject(p,'Paper setup');await $('#startRecent').waitFor();
+    await $('#startRecent').click();await action('data-table').waitFor();
+    await H.newProject(p,'Image setup');await $('#startImportImage').waitFor();
     await $('#startImportImage').click();await $('#imageFile').setInputFiles(path.join(H.ROOT,'scripts/fixtures/feedback-five-image.png'));
     await action('scale-bar').waitFor();await hit('[data-selection-action="scale-bar"]');
     assert.equal(await $('#scope').inputValue(),'element');assert.equal(await p.locator('#importContentDialog[open]').count(),0);
-    await queries({'scale-bar':'加标尺|加个比例尺|加比例尺|标尺|比例尺|请帮我加个标尺|add a scale bar',inset:'图片放大|局部放大|放大框',
-      'scale-bar/calibrate':'标定',annotations:'加箭头|画箭头|加文字',rectify:'切图',layout:'拼图'});
+    await queries({'scale-bar':'加标尺|加个比例尺|加比例尺|标尺|比例尺|请帮我加个标尺|给放大图加比例尺|比例尺在哪|添加标尺|add a scale bar',inset:'图片放大|局部放大|放大框',
+      'scale-bar/calibrate':'标定',annotations:'加箭头|画箭头|加文字',rectify:'切图|拉直比例尺',layout:'拼图|两列等宽|三列排版'});
     await action('scale-bar').click();await $('.studio-tool-bank[data-tool="scale-bar"]').waitFor();
     await $('#drawerBack').click();await settle();
     const imported=await H.save(p);
@@ -56,10 +62,13 @@ const sizes=[[1280,720],[1366,768],[1440,900],[1920,1080]];
     assert.deepEqual((await H.save(p)).state,imported.state,'opening crop must not modify the photo');
     await H.loadProject(p,demo);await action('data-table').waitFor();
     const before=await H.save(p);
-    await queries({'stat-annotation':'加星号|标显著性|显著性|P值|加 P 值','figure-workbook':'导出源数据|导出Excel|源数据|投稿材料|源表|导出 Excel',
-      'data-table':'改数据',fonts:'统一字体|调字号|改字号',caption:'图注',marks:'误差线|加误差棒',axes:'改坐标轴|去掉网格线',
+    await queries({'stat-annotation':'加星号|标显著性|显著性|P值|加 P 值|隐藏显著性|去掉星号','figure-workbook':'导出源数据|导出Excel|源数据|投稿材料|源表|导出 Excel',
+      'data-table':'改数据|换成新表|换数据',fonts:'统一字体|调字号|改字号|把字调大一点|字太小|字体小一点|larger text',caption:'图注',marks:'误差线|加误差棒',axes:'改坐标轴|去掉网格线',
       'context-color/palette':'换颜色|改颜色|换配色','save-picture':'保存为图片','chart-variants':'改成柱状图|柱状图',layout:'调整间距',
-      'legend-style':'图例',relations:'多图联动','save-tiff':'导出TIF','paper-figures':'补充材料',research:'分析单位'});
+      'legend-style':'图例',relations:'多图联动','save-tiff':'导出TIF|导出TIFF|保存tiff','paper-figures':'补充材料',research:'分析单位',
+      'panel-picture':'只导出这张图|单独导出小图|仅保存当前图|导出面板A',
+      'object-align':'让它们对齐|左对齐|均匀分布','export':'我要投Nature|改成双栏|设置单栏',
+      'vision':'颜色分不清|色盲','statistics':'P值怎么算|统计方法'});
     await action('data-table').click();
     await matrix('#editableData input[data-row="1"][data-column="1"]');
     await $('#exportMenu summary').click();await settle();

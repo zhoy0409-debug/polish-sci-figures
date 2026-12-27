@@ -2,6 +2,7 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.StudioQualityWorkspace=api;})(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
   const labelsByCode={
+    'journal-panel-label':['面板号格式','Panel label format'],
     'text-line-crossing':['文字可能被线条穿过','Line across text'],'annotation-overlap':['标注可能遮挡文字','Annotation over text'],
     'large-text':['字号偏大','Large text'],'journal-font':['指南字体','Font guidance'],
     'journal-text':['指南字号','Text guidance'],'journal-line':['指南线宽','Line guidance'],
@@ -247,6 +248,74 @@
       changes.hidden=false;changes.open=planned.changed.length<=8;
       for(const item of planned.changed.slice(0,60))changeList.append(node('li',item.from+' → '+item.to));
     }
+    // Draw outside an isolated snapshot so no review frames enter the project.
+    async function annotatedReview(match,before,fromExport=false){
+      const valid=()=>current(before)&&!previewSession;
+      const stale=t('图形已变化，请重新检查','Figure changed. Run review again.');
+      if(!valid())throw Error(stale);
+      const out=match.output,scope=out?.custom?{panel:out.panel,widthMm:out.widthMm,dpi:out.dpi,format:out.format}:null;
+      const issues=match.issues.filter(i=>i.bounds),paper=match.paper;
+      if(!issues.length)return;
+      const capture=await host.capture(scope);
+      let url,resize;
+      try{
+        if(!valid())throw Error(stale);
+        url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(capture.svg)],{type:'image/svg+xml'}));
+      }finally{capture.cleanup();}
+      const dialog=doc.createElement('dialog');dialog.id='qualityGeometry';
+      const release=()=>{resize?.disconnect();URL.revokeObjectURL(url);dialog.remove();};
+      dialog.onclose=release;
+      try{
+        const button=(title,fn)=>{const b=node('button');b.type='button';b.textContent=title;b.onclick=fn;return b;};
+        const head=node('header'),title=node('strong'),note=node('p'),viewport=node('div',null,'quality-map-view');
+        const sheet=node('div',null,'quality-map-sheet'),image=node('img'),marker=node('span',null,'quality-map-marker');
+        const foot=node('footer'),number=node('span'),message=node('p');
+        title.id='qualityGeometryTitle';dialog.setAttribute('aria-labelledby',title.id);
+        title.textContent=t('在成图上查看','Review on figure')+' · '+Number(out.widthMm.toFixed(2))+' × '+Number(out.heightMm.toFixed(2))+' mm';
+        note.textContent=t('仅显示能定位的几何问题。标框不会导出。','Only findings with measured bounds are shown. Frames are excluded from export.');
+        const closeView=button(t('关闭','Close'),()=>dialog.close());
+        const toggle=button('',()=>{marker.hidden=!marker.hidden;draw();});
+        let index=0,zoomed=false;
+        const zoom=button('',()=>{zoomed=!zoomed;draw();});
+        const previous=button(t('上一处','Previous'),()=>{index=(index+issues.length-1)%issues.length;draw();});
+        const next=button(t('下一处','Next'),()=>{index=(index+1)%issues.length;draw();});
+        const locate=button(t('回画布定位','Locate on canvas'),()=>{
+          const target=issues[index].target;
+          dialog.close();
+          if(fromExport)doc.getElementById('closeImageExport')?.click();
+          if(!valid()||!target||!host.locate(target)){
+            section.hidden=false;triggerText();say(t('无法定位对象，请重新检查。','Could not locate the object. Review again.'));
+          }
+        });
+        locate.className='primary';
+        function draw(){
+          const item=issues[index],b=item.bounds;
+          const limit=v=>Math.max(0,Math.min(1,v));
+          const x=limit((b.x-paper.x)/paper.width),y=limit((b.y-paper.y)/paper.height);
+          const r=limit((b.x+b.width-paper.x)/paper.width),bottom=limit((b.y+b.height-paper.y)/paper.height);
+          const fit=Math.max(1,Math.min(viewport.clientWidth-32,(viewport.clientHeight-32)*paper.width/paper.height));
+          const factor=zoomed?Math.min(4,8000/Math.max(fit,fit*paper.height/paper.width)):1;
+          sheet.style.width=fit*factor+'px';
+          sheet.style.height=fit*factor*paper.height/paper.width+'px';
+          Object.assign(marker.style,{left:x*100+'%',top:y*100+'%',width:(r-x)*100+'%',height:(bottom-y)*100+'%'});
+          number.textContent=(index+1)+' / '+issues.length;
+          message.textContent=issueMessage(item,t);locate.disabled=!item.target;
+          next.disabled=previous.disabled=issues.length<2;
+          toggle.textContent=marker.hidden?t('显示标框','Show frame'):t('隐藏标框','Hide frame');
+          zoom.textContent=zoomed?t('查看全图','Fit figure'):t('局部放大','Zoom in');
+          viewport.scrollLeft=sheet.clientWidth*(x+r)/2-viewport.clientWidth/2+16;
+          viewport.scrollTop=sheet.clientHeight*(y+bottom)/2-viewport.clientHeight/2+16;
+        }
+        head.append(title,toggle,zoom,closeView);
+        image.alt=t('本次成图尺寸预览','Preview at the selected output size');
+        image.onerror=()=>{note.textContent=t('预览无法载入，请关闭后重试。','Preview unavailable. Close and retry.');marker.hidden=true;};
+        image.src=url;sheet.append(image,marker);viewport.append(sheet);
+        message.setAttribute('aria-live','polite');
+        foot.append(previous,number,next,locate);
+        dialog.append(head,note,viewport,message,foot);doc.body.append(dialog);dialog.showModal();draw();
+        resize=new ResizeObserver(draw);resize.observe(viewport);
+      }catch(e){release();throw e;}
+    }
     function paint(){
       results.replaceChildren();if(!report)return;
       const output=report.output;
@@ -258,6 +327,12 @@
       }
       const totals=node('p'),refresh=()=>{totals.textContent=reviewText(report.review,t);};
       refresh();intro.append(totals,node('p',basisText(report.reviewBasis,t)));
+      const framed=report.issues.filter(i=>i.bounds);
+      if(framed.length){
+        const map=node('button',t('在图上查看','Review on figure')+' · '+framed.length,'primary');
+        map.id='qualityMap';map.onclick=()=>attempt(()=>annotatedReview(report,reportIdentity));
+        intro.prepend(map);
+      }
       if(output?.custom)intro.append(node('p',t('此报告按导出窗口中的尺寸检查。点击「检查当前图形」可按工程尺寸重新检查整图并预览修改。','This report uses the export dialog dimensions. Review the current figure at project size to preview changes.')));
       results.append(intro);
       if(report.manualReview.length)results.append(manualChecks(doc,report,t,refresh,host.displayLabel));
@@ -460,6 +535,7 @@
       const valid=(entry,scope)=>entry.owner!==dialog||!!scope&&scope.widthMm>=1&&scope.widthMm<=2000&&[300,600,900,1200].includes(scope.dpi);
       const settings=activeSettings;
       const show=(entry,phase,zh,en)=>{
+        if(entry.map)entry.map.hidden=true;
         entry.button.dataset.phase=phase;
         entry.name.textContent=t('投稿预检','Preflight');
         entry.label.textContent=t(zh,en);
@@ -469,6 +545,13 @@
         show(entry,'ready','自动 '+n+' · 人工待核 '+m.pending+(p?' · 配置 '+p:'')+' ›',
           'Findings '+n+' · Manual '+m.pending+(p?' · Profile '+p:'')+' ›');
         entry.button.title=reviewText(result.review,t)+' · '+basisText(result.reviewBasis,t);
+        if(entry.map){
+          const marked=result.issues.filter(i=>i.bounds);
+          if(marked.length){
+            entry.map.textContent=t('在图上查看','Review on figure')+' · '+t(...(labelsByCode[marked[0].code]||[marked[0].code,marked[0].code]))+(marked.length>1?t(' 等 '+marked.length+' 处',' · '+marked.length):'');
+            entry.map.hidden=false;
+          }
+        }
       }
       const cacheKey=scope=>JSON.stringify([scope,font.value,line.value,policyKey]);
       const cached=scope=>cache&&cache.key===cacheKey(scope)&&current(cache.before);
@@ -516,6 +599,15 @@
           section.scrollTop=0;scan.focus({preventScroll:true});
         };
         if(owner===menu)parent.append(button);else parent.after(button);
+        if(owner===dialog){
+          const map=node('button',t('在图上查看','Review on figure'));
+          map.type='button';map.id='dialogIssueMap';map.hidden=true;button.after(map);entry.map=map;
+          map.onclick=async()=>{
+            if(!cached(currentScope(entry)))return schedule();
+            try{await annotatedReview(cache.result,cache.before,true);}
+            catch{map.hidden=true;show(entry,'limited','请重新检查','Review again');}
+          };
+        }
       }
       add(menu,'exportPreflight',menu.querySelector('.header-menu-content'));
       add(options,'optionsPreflight',options.querySelector('p'));
@@ -534,7 +626,7 @@
       observed.observe(doc.getElementById('artboard'),{childList:true});
       observed.observe(dialog,{attributes:true,attributeFilter:['open']});
       doc.getElementById('language')?.addEventListener('change',schedule,{signal});
-      return ()=>{listeners.abort();observed.disconnect();clearTimeout(timer);running?.abort();controls.forEach(e=>e.button.remove());};
+      return ()=>{listeners.abort();observed.disconnect();clearTimeout(timer);running?.abort();controls.forEach(e=>{e.map?.remove();e.button.remove();});};
     }
     const disposePreflight=installPreflight();
     inspect.onclick=()=>attempt(async()=>{const value=await host.inspection();await host.download(value,'figure-studio-inspection.json');say(t('已导出本地清单，不含原图或测量数据表。','Local inspection exported without source images or measurement tables.'));});

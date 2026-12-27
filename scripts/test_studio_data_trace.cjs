@@ -1,6 +1,19 @@
 'use strict';
 const assert=require('node:assert/strict');
 const sources=require('../skills/polish-sci-figures/assets/figure-studio/data-sources.js');
+{
+ const rows=[['id','value'],['A','9'],['B','3']];
+ const input=[{name:'A',rows:[rows[0],['A','10'],rows[2]]},{name:'B',rows:[rows[0],['A','11'],['B','4']]}];
+ const changes=sources.draftPlan(rows,input,['id']);
+ assert.deepEqual(changes.map(d=>[d.r,d.c,d.choice]),[[1,1,null],[2,1,0]]);
+ assert.deepEqual(changes[0].choices.map(c=>c.value),['10','11']);
+ assert.equal(sources.draftPlan(rows,[{name:'A',rows:[rows[0],rows[2],rows[1]]}],['id']),null);
+ assert.equal(sources.draftPlan(rows,[{name:'A',rows:rows.slice(0,2)}]),null);
+ const delta='analysis.primary_estimand.estimate · 2.4750000000000014 → -3.6557142857142857';
+ assert.match(sources.summaryLabel(delta),/2\.475 → -3\.656$/);
+ assert.match(sources.summaryLabel('analysis.primary_estimand.ci95.1 · 1.334567 → 3.24442'),/95% CI/);
+ assert.match(sources.summaryLabel('analysis.primary_test.p_value · 0.0499999 → 0.2'),/0\.0499999/);
+}
 const trace=require('../skills/polish-sci-figures/assets/figure-studio/data-trace.js');
 const hash=digit=>digit.repeat(64);
 const sheet=sha256=>({kind:'xlsx',sheet:'A',name:'same.xlsx',sha256});

@@ -3,6 +3,77 @@
   display:grid;gap:8px;padding:10px 0 12px;border-bottom:1px solid var(--fs-stroke-subtle);
   text-align:left;line-height:1.45;
 }
+
+/* Main workbench: one document toolbar and selection-specific controls. */
+.command-task-tip{display:block;margin-top:2px;color:var(--fs-text-secondary);font-size:var(--fs-font-xs);font-weight:400}
+#startContinue:not([hidden]){display:flex;flex-wrap:wrap;gap:12px;margin:auto auto 0;width:min(100%,870px)}
+#startContinue button{flex:1 1 210px;min-width:0;display:flex;align-items:center;gap:14px;text-align:left;background:var(--fs-surface-raised);border:1px solid var(--fs-stroke-subtle);border-radius:15px;padding:14px 20px;box-shadow:0 5px 20px #15364808}
+#startContinue button:hover{border-color:var(--fs-accent);background:var(--fs-hover)}
+#startContinue button:before{content:"";width:30px;height:30px;border-radius:8px;flex:none;background:linear-gradient(90deg,var(--fs-accent) 22%,transparent 22% 39%,var(--fs-accent) 39% 61%,transparent 61% 78%,var(--fs-accent) 78%);clip-path:polygon(0 52%,39% 52%,39% 10%,61% 10%,61% 36%,100% 36%,100% 92%,0 92%)}
+#startContinue #startRecent:before{background:var(--fs-accent);clip-path:polygon(1% 15%,40% 15%,50% 25%,97% 25%,97% 90%,1% 90%)}
+#startContinue span:first-child{display:grid;gap:4px;min-width:0}
+#startContinue strong{font-size:15px;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#startContinue small{font-size:13px;color:var(--fs-text-secondary)}
+#startContinue span:last-child{margin-left:auto;font:24px/1 sans-serif;color:var(--fs-text-muted)}
+#projectStart:has(#startContinue:not([hidden])) .project-start-other{margin-bottom:0}
+#projectStart #startContinue{margin-top:0;margin-bottom:auto}
+@media(min-width:751px){
+  body.studio-drawers>header{display:flex;flex-wrap:wrap;gap:8px 12px;padding:8px 15px;min-height:54px;height:auto}
+  body.studio-drawers>header .project-identity{min-width:104px;max-width:210px;flex:1 1 125px}
+  body.studio-drawers>header .header-controls{flex:0 1 auto}
+  body.studio-drawers>header .toolbar{width:auto;gap:5px;flex-wrap:nowrap}
+  body.studio-drawers>header #drawerTaskbar{flex:none;padding:0;gap:1px;min-height:36px;border:0;background:transparent}
+  body.studio-drawers>header #drawerTaskbar button{height:34px;padding:0 10px;font-size:14px;font-weight:500;color:var(--fs-text-secondary)}
+  body.studio-drawers>header #drawerTaskbar button[aria-pressed=true]{color:var(--fs-accent-text);font-weight:620}
+  body.studio-drawers:has(#projectStart:not([hidden]))>header :is(#drawerTaskbar,#openQualityWorkspace,#exportMenu,.project-identity:not([data-save-state=error],[data-save-state=conflict])){display:none}
+  body.studio-drawers:has(#projectStart:not([hidden]))>header .brand strong{display:inline}
+  body.studio-drawers:has(#projectStart:not([hidden]))>header .header-controls{margin-inline-start:auto}
+  .studio-drawers #viewport{display:flex;flex-direction:column}
+  .studio-drawers #artboard{flex:none;margin-block:auto;align-self:flex-start}
+  html[data-canvas-surround="neutral"][data-theme="pearl"] .studio-drawers #viewport:not(.is-file-drop){background:radial-gradient(ellipse at 50% 30%,#f5f8fa,#e2e8ee)}
+  .studio-drawers #drawerToolBody{margin:0;border-radius:0;height:100%;box-shadow:none;padding-inline:16px}
+  .studio-drawers #drawerToolBody>.studio-drawer-heading{padding-block:13px;border-bottom:0;box-shadow:none}
+  #drawerToolBody>.studio-drawer-heading>strong{font-size:16px;line-height:1.4;font-weight:630}
+  #drawerShowAll:not([hidden]){display:flex;align-items:center;justify-content:space-between;padding:10px 5px;border:0;box-shadow:none;background:none;color:var(--fs-accent-text);font-size:13px;text-align:left;width:100%;border-radius:8px}
+  #drawerShowAll::after{content:"";width:7px;height:7px;transform:rotate(45deg);border-width:0 1.5px 1.5px 0;border-style:solid;flex:none;margin-right:8px}
+  #drawerShowAll[aria-expanded=true]::after{transform:rotate(225deg)}
+  #drawerShowAll:hover{background:var(--fs-hover)}
+  #drawerCatalog[hidden],#drawerShowAll[hidden]{display:none!important}
+  .studio-drawers .drawer-context-actions:not([hidden]){padding-top:4px;gap:12px}
+  .studio-drawers #selectionActionsTitle{font-size:14px;font-weight:550;color:var(--fs-text-secondary)}
+  .studio-drawers #selectionActions>div{gap:8px}
+  .studio-drawers #selectionActions button{font-size:14px;border:0;box-shadow:none;min-height:39px;background:var(--fs-surface-1);font-weight:500}
+  .studio-drawers #selectionActions button:first-child{grid-column:1/-1;background:var(--fs-accent);color:var(--fs-on-accent);font-weight:600}
+  .studio-drawers #selectionActions button:hover{background:var(--fs-hover);color:var(--fs-accent-text)}
+  .studio-drawers #selectionActions button:last-child:nth-child(even){grid-column:1/-1}
+  .studio-drawers .studio-drawer-context{margin:4px 0;padding:10px 0}
+  .studio-drawers .studio-drawer-context .inspector-context{display:none}
+  .studio-drawers .studio-drawer-context #selectionTitle{font-size:13px;color:var(--fs-text-secondary)}
+  .studio-drawers #drawerToolBody:has(>.studio-tool-bank[data-tool=data-table]:not([hidden])) .studio-drawer-context{display:none}
+  .studio-drawers .studio-drawer-shell>.inspector{grid-template-columns:34px minmax(0,1fr)}
+  .studio-drawers .studio-drawer-shell[data-right-open=true]>.inspector>.studio-drawer-rail{padding-inline:1px;background:var(--fs-inspector-bg);border:0}
+  .studio-drawers .studio-drawer-shell[data-right-open=true] #drawerTools{font-size:0;background:transparent;border:0;color:var(--fs-text-muted);box-shadow:none;min-width:28px;padding:0}
+  .studio-drawers .studio-drawer-shell[data-right-open=true] #drawerTools:after{content:"›";font:24px/1 sans-serif}
+  .studio-drawers .studio-drawer-shell[data-right-open=false]>.inspector{grid-template-columns:44px 0}
+  .studio-drawers #drawerToolBody>.studio-drawer-heading:has(#drawerCloseTools:not([hidden])){gap:4px}
+}
+@media(min-width:751px) and (max-width:1399px){
+  body.studio-drawers>header{padding-inline:10px;gap:5px}
+  body.studio-drawers>header #drawerTaskbar button{font-size:13px;padding-inline:7px}
+}
+@media(min-width:751px) and (max-width:1179px){
+  body.studio-drawers>header .header-controls{max-width:calc(100% - 160px)}
+  body.studio-drawers>header .toolbar{flex-wrap:wrap;justify-content:flex-end;gap:2px}
+}
+@media(max-height:690px) and (min-width:751px){
+  .studio-drawer-shell>main>#projectStart:not([hidden]){padding:12px 5%;gap:9px}
+  #projectStart .project-start-actions button{padding-block:12px;gap:5px}
+  #projectStart .start-art{height:78px}
+  #projectStart #startContinue button{padding-block:8px}
+  .studio-drawers #drawerToolBody>.studio-drawer-heading{padding-block:7px}
+  .studio-drawers #selectionActions button{min-height:32px;font-size:13px}
+}
+
 .drawer-context-actions strong{font-size:var(--fs-font-xs);font-weight:600;color:var(--fs-accent-text)}
 .drawer-context-actions>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .studio-drawers .drawer-context-actions button{
@@ -239,6 +310,7 @@ body.studio-drawers>header .toolbar{width:100%;max-width:100%;flex-wrap:wrap;jus
   body.studio-drawers>header .brand .mark{border-radius:9px;box-shadow:inset 0 1px 1px #ffffff36}
   @media(max-width:1030px){
     body.studio-drawers:has(#projectStart:not([hidden]))>header .brand strong{display:none}
+    body.studio-drawers:has(#projectStart:not([hidden]))>header .brand{flex:none}
   }
   .studio-drawers #exportMenu[open]>summary{background:var(--fs-accent-selected-bg);color:var(--fs-accent-text)}
   .studio-drawers .studio-drawer-shell .canvas-quickbar>#quickImportFiles{border-radius:8px;color:var(--fs-accent-text);background:var(--fs-accent-selected-bg);padding-inline:12px}
@@ -253,6 +325,37 @@ body.studio-drawers>header .toolbar{width:100%;max-width:100%;flex-wrap:wrap;jus
   .studio-drawers :is(.drawer-context-actions,.studio-delivery) button:hover{border-color:var(--fs-accent);background:var(--fs-hover)}
   .studio-drawers :is(.drawer-context-actions,.studio-delivery) button:first-child{background:var(--fs-accent-selected-bg);color:var(--fs-accent-text)}
   .studio-drawers :is(.studio-drawer-heading,.studio-drawer-context){border-color:var(--fs-surface-outline)}
+}
+@media(min-width:751px){
+  body.studio-drawers>header:has(#drawerTaskbar){flex-wrap:nowrap;min-height:54px;gap:9px}
+  body.studio-drawers>header:has(#drawerTaskbar) .brand strong{display:none}
+  body.studio-drawers>header:has(#drawerTaskbar) .header-controls{min-width:0;flex:1 1 auto}
+  body.studio-drawers>header:has(#drawerTaskbar) .project-identity{flex:1 2 145px;min-width:100px}
+  body.studio-drawers>header:has(#drawerTaskbar) .toolbar{gap:3px;justify-content:flex-end}
+  body.studio-drawers>header:has(#drawerTaskbar) .toolbar :is(button,summary){padding-inline:7px}
+  body.studio-drawers>header:has(#drawerTaskbar) #commandSearch{position:relative;font-size:0;width:34px;height:34px;min-width:34px;display:flex;align-items:center;justify-content:center}
+  body.studio-drawers>header:has(#drawerTaskbar) #commandSearch::before{content:"";position:absolute;left:7px;top:7px;width:12px;height:12px;border:1.7px solid currentColor;border-radius:50%}
+  body.studio-drawers>header:has(#drawerTaskbar) #commandSearch::after{content:"";position:absolute;left:19px;top:21px;width:8px;height:1.8px;border-radius:2px;transform:rotate(45deg);background:currentColor}
+  body.studio-drawers:has(#projectStart:not([hidden]))>header:has(#drawerTaskbar) .brand strong{display:inline}
+  body.studio-drawers:has(#projectStart:not([hidden]))>header:has(#drawerTaskbar) .header-controls{max-width:none}
+  body.studio-drawers:has(#projectStart:not([hidden]))>header:has(#drawerTaskbar) #commandSearch{font-size:var(--fs-font-xs);width:auto}
+  body.studio-drawers:has(#projectStart:not([hidden]))>header:has(#drawerTaskbar) #commandSearch::before,body.studio-drawers:has(#projectStart:not([hidden]))>header:has(#drawerTaskbar) #commandSearch::after{display:none}
+}
+@media(min-width:751px) and (max-width:1360px){
+ body.studio-drawers>header:has(#drawerTaskbar) #appearanceMenu summary span:last-child{display:none}
+ body.studio-drawers>header:has(#drawerTaskbar) .header-history{padding:0;border:none;margin:0}
+ body.studio-drawers>header:has(#drawerTaskbar) #save span{display:none}
+}
+@media(min-width:751px) and (max-width:1179px){
+ body.studio-drawers>header:has(#drawerTaskbar){flex-wrap:wrap;gap:2px 7px;padding-block:4px}
+ body.studio-drawers>header:has(#drawerTaskbar) .brand{flex:none}
+ body.studio-drawers>header:has(#drawerTaskbar) #drawerTaskbar{order:4;flex-basis:100%;justify-content:center}
+ body.studio-drawers>header:has(#drawerTaskbar) .header-controls{flex:1 1 60%}
+ body.studio-drawers>header:has(#drawerTaskbar) .project-identity{flex:0 1 105px}
+}
+@media(min-width:751px) and (max-width:1030px){
+ body.studio-drawers>header:has(#drawerTaskbar) .header-controls .toolbar :is(button,summary){padding-inline:5px}
+ body.studio-drawers>header:has(#drawerTaskbar) .header-document{gap:3px}
 }
 @media(min-width:751px) and (max-height:590px){
   #projectStart:not([hidden]){gap:10px}
