@@ -16,6 +16,7 @@ async function main(){const [command,input,patchFile,output,confirmation]=proces
      const summary=!pending&&analysis&&table?quality.bindingSummary(analysis,asset.recipe,table):null;
      const groups=(summary?.groups||[]).filter(g=>g.n>0&&(g.observed==null||g.observed===g.n)).map(({name,n})=>({name,n}));
      return {id:p.id,label:core.displayedPanelLabel(state,p.id)?.text||'',revision:p.revision,groups,pending,
+       annotation:pending?null:core.annotationRecord(p.id,s,analysis),
        blank:asset.provenance==='blank-canvas'&&!Object.values(s.insertedElements||{}).some(v=>v.length),
        method:groups.length&&typeof analysis.primary_test?.name==='string'?analysis.primary_test.name.slice(0,120):''};
    });

@@ -35,3 +35,24 @@ const unknown=WB.snapshot(m);unknown.sources[0].exposure='';assert(WB.warnings(u
   assert.ok(WB.laneReview(model).issues.some(i=>i.sourceId==='s2'&&i.kind==='name'));
   console.log('PASS WB lane order, heading and condition remap, group continuity, review invalidation and per-source checks');
 }
+{
+  const source={lanes:[{left:20,right:40},{left:60,right:90}]};
+  const row={width:100,cx:50,angle:0,output:{width:100,height:10}};
+  for(const scale of [.25,.5,1]){
+    row.displayScale=scale;
+    const whole=WB.rowLayout(row,source,2);
+    assert.equal(whole.lanes[0].center,100+430*scale*.3);
+    assert.equal(whole.lanes[1].center,100+430*scale*.75);
+    const segments=[{sourceLane:1,width:30},{sourceLane:0,width:20}];
+    const cut=WB.rowLayout({...row,output:{...row.output,segments}},source,2);
+    assert.ok(cut.parts[1].separator);
+    for(const [i,part] of cut.parts.entries()){
+      assert.equal(cut.lanes[i].center,part.x+part.width/2);
+      assert.equal(cut.lanes[i].width,part.width);
+    }
+  }
+  const conflict=WB.snapshot(frozen);conflict.lanes=['a','c'];conflict.laneApproval=WB.laneReview(conflict).signature;
+  assert.equal(WB.laneReview(conflict).blocked,true);assert.equal(WB.laneReview(conflict).pending,true);
+  assert.equal(WB.laneReview(conflict).confirmed,false);
+  console.log('PASS WB scaled whole-lane centres, reversed splices and non-overridable count conflicts');
+}

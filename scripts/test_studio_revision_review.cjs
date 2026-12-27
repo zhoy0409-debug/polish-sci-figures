@@ -5,6 +5,18 @@ const C=from('figure-caption'),Q=from('figure-quality'),W=from('quality-workspac
 const records=['A','B','C','D','E','F'].map((label,i)=>({id:'panel-'+i,label,method:'',pending:false,revision:String(i).repeat(64),groups:[{name:'Control',n:i?8:12}]}));
 assert.deepEqual(C.references('Fig. 2A, B and C','2'),['A','B','C']);
 assert.deepEqual(C.references('图2A、B和C','2'),['A','B','C']);
+assert.deepEqual(C.references('图2A，n = 12，P = 0.032。','2'),['A']);
+assert.deepEqual(C.references('Fig. 2A–C, P = 0.032.','2'),['A','B','C']);
+assert.deepEqual(C.references('Fig. 2N, P and R','2'),['N','P','R']);
+assert.deepEqual(C.references('Fig. 2P, n = 12','2'),['P']);
+const shorthand='图2A：Control（n = 12）；3B：Control（n = 8）。';
+assert.deepEqual(C.compare(shorthand,records,'2').counts,[]);
+assert.deepEqual(C.compare(shorthand,records,'3').labels,['B']);
+assert(C.compare(shorthand,records,'').unassigned);
+assert.equal(C.compare('图2A：Control（N＝8）',records,'2').counts.length,1);
+assert.equal(C.compare('图2A：Control（N＝8）',records,'2').counts[0].text,8);
+assert.match(C.draft([{...records[0],method:'Welch',annotationText:'Mann–Whitney U'}],true),/Welch.*Mann–Whitney/);
+assert(!C.draft([{...records[0],pending:true,annotationText:'STALE'}],true).includes('STALE'));
 assert.deepEqual(C.references('Fig. S2A–C, E and F','S2'),['A','B','C','E','F']);
 assert.deepEqual(C.references('Fig. 2A to D','2'),['A','B','C','D']);
 assert.deepEqual(C.references('图 2D，图3E（A）','2'),['D']);
@@ -23,6 +35,7 @@ assert.equal(C.compare('Fig. 2A: Control (n = 8)',records.concat(records),'2').c
 let key=0;
 const nextId=()=>'R'+(++key);
 const start=C.reconcile([],['Fig. 2A: title','Fig. 2B: text'],'2',records,nextId).rows;
+assert(start[0].uid&&start[1].uid&&start[0].uid!==start[1].uid);
 start[0].note='Review again';start[0].reply='Response';start[0].after=start[0].before;start[0].confirmedAt=new Date().toISOString();
 const next=C.reconcile(start,['Fig. 2B: text','Fig. 2A: Title'],'2',records,nextId).rows;
 assert.deepEqual(next.map(r=>r.id),['R2','R1']);

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.13.0 — Figure Studio 0.9.0
+
+- Retain compatible analysis choices during linked refresh and distinguish primary and displayed methods in legends and source data. Locate experimental unit conflicts by row.
+- Export a per-figure workbook with a panel index. Compare blot lane coordinates, rename fluorescence fields and channels, and review reassignments before applying.
+- Recheck changed panel evidence, navigate repeated excerpts, audit document references and keep reviewer quotations separate from current locations.
+- Inspect curved strokes, share verified text copies, exchange lab layout templates and annotate offline snapshots.
+
 ## v1.12.0 — Figure Studio 0.8.0
 
 - Associate Results excerpts with panels, review evidence and exchange plans with the local CLI.

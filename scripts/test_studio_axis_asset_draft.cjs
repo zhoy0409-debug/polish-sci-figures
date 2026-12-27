@@ -11,6 +11,21 @@ function fixture(){
  return {ctx,asset,history,saves,original,project};
 }
 const f=fixture(),before=JSON.stringify(f.project),historyBefore=JSON.stringify(f.history.toJSON()),assetBefore=JSON.stringify(f.asset),bindings={project:f.ctx.project,history:f.ctx.history,template:f.ctx.templateCache,editable:f.ctx.editableSourceCache,compact:f.ctx.compactLayoutCache,metric:f.ctx.compactMetricCache,owner:f.ctx.baseSvg.owner,base:f.ctx.baseSvg.bindings};
+{
+ const g=fixture(),source=require('../demo/first-figure/first-figure.json').project.panels[0];
+ const p=g.ctx.state().panels['panel-0'];
+ delete p.statistics;
+ Object.assign(p,{methodChoice:{key:'sensitivity_test',goal:'distribution',reason:'Compare distributions'},annotationStyle:'p',annotationPFormat:'precise'});
+ g.asset.analysis=copy(source.analysis);g.original.analysis=copy(source.analysis);
+ const stage=()=>g.ctx.installAsset(g.asset,'panel-0',null,'Rerun',true,false,false,null,{prepareOnly:true});
+ const staged=stage(),q=staged.state.panels[staged.panelId];
+ assert.deepEqual(q.methodChoice,p.methodChoice);assert.equal(q.annotationStyle,'p');assert.equal(q.annotationPFormat,'precise');
+ assert.equal(q.comparisonOrigin,'panel-0');
+ assert.equal(core.annotationRecord(staged.panelId,q,g.asset.analysis).p_value,source.analysis.sensitivity_test.p_value);
+ g.asset.analysis.group_order.reverse();
+ assert.throws(stage,/old chart is intact/);assert.equal(g.ctx.project,g.project);
+ assert.equal(g.history.index,0);assert.equal(g.ctx.state().panels['panel-0'].methodChoice.key,'sensitivity_test');
+}
 const adjust=next=>{next.axisPhysicalPt=72;},prepared=f.ctx.installAsset(f.asset,'panel-0',null,'Axis update',true,true,false,adjust,{prepareOnly:true});
 assert.equal(f.ctx.project,bindings.project);assert.equal(f.ctx.history,bindings.history);assert.equal(f.ctx.templateCache,bindings.template);assert.equal(f.ctx.editableSourceCache,bindings.editable);assert.equal(f.ctx.compactLayoutCache,bindings.compact);assert.equal(f.ctx.compactMetricCache,bindings.metric);assert.equal(f.ctx.baseSvg.owner,bindings.owner);assert.equal(f.ctx.baseSvg.bindings,bindings.base);
 assert.equal(JSON.stringify(f.project),before);assert.equal(JSON.stringify(f.history.toJSON()),historyBefore);assert.equal(JSON.stringify(f.asset),assetBefore);assert.equal(f.saves.length,0);assert.equal(prepared.project.panels.length,2);assert.equal(prepared.state.axisPhysicalPt,72);assert.equal(prepared.project.layoutRenders.layout.normalized,true);assert.notEqual(prepared.project.layoutRenders,f.project.layoutRenders);assert.notEqual(prepared.project.layoutRenders.layout,f.project.layoutRenders.layout);assert.deepEqual(Object.keys(f.project.layoutRenders),['layout']);assert.equal(f.ctx.selectedPanel,'panel-0');

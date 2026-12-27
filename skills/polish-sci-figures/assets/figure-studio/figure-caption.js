@@ -8,25 +8,29 @@
   // The whole sequence of references is tokenised BEFORE choosing one
   // figure. The end of a clause cannot consume counts from the next figure.
   function spans(line,number=''){
-    const marker=/(?:\bfig(?:ure)?s?\.?|图)\s*([sS]?\d+)(?!\d)|\bpanels?\b|面板|小图|[(（]([A-Z])[)）]/gi;
+    // A short form ("Figs. 2A and 3B") is a boundary only in an
+    // established figure context. A shared list of *panels* has no digits.
+    const marker=/(?:\bfig(?:ure)?s?\.?|图)\s*([sS]?\d+)(?!\d)|\bpanels?\b|面板|小图|[(（]([A-Z])[)）]|(?:[,，;；、&]|和|与|及|\band\b|\bor\b)\s*([sS]?\d+)(?=[a-z](?![a-z0-9]))/gi;
+    const statistic=(letter,end)=>/^[npqrtufz]$/i.test(letter)&&/^\s*(?:[=＝<>＜＞≤≥≠≈]|[-‐‑– ]?values?\b|值|每组|per\s+(?:group|arm)\b)/i.test(line.slice(end));
     const list=[];let m,figure='';
     while((m=marker.exec(line))){
-      if(m[1])figure=m[1].toUpperCase();
+      if(m[3]&&!figure)continue;
+      if(m[1]||m[3])figure=(m[1]||m[3]).toUpperCase();
       const group={figure,labels:[],start:m.index,end:marker.lastIndex};
       const add=v=>{v=v.toUpperCase();if(!group.labels.includes(v))group.labels.push(v);};
       if(m[2]){
         // Standalone lowercase parentheticals such as (n) are not panel IDs.
-        if(!/^[A-Z]$/.test(m[2]))continue;
+        if(!/^[A-Z]$/.test(m[2])||statistic(m[2],group.end))continue;
         add(m[2]);group.at=m.index+1;
       }else{
         const head=/^\s*[(（]?([a-z])(?![a-z0-9])[)）]?/i.exec(line.slice(group.end));
-        if(head&&!(/^\s+[a-z](?:\s|$)/.test(head[0])&&m[1]&&head[1]==='a')){
+        if(head&&!statistic(head[1],group.end+head[0].length)&&!(/^\s+[a-z](?:\s|$)/.test(head[0])&&m[1]&&head[1]==='a')){
           add(head[1]);group.at=group.end+head[0].indexOf(head[1]);group.end+=head[0].length;
         }
       }
       while(group.labels.length){
         const more=/^\s*(?:([-–—~至]|to\b)|[,，、&]\s*(?:and\s+)?|and\b|及|和|与)\s*[(（]?([A-Za-z])(?![A-Za-z0-9])[)）]?/i.exec(line.slice(group.end));
-        if(!more||(!more[1]&&more[2]==='a'&&/\s+a\s/i.test(more[0]+' ')))break;
+        if(!more||statistic(more[2],group.end+more[0].length)||(!more[1]&&more[2]==='a'&&/\s+a\s/i.test(more[0]+' ')))break;
         const last=more[2].toUpperCase(),prev=group.labels.at(-1);
         if(more[1]&&last>=prev){
           for(let j=prev.charCodeAt(0)+1;j<=last.charCodeAt(0);j++)add(String.fromCharCode(j));
@@ -50,7 +54,10 @@
     return records.map(r=>{
       const names=r.groups.map(g=>g.name+' (n = '+g.n+')').join(english?', ':'，');
       const prefix=r.label?'('+r.label+') ':'';
-      return prefix+(names?names+(r.method?(english?'. ':'。')+r.method:'')+(english?'.':'。'):english?'[Describe the panel and source]':'[补充小图内容与来源]');
+      const annotation=!r.pending&&r.annotationText;
+      const method=r.method?(annotation?(english?'Primary analysis · ':'主分析 · '):'')+r.method:'';
+      const parts=[names,method,annotation].filter(Boolean);
+      return prefix+(parts.length?parts.join(english?'. ':'。')+(english?'.':'。'):english?'[Describe the panel and source]':'[补充小图内容与来源]');
     }).join('\n');
   }
   function compare(line,records,number){
@@ -74,17 +81,18 @@
       let matched=0;
       if(panel&&!panel.pending)for(const g of panel.groups){
         const name=g.name.replace(/[.*+?^$()|[\]\\]/g,'\\$&');
-        const rx=new RegExp('(?:^|[),，;；:：）·。]|\\band\\b|[和与及])\\s*'+name+'\\s*[(（]\\s*n\\s*=\\s*(\\d+)\\s*[)）]','gu');
+        const rx=new RegExp('(?:^|[),，;；:：）·。]|\\band\\b|[和与及])\\s*'+name+'\\s*[(（]\\s*[nN]\\s*[=＝]\\s*(\\d+)\\s*[)）]','gu');
         for(const match of body.matchAll(rx)){
           matched++;
           if(Number(match[1])!==g.n)counts.push({label:panel.label,name:g.name,record:g.n,text:Number(match[1])});
         }
       }
-      if(part.ambiguous||matched<(body.match(/\bn\s*=\s*\d+/g)||[]).length)unassigned=true;
+      if(part.ambiguous||matched<(body.match(/\b[nN]\s*[=＝]\s*\d+/g)||[]).length)unassigned=true;
     }
     return {labels,targets,missing,ambiguous,counts,unassigned};
   }
   const SCHEMA='figure-studio-revisions/1',MAX_BYTES=8*1024*1024;
+  const newUid=()=>globalThis.crypto?.randomUUID?.()||require('node:crypto').randomUUID();
   const select=rs=>rs.map(({id,label,revision,method,pending,groups})=>({id,label,revision,method,pending,groups:groups.map(({name,n})=>({name,n}))}));
   const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
   function parseLog(raw,projectId){
@@ -104,12 +112,19 @@
           groups:r.groups.map(g=>({name:str(g?.name,500),n:Number.isSafeInteger(g.n)&&g.n>=0?g.n:fail('invalid-log')}))};
       });
     };
-    const ids=new Set(),entries=data.entries.map((v,i)=>{
+    if(data.sequence!=null&&(!Number.isSafeInteger(data.sequence)||data.sequence<0||data.sequence>99999999))fail('invalid-log');
+    const ids=new Set(),uids=new Set(),entries=data.entries.map((v,i)=>{
       const comment=str(v?.comment,30000),figure=str(v.figure??'',8),id=str(v.id??'R'+(i+1),12);
       if(!/^R[1-9]\d{0,7}$/.test(id)||ids.has(id)||!comment.trim()||/[\r\n]/.test(comment)||figure&&!/^S?\d+$/.test(figure))fail('invalid-log');
       ids.add(id);
-      const entry={id,comment,figure,before:snapshots(v.before),note:str(v.note??'',1000),reply:str(v.reply??'',4000)};
-      if(v.original!=null)entry.original=str(v.original,30000);
+      const uid=v.uid==null?newUid():str(v.uid,36);
+      if(!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(uid)||uids.has(uid))fail('invalid-log');
+      uids.add(uid);
+      const entry={id,uid,comment,figure,before:snapshots(v.before),note:str(v.note??'',1000),reply:str(v.reply??'',4000)};
+      if(v.original!=null){
+        entry.original=str(v.original,30000);
+        if(!entry.original.trim()||/[\r\n]/.test(entry.original))fail('invalid-log');
+      }
       if(v.bound!=null)entry.bound=snapshots(v.bound);
       if(v.after||v.lastConfirmed){
         entry.lastConfirmed=snapshots(v.after||v.lastConfirmed);
@@ -151,7 +166,7 @@
       const retain=pool.has(prev)&&lines.length===previous.length&&prev.figure===figure&&
         same(match.labels,references(prev.comment,prev.figure))&&match.labels.length>0;
       if(retain){rows[i]=amend(prev,comment,figure);pool.delete(prev);if(prev.note||prev.reply||prev.after||prev.lastConfirmed)inferred.push(prev.id);}
-      else rows[i]={id:nextId(),comment,figure,before:select(match.targets),note:'',reply:''};
+      else rows[i]={id:nextId(),uid:newUid(),comment,figure,before:select(match.targets),note:'',reply:''};
     });
     return {rows,inferred,removed:[...pool]};
   }
@@ -201,7 +216,10 @@
     const items=el('ol','captionResults');
     let owner,entries=[],language,busy=false,serial=0,edited=false,lastState,lastData,sequence=0;
     let cached=null,undoImport=null,localBefore=null;
-    const nextId=()=>'R'+(++sequence);
+    const nextId=()=>{
+      if(sequence>=99999999)throw Error(t('返修编号已用尽，请新建返修记录。','No revision numbers left. Start a new log.'));
+      return 'R'+(++sequence);
+    };
     const localKey=()=>SCHEMA+'/'+owner;
     function storage(){
       try{return localStorage.getItem(localKey());}catch{return null;}
@@ -260,8 +278,8 @@
         const caption=r=>(r.label||'—')+' · '+r.id;
         const notesChanged=()=>{serial++;resetProposal();resetConfirmation(entry);box.checked=false;item.dataset.status='todo';updateFilter();};
         item.dataset.status=entry.after?'done':'todo';
-        el('strong','',item).textContent=entry.id+' · '+entry.comment;
-        if(entry.original!=null)info('原文 · '+entry.original,'Original · '+entry.original);
+        el('strong','',item).textContent=entry.id+' · '+(entry.original??entry.comment);
+        if(entry.original!=null)info('当前核对文字 · '+entry.comment,'Current working text · '+entry.comment);
         if(!match.labels.length)info('未找到本图的明确引用，请人工核对。','No explicit reference to this figure. Review manually.');
         if(match.missing.length)info('未找到面板 '+match.missing.join(', '),'Panel not found · '+match.missing.join(', '));
         if(match.ambiguous.length)info('图号重复 '+match.ambiguous.join(', '),'Duplicate labels · '+match.ambiguous.join(', '));
@@ -302,6 +320,8 @@
           el('p','',log).textContent=t('初次 · ','Before · ')+describe(entry.before);
           if(entry.lastConfirmed)el('p','',log).textContent=t('上次核对 · ','Last reviewed · ')+describe(entry.lastConfirmed);
           el('p','',log).textContent=t('当前 · ','Now · ')+describe(now);
+          for(const r of records.filter(r=>!r.pending&&r.annotationText&&now.some(n=>n.id===r.id)))
+            el('p','',log).textContent=(r.label||'—')+' · '+r.annotationText;
         }
         const note=el('textarea','',item);note.rows=2;note.maxLength=1000;note.value=entry.note;
         note.placeholder=t('处理说明（可选）','Revision note (optional)');note.setAttribute('aria-label',note.placeholder);
@@ -355,13 +375,13 @@
     function checked(records){
       if(!entries.length||edited)throw Error('check-first');
       if(!cached||!same(records,cached))draw(records);
-      return {schema:SCHEMA,author:'a',createdAt:new Date().toISOString(),projectId:owner,entries};
+      return {schema:SCHEMA,author:'a',createdAt:new Date().toISOString(),projectId:owner,sequence,entries};
     }
     zh.onclick=en.onclick=e=>{const english=e.target===en;run(records=>{output.value=draft(records,english);output.hidden=false;});};
     check.onclick=()=>run(records=>{
       const num=figure.value.trim().toUpperCase();
       if(num&&!/^S?\d+$/.test(num))throw Error(t('请填写图号，如 2 或 S1。','Enter a figure number such as 2 or S1.'));
-      const lines=text.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+      const lines=text.value.split(/\r?\n/).filter(x=>x.trim());
       if(!lines.length||lines.length>100)throw Error(t('每次可核对 1 至 100 行。','Enter between 1 and 100 lines.'));
       resetProposal();
       if(!entries.length||edited){
@@ -398,7 +418,8 @@
         const rows=parseLog(raw,owner),changed=rows.filter(e=>resolve(e,records).changed).length;
         const msg=t('将载入 '+rows.length+' 条，'+changed+' 条关联版本有变化。替换当前列表，保留回复，全部重新核对。',
           'Load '+rows.length+' entries, '+changed+' changed. Replace the current list, keep imported responses and recheck all entries.');
-        ask(msg,()=>replace(rows,records));
+        const priorSequence=JSON.parse(raw).sequence||0;
+        ask(msg,()=>{sequence=Math.max(sequence,priorSequence);replace(rows,records);});
       });
     }
     restore.onclick=()=>{localBefore=storage();localUI();if(localBefore)readLog(localBefore);};
@@ -416,12 +437,20 @@
     });
     replies.onclick=()=>run(async records=>{
       checked(records);
-      const content=entries.map(e=>e.id+' · '+t(e.after?'已核对':'待核对',e.after?'Reviewed':'To review')+'\n'+
-        t('意见　','Comment  ')+e.comment+'\n'+t('回复　','Response  ')+(e.reply.trim()||t('［待填写］','[To complete]'))).join('\n\n');
+      const content=entries.map(e=>{
+        const {now,missing,redirected}=resolve(e,records);
+        const place=rows=>rows.map(r=>r.label?(e.figure?'Fig. '+e.figure:'')+r.label:'').filter(Boolean).join(', ');
+        const before=place(e.before),current=place(now);
+        const location=missing.length||!current?t('待确认','Unconfirmed'):current+(redirected?t('（请确认）',' (check)'):'');
+        return e.id+' · '+t(e.after?'已核对':e.note.trim()?'有修改说明，待核对':'待处理',e.after?'Reviewed':e.note.trim()?'Change noted, pending review':'Pending')+'\n'+
+          t('意见　','Comment  ')+(e.original??e.comment)+'\n'+
+          (before||current?t('位置　','Location  ')+(before||'—')+' → '+location+'\n':'')+
+          t('回复　','Response  ')+(e.reply.trim()||t('［待填写］','[To complete]'));
+      }).join('\n\n');
       await host.downloadText(content,'figure-responses.txt');
     });
     root.ontoggle=refresh;refresh();
     return {element:root,refresh};
   }
-  return {references,draft,compare,parseLog,reconcile,resolve,mount};
+  return {references,spans,draft,compare,parseLog,reconcile,resolve,mount};
 });

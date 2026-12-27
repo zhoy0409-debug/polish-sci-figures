@@ -282,6 +282,7 @@ function validateState(state, project) {
     if(s?.contentBackgrounds!==undefined){if(!s.contentBackgrounds||typeof s.contentBackgrounds!=='object'||Array.isArray(s.contentBackgrounds))throw Error('图形缩放参数无效');for(const [vi,keys]of Object.entries(s.contentBackgrounds))if(!p.variants[vi]||!Array.isArray(keys)||keys.length>10000||keys.some(k=>!/^e\d+$/.test(k)))throw Error('图形缩放参数无效');}
     if(s?.label?.stretch!==undefined&&(!Number.isFinite(s.label.stretch)||s.label.stretch<1e-6||s.label.stretch>1e6))throw Error('图号参数无效');
     if(s?.statistics!==undefined)validateStatistics(s.statistics);
+    if(s?.comparisonOrigin!==undefined&&(typeof s.comparisonOrigin!=='string'||!/^panel-\d{1,10}$/.test(s.comparisonOrigin)))throw Error('比较来源无效 / Invalid comparison origin');
     if(s?.heatmapLabels!==undefined)validateHeatmapLabels(s.heatmapLabels);
     if(s?.heatmapPalette!==undefined)validateHeatmapPalette(s.heatmapPalette);
     if(s?.methodChoice&&(!['primary_test','sensitivity_test'].includes(s.methodChoice.key)||!Number.isFinite(p.analysis?.[s.methodChoice.key]?.p_value)||typeof s.methodChoice.reason!=='string'||s.methodChoice.reason.length>500))throw Error('分析选择无效');
@@ -638,6 +639,59 @@ function statisticalPText(p,mode='standard'){
 function statisticalSymbol(p,style='stars'){
   if(!Number.isFinite(p)||p<0||p>1)throw Error('比较结果无效');
   const n=p<.0001?4:p<.001?3:p<.01?2:p<.05?1:0;return n?(style==='hash'?'#':'*').repeat(n):'ns';
+}
+// Capture the computed comparison independently of the prespecified estimand.
+// A choice without a style is pending annotation, not evidence of a visible mark.
+function annotationRecord(id,p,analysis){
+  const style=p.annotationStyle||'',key=p.methodChoice?.key||'primary_test';
+  if((!p.methodChoice&&!style)||!analysis||p.statistics?.stale)return null;
+  const facets=analysis.facets?.length?analysis.facets:[analysis];
+  const sets=facets.map((f,index)=>{
+    const info=statisticalComparisons(f,p);
+    return {facet:f.label||'',method:info.method||f[key]?.name||'',groups:info.order,
+      comparisons:info.comparisons.map(({a,b,p:value})=>({a,b,p_value:value,id:index+'-'+a+'-'+b}))};
+  });
+  const single=sets.length===1?sets[0]:null;
+  const role=key==='sensitivity_test'?'sensitivity':'primary';
+  return {key,role,style,active:!!style&&sets.some(set=>set.comparisons.length>0),
+    comparisonId:(p.comparisonOrigin||id)+'/'+key,
+    method:single?.method||analysis[key]?.name||sets[0].method,
+    p_value:single?.comparisons.length===1?single.comparisons[0].p_value:null,
+    groups:single?.groups||[],sets};
+}
+function annotationDescription(record,en=false){
+  if(!record)return '';
+  const label=record.active?(en?'Figure annotation':'图上标注'):(en?'Selected method, no annotation':'已选方法，未标注');
+  const role=record.role==='sensitivity'?(en?'sensitivity analysis':'敏感性分析'):(en?'primary analysis':'主分析');
+  const value=record.p_value===null?'':', P'+statisticalPText(record.p_value,'precise');
+  return label+' ('+role+') · '+record.method+value;
+}
+function annotationMismatch(before,after,choice,en=false){
+  const key=choice?.key||'primary_test';
+  const changed=['design','group_order','experimental_unit_column','outcome_type','scope','multiplicity']
+    .some(k=>JSON.stringify(before?.[k]??null)!==JSON.stringify(after?.[k]??null));
+  const result=after?.[key],p=result?.p_value;
+  if(changed||!result||!result.name||result.name!==before?.[key]?.name||
+    (choice&&(!Number.isFinite(p)||p<0||p>1||key==='sensitivity_test'&&after.display_p_value))||
+    statisticalComparisons(after,{methodChoice:choice}).reason)
+    return en?'The design, groups, or selected comparison changed or is unavailable. The old chart is intact. Check the mapping or explicitly remove the previous selection before retrying.':
+      '设计、分组或所选检验不再兼容，未替换原图。请核对字段，或明确移除旧选择后再重试。';
+  return '';
+}
+// Only explicit links or a verified common workbook sheet establish a dependency.
+// Equal table contents, titles or filenames alone never join separate analyses.
+function sourceDataScope(ids,s,asset){
+  const scope=new Set(ids);
+  for(const id of scope){
+    if(!s.order.includes(id))throw Error('小图已变更 / Panel changed');
+    const key=s.panels[id].dataLink,src=asset(id).table?.source;
+    for(const k of s.order){
+      const candidate=asset(k).table?.source;
+      if((key&&key===s.panels[k].dataLink)||
+        (src?.kind==='xlsx'&&src.sheet&&src.sha256&&candidate?.kind==='xlsx'&&candidate.sha256===src.sha256&&candidate.sheet===src.sheet))scope.add(k);
+    }
+  }
+  return [...scope];
 }
 function statisticalLabelPlan(value,style,width,fontSize,measure=null,format='standard'){
   const measureText=measure||((text)=>Array.from(String(text)).reduce((n,c)=>n+(/\s/.test(c)?.32:/[\u2e80-\uffff]/.test(c)?1:/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]/.test(c)?.45:/[il.,]/.test(c)?.3:/[MW@]/.test(c)?.95:.66),0)*fontSize);
@@ -1022,7 +1076,7 @@ function createBlankProject(id,title='新建组图'){
 if (typeof module !== 'undefined') module.exports = {preparePositionedTextEdit,classifySvgContent,refreshHeatmapLabelContrast,heatmapFloat,validateHeatmapPalette,heatmapPaletteColor,applyHeatmapPalette,heatmapCellInfo,heatmapNumber,heatmapContrast,validateHeatmapLabels,applyHeatmapValueLabels,History, validateState, validValue, complementary, gridFor, arrange, movePanel, resizePanel, comparisonLetters, methodOrder, insertTracks, exportGeometry, pngWithDpi, installPanelState, dataTableValidation, parseDelimited, visualPanelOrder,panelNumberStyle,panelLabelText,displayedPanelLabel,migratePanelLabels,numberPanelLabels,removeSelectedItems,editingTextTarget,historyShortcut,marqueeHit,clampPreviewZoom,wheelPreviewZoom,zoomAnchorScroll,svgElementSignature,svgElementMap,transferVariantEdits,SWATCH_SCHEMES,swatchSchemeFor,paletteSchemes,paletteSchemeName,paletteDeclaredColors};
 if(typeof module!=='undefined')Object.assign(module.exports,{statisticsDataProfile,statisticsMethodChoices,stableTextEditSignature,migrateStableTextEdits,panelGaps,copyPanelGaps,createBlankProject,nudgeSelectionState,selectionAlignmentPlan,overlayEditingSpace,overlayLineEndpoints,overlayLineGeometry,resizeOverlayGeometry,orientOverlayLine,overlayInsertionGeometry,splitPanelState,validateAlignmentGuides,alignmentSnap,statisticalComparisons,statisticalPText,statisticalSymbol,statisticalLabelPlan,statisticalTextWidth,statisticalBracketPath,adjustedStatisticalBracket,statisticalLayout,statisticalBandLayout,statisticalMethodName});
 
-if(typeof module!=='undefined')Object.assign(module.exports,{removePanelState});
+if(typeof module!=='undefined')Object.assign(module.exports,{removePanelState,annotationRecord,annotationDescription,annotationMismatch,sourceDataScope});
 
 function bindHeaderMenus(root){
   const menus=Array.from(root.querySelectorAll('header .header-menu'));
@@ -5020,7 +5074,9 @@ if (typeof document !== 'undefined') (async () => {
     }
     if(!keys.length){$('methodRequirements').textContent=T('此图没有可比较的检验结果。先确认研究设计与分析目标。');return;}
     const choices=state().panels[selectedPanel].methodChoice;
-    keys.forEach((key,i)=>{const result=a[key],card=document.createElement('div');card.className='method-card';const title=document.createElement('strong');title.textContent=(i===0?T('条件推荐：'):T('备选／敏感性分析：'))+T(statisticalMethodName(result.name));
+    keys.forEach((key,i)=>{const result=a[key],card=document.createElement('div');card.className='method-card';const title=document.createElement('strong');
+      const role=key==='primary_test'?localText('主分析','Primary analysis'):localText('敏感性分析','Sensitivity analysis');
+      title.textContent=(i===0?T('条件推荐：'):'')+role+' · '+T(statisticalMethodName(result.name));
       const explanation=document.createElement('p');explanation.className='muted';explanation.textContent=key==='primary_test'?T('针对均值问题；独立性或配对结构由分析方案确认。小样本、强偏态和极端值需结合诊断判断。'):a.design==='paired'?T('配对秩方法关注差值的秩结构；Wilcoxon 的位置解释需要差值分布对称，不能仅凭“不正态”选择。'):T('秩方法关注分布差异，不能无条件解释为均值或中位数差异。');
       const number=document.createElement('p'),symbol=document.createElement('i');symbol.textContent='P';number.append(symbol,document.createTextNode(' = '+result.p_value.toPrecision(4)));
       if(key==='primary_test'&&Number.isFinite(a.primary_estimand?.estimate)){const effect=a.primary_estimand;number.append(document.createTextNode(' · '+effect.name+' = '+effect.estimate.toPrecision(4)+' · 95% CI ['+effect.ci95.map(x=>Number(x).toPrecision(4)).join(', ')+']'));}
@@ -5847,6 +5903,35 @@ if (typeof document !== 'undefined') (async () => {
     for(const input of $('editableData').querySelectorAll('input[data-row]')){const error=lookup.get(`${input.dataset.row}:${input.dataset.column}`),cell=input.parentElement;input.setAttribute('aria-invalid',String(!!error));input.title=error?dataErrorMessage(error):'';cell.classList.toggle('data-error-cell',!!error);cell.querySelector('.data-cell-error')?.remove();if(error){const hint=document.createElement('p');hint.className='data-cell-error';hint.id=`data-error-${input.dataset.row}-${input.dataset.column}`;hint.textContent=dataErrorMessage(error);input.setAttribute('aria-describedby',hint.id);cell.append(hint);}else input.removeAttribute('aria-describedby');}
     $('dataErrors').replaceChildren();for(const error of result.errors.slice(0,4)){const location=error.row>0?T('第 {0} 行 · {1}',error.row,rows?.[0]?.[error.column]||T('额外单元格')):T('表头'),control=button(location+' — '+dataErrorMessage(error),()=>focusDataError(error));$('dataErrors').append(control);}
     if(result.errors.length>4){const rest=document.createElement('span');rest.className='muted';rest.textContent=T('还有 {0} 处；修正后自动更新此列表。',result.errors.length-4);$('dataErrors').append(rest);}
+    const recipe=panel(selectedPanel)?.recipe,unitCheck=typeof StudioFigureQuality!=='undefined'&&StudioFigureQuality.unitAudit(recipe,rows);
+    if(unitCheck){
+      const t=localText,info=document.createElement('details'),title=document.createElement('summary');
+      const {unique,complete,errors}=unitCheck,sheet=panel(selectedPanel).table?.source?.sheet;
+      title.textContent=(sheet?sheet+' · ':'')+t('绘图表 ','Plotted table ')+unitCheck.rows+t(' 行 · 完整记录的唯一编号 ',' rows · unique IDs in complete rows ')+unique+
+        (complete==null?'':t(' · 完整配对 ',' · complete pairs ')+complete)+(errors.length?t(' · 待核对 ',' · review ')+errors.length:'');
+      info.className='unit-audit';info.append(title);info.open=!!errors.length;
+      const note=document.createElement('p');
+      note.textContent=recipe.subject+t(' 为编号列。请确认独立单位、视野或技术重复，编号数不自动用作样本量。',' is the ID column. Verify units, fields and technical repeats. Unique IDs do not establish sample size.');
+      info.append(note);
+      const problems={missing:t('检查组别、编号和数值','Check group, ID and value'),repeat:t('组内重复编号','Repeated ID within group'),across:t('独立组间编号相同','Shared ID across independent groups'),unpaired:t('未成对编号','Unpaired ID')};
+      for(const input of $('editableData').querySelectorAll('.unit-conflict'))input.classList.remove('unit-conflict');
+      for(const err of errors){
+        for(const row of [err.row,err.first].filter(Boolean))$('editableData').querySelector('[data-row="'+row+'"][data-column="'+err.column+'"]')?.classList.add('unit-conflict');
+      }
+      let start=0;
+      function page(){
+        for(const err of errors.slice(start,start+10)){
+          const line=document.createElement('div');line.textContent=problems[err.code]+' · '+rows[0][err.column]+' ';
+          for(const row of [err.first,err.row].filter(Boolean))line.append(button(t('第 ','Row ')+(row+1)+t(' 行',''),()=>focusDataError({...err,row})));
+          info.append(line);
+        }
+        start+=10;
+        if(start<errors.length){
+          const more=button(t('更多行','More rows'),()=>{more.remove();page();});info.append(more);
+        }
+      }
+      page();$('dataErrors').append(info);
+    }
     if(focus&&result.errors.length)focusDataError(result.errors[0]);return result;
   }
   // Links belong to history states. Equal names, filenames or row counts never create a link.
@@ -5864,6 +5949,24 @@ if (typeof document !== 'undefined') (async () => {
     $('dataLinks').textContent=T('多图数据联动');
     StudioDataSources.controls(strip,source,dataBusy||!localEngine||state().panels[id].locked,refreshDataSource);
     const record=state().panels[id].statistics,stale=record&&(record.stale||(record.tableKey??'')!==(source.table?.sha256||''));
+    $('activeDataComparison')?.remove();
+    const p=state().panels[id],comparison=annotationRecord(id,p,statisticalAnalysisFor(id));
+    if(comparison&&!stale){
+      const wrap=document.createElement('div');wrap.id='activeDataComparison';
+      const summary=document.createElement('small');
+      summary.textContent=annotationDescription(comparison,StudioI18n.language==='en');
+      wrap.append(summary);
+      if(!record){
+        const clear=button(localText('移除所选检验与标注','Remove selection & annotation'),()=>{
+          if(id!==selectedPanel||state().panels[id]!==p||StudioPanelCommands.lockedReason(state(),id)||dataBusy)return;
+          if(!confirm(localText('移除当前图上的统计标注和额外方法选择？主分析与数据保留，可撤销。','Remove this annotation and method selection? The primary analysis and data are kept. You can undo this.')))return;
+          const next=copy(state());delete next.panels[id].methodChoice;delete next.panels[id].annotationStyle;
+          commit(next,localText('已移除额外方法选择与标注','Removed method selection and annotation'));
+        });
+        clear.id='clearDataComparison';clear.disabled=dataBusy||!!StudioPanelCommands.lockedReason(state(),id);wrap.append(clear);
+      }
+      strip.append(wrap);
+    }
     $('clearDetachedStats')?.remove();
     if(stale){
       const remove=button(StudioDataSources.t('移除过期统计关联','Remove stale statistics'),()=>{
@@ -5875,9 +5978,10 @@ if (typeof document !== 'undefined') (async () => {
       remove.id='clearDetachedStats';remove.disabled=dataBusy||!!StudioPanelCommands.lockedReason(state(),id);strip.append(remove);
     }
     $('dataLinkStatus').textContent=n>1?T('{0} 张图共用表格 · 确认后一起重算',n):T('可新增联动图或关联相同数据表');
-    $('recomputeData').textContent=n>1?T('预览并更新 {0} 张图',n):T('更新图形');
-    $('dataAutoUpdate').disabled=n>1;
-    $('dataAutoUpdate').parentElement.hidden=n>1;
+    const review=n>1||!!p.methodChoice||!!p.annotationStyle;
+    $('recomputeData').textContent=review?T('预览并更新 {0} 张图',n):T('更新图形');
+    $('dataAutoUpdate').disabled=review;
+    $('dataAutoUpdate').parentElement.hidden=review;
   }
   function sameDataRows(left,right){
     return !!left&&!!right&&left.length===right.length&&left.every((a,i)=>a.length===right[i].length&&a.every((c,j)=>c===right[i][j]));
@@ -6052,7 +6156,7 @@ if (typeof document !== 'undefined') (async () => {
     if(dataBusy||!localEngine||!panel(selectedPanel)?.recipe||!panel(selectedPanel)?.table?.rows)return;
     const id=selectedPanel,base=state(),owner=project,serial=dataSerial,source=panel(id),priorDraft=dataDrafts[id],draft=external?.rows||priorDraft;
     const book=external?.perPanel,ids=book?[...book.keys()]:linkedIds(id),linked=new Set(ids),group=base.panels[id].dataLink||'table-'+crypto.randomUUID();
-    if(update&&(!draft||!external&&ids.length<2))return;
+    if(update&&!draft)return;
     clearTimeout(dataTimer);
     const box=document.createElement('dialog');box.id='dataLinkDialog';box.setAttribute('aria-labelledby','dataLinkTitle');
     const put=(tag,text,parent=box,cls='')=>{const el=document.createElement(tag);el.textContent=text;el.className=cls;parent.append(el);return el;};
@@ -6075,7 +6179,7 @@ if (typeof document !== 'undefined') (async () => {
       }else for(const line of linkedDiff(source.table.rows,draft,source.recipe))put('div',line,diff);
       put('p',T('各图沿用自己的图型与分析设置。全部成功才替换，可一次撤销。'));
     }else put('p',T('选择数据完全相同的小图，或从本表新增一张图后切换图型。取消勾选可解除联动。'));
-    const choices=new Map(),blocked=[],title=k=>(base.order.indexOf(k)+1)+' · '+panel(k).name+' · '+chartName(variant(k).name);
+    const choices=new Map(),blocked=[],title=k=>(displayedPanelLabel(base,k)?.text||base.order.indexOf(k)+1)+' · '+panel(k).name+' · '+chartName(variant(k).name);
     const lock=k=>StudioPanelCommands.lockedReason(base,k)||base.panels[k].layoutLock;
     for(const k of (update?ids:[id,...base.order.filter(k=>k!==id)])){
       const asset=panel(k),p=base.panels[k],here=linked.has(k);
@@ -6095,6 +6199,11 @@ if (typeof document !== 'undefined') (async () => {
       const record=p.statistics;
       put('small',why||[k===id?T('当前图'):'',record&&(!record.config||record.stale||record.binding!=='current')?
         T('原统计结果将标为过期，需重新确认'):T('根据表格重算')].filter(Boolean).join(' · '),line);
+      if(update){
+        const mark=annotationRecord(k,p,statisticalAnalysisFor(k,base)),anchors=base.researchPlan?.rows.filter(r=>r.panel===k&&r.source)||[];
+        if(mark)put('small',annotationDescription(mark,StudioI18n.language==='en'),line);
+        for(const r of anchors)put('small',localText('需重核正文与图注 · ','Recheck Results and legend · ')+r.source,line);
+      }
       if(why)blocked.push(k);
     }
     let view;
@@ -6130,6 +6239,8 @@ if (typeof document !== 'undefined') (async () => {
         const p=prepared.state.panels[prepared.panelId];
         prepared.state.panels[id].dataLink=p.dataLink=group;
         if(base.panels[id].statistics)p.statistics=copy(base.panels[id].statistics);
+        for(const prop of ['methodChoice','annotationStyle','annotationFont','annotationLine','annotationPFormat'])
+          if(base.panels[id][prop]!==undefined)p[prop]=copy(base.panels[id][prop]);
         publishLinked(prepared,prepared.panelId,T('已新增联动图，可切换图型'));
       });
       clone.disabled=!!draft||!!lock(id)||base.order.length>=24;
@@ -6146,7 +6257,7 @@ if (typeof document !== 'undefined') (async () => {
       if(draft)status.textContent=T('有草稿时可调整联动范围。新增图前请先更新或撤销草稿。');
     }else{
       let reviewed=null;
-      const apply=action('confirmLinkedUpdate',external?StudioDataSources.text.repeat():T('一起更新 {0} 张图',ids.length),async()=>{
+      const apply=action('confirmLinkedUpdate',external?StudioDataSources.text.repeat():localText('预览重算结果','Preview recalculation'),async()=>{
         if(dataBusy||blocked.length)return;
         if(reviewed){
           const {prepared,focusId,warnings}=reviewed;
@@ -6175,20 +6286,24 @@ if (typeof document !== 'undefined') (async () => {
           }
           const {prepared,focusId,warnings}=stageLinked(ids,assets);
           ensure();
-          if(external){
-            reviewed={prepared,focusId,warnings};
-            status.textContent=StudioDataSources.text.compare();
-            for(const [key,fresh] of assets){
-              const diff=put('div','',status,'linked-diff'),old=panel(key),record=base.panels[key].statistics;
-              put('strong',title(key),diff);
-              const lines=StudioDataSources.compare({analysis:old.analysis,statistics:record?.analysis},{analysis:fresh.analysis,statistics:fresh.statistics?.analysis});
-              StudioDataSources.showComparison(diff,lines);
-            }
-            if(warnings)put('p',warnings,status);
-            apply.textContent=StudioDataSources.text.confirm();status.scrollIntoView({block:'nearest'});return false;
+          status.textContent=StudioDataSources.text.compare();
+          put('p',localText('确认后更新下列图与统计记录。正文、图注和审稿回复须复核，原文不会自动改写。','Confirm to update these charts and analyses. Check the Results, legends and reviewer replies separately. Original text will be kept.'),status);
+          for(const [key,fresh] of assets){
+            const diff=put('div','',status,'linked-diff'),old=panel(key),p=base.panels[key];
+            const to=prepared.state.order[base.order.indexOf(key)],next=prepared.state.panels[to];
+            const before=annotationRecord(key,p,statisticalAnalysisFor(key,base));
+            const after=annotationRecord(to,next,next.statistics?next.statistics.analysis:fresh.analysis);
+            const en=StudioI18n.language==='en',describe=mark=>annotationDescription(mark,en)||localText('无有效标注','No active annotation');
+            put('strong',title(key),diff);
+            if(before||after)put('div',describe(before)+' → '+describe(after),diff,'annotation-delta');
+            if(next.statistics?.stale)put('div',localText('统计记录将过期，导出前须重算或移除。','Statistics will be stale. Recompute or remove them before export.'),diff);
+            const lines=StudioDataSources.compare({analysis:old.analysis,statistics:p.statistics?.analysis,annotation:before},
+              {analysis:fresh.analysis,statistics:next.statistics?.analysis,annotation:after});
+            StudioDataSources.showComparison(diff,lines);
           }
-          publishLinked(prepared,focusId,T('已同步更新 {0} 张图',ids.length)+' '+warnings,id);
-          $('dataEditStatus').textContent=T('整组已更新，可一次撤销。');
+          if(warnings)put('p',warnings,status);
+          reviewed={prepared,focusId,warnings};
+          apply.textContent=StudioDataSources.text.confirm();status.scrollIntoView({block:'nearest'});return false;
         }finally{dataBusy=false;apply.disabled=false;refreshLinkStrip();paintDataValidation();}
       });
       apply.className='primary';apply.disabled=blocked.length>0;
@@ -6220,6 +6335,11 @@ if (typeof document !== 'undefined') (async () => {
   async function recomputeData(target=null){
     if(typeof fileImportSession!=='undefined'&&fileImportSession)return;
     const background=target?.background===true,id=background?target.id:selectedPanel;
+    if(state().panels[id]?.methodChoice||state().panels[id]?.annotationStyle){
+      if(target?.review)openDataLinks(true);
+      else if(selectedPanel===id&&dataDrafts[id])$('dataEditStatus').textContent=localText('含统计选择，请预览重算结果后再更新。','A test is selected. Preview the recalculation before updating.');
+      return;
+    }
     if(state().panels[id]?.dataLink&&linkedIds(id).length>1){
       if(target?.review)openDataLinks(true);
       else if(selectedPanel===id&&dataDrafts[id])$('dataEditStatus').textContent=T('将影响多张图，请点击“预览并更新”核对。');
@@ -6335,6 +6455,13 @@ if (typeof document !== 'undefined') (async () => {
     if(project.panels.length>=512)throw Error(T('工程版本资源已达上限，请另存为新工程'));
     if(preserveAppearance&&oldId)StudioI18n.preserveDisplayNames(asset,panel(oldId));
     if(preserveAppearance&&oldId&&typeof StudioDataSources!=='undefined')StudioDataSources.inherit(asset,panel(oldId));
+    // Installation is append-only. Never switch the active test merely because
+    // a rerender created a fresh asset ID. Reject before mutating the project.
+    const prior=preserveAppearance&&oldId?state().panels[oldId]:null;
+    if(prior&&!prior.statistics&&(prior.methodChoice||prior.annotationStyle)){
+      const mismatch=annotationMismatch(panel(oldId).analysis,asset.analysis,prior.methodChoice,StudioI18n.language==='en');
+      if(mismatch||asset.statistics)throw Error(mismatch||localText('已连接不同的统计分析，请先核对旧标注。','Another analysis is attached. Review the old annotation.'));
+    }
     const profile=preserveAppearance&&oldId?captureProfile()[state().order.indexOf(oldId)]:null;
     const id='panel-'+(Math.max(...project.panels.map(p=>+p.id.slice(6)))+1);asset={...asset,id};
     const next=installPanelState(state(),oldId,id,asset.initialVariant||0,cell),candidate={...project,panels:[...project.panels,asset],...(transaction?.scientificSources?{scientificSources:{...(project.scientificSources||{}),...transaction.scientificSources}}:{})};
@@ -6351,6 +6478,8 @@ if (typeof document !== 'undefined') (async () => {
         if(matches.length===1){const {old,index}=matches[0],explicit=state().panels[oldId].edits[index];if(explicit&&Object.keys(explicit).length){const retained=migrateStableTextEdits(baseSvg(oldId,index),svg,explicit,old,v);for(const [key,props]of Object.entries(retained))for(const [prop,value]of Object.entries(props))setEdit(next,id,vi,key,prop,value);}}
       });
       const old=state().panels[oldId],record=old.statistics;
+      if(old.methodChoice)next.panels[id].methodChoice=copy(old.methodChoice);
+      if(old.comparisonOrigin||old.methodChoice||old.annotationStyle)next.panels[id].comparisonOrigin=old.comparisonOrigin||oldId;
       if(old.frameOffset)next.panels[id].frameOffset=copy(old.frameOffset);
       if(old.dataLink&&asset.recipe&&asset.table?.rows)next.panels[id].dataLink=old.dataLink;
       if(old.markStyle)next.panels[id].markStyle=copy(old.markStyle);
@@ -6827,6 +6956,10 @@ if (typeof document !== 'undefined') (async () => {
     if(context){
       trackCanvasClipboardCell(cell);const clipboardInfo=canvasClipboardSelection();add('复制所选元素',guard(()=>copyCanvasSelection(false)),canvasClipboardBusy||!!clipboardInfo.reason);add('剪切所选元素',guard(()=>copyCanvasSelection(true)),canvasClipboardBusy||!!clipboardInfo.reason||clipboardInfo.cutLocked);add('粘贴元素',guard(()=>pasteCanvasClipboard()),original||!canvasClipboard&&!canvasCopyPending);
       const insetChoice=insetSelection();if(insetChoice.source)add(StudioI18n.language==='en'?'Zoom inset…':'局部放大…',()=>imageInsets?.startROI(insetChoice.source,insetChoice.inset?.id,2),insetChoice.locked);
+      if(insetChoice.source)add(localText('比例尺与标定…','Scale and calibration…'),()=>experienceTools?.workbench?.openTool('scale-bar'),insetChoice.locked);
+      if(hasPanel&&selectedPanelLabel)add(localText('图号与编号…','Panel numbering…'),()=>experienceTools?.workbench?.openTool('panel-label'));
+      if(hasPanel&&panel(selectedPanel)?.analysis?.westernBlot)add(localText('核对 WB 泳道…','Check blot lanes…'),()=>experienceTools?.workbench?.openTool('western-blot'));
+      if(hasPanel&&panel(selectedPanel)?.analysis?.fluorescence)add(localText('核对视野与通道…','Check fields and channels…'),()=>experienceTools?.workbench?.openTool('fluorescence'));
       add(StudioI18n.language==='en'?'Object borders':'对象边框',()=>objectBordersUI?.open());
       add(StudioI18n.language==='en'?'Image tools':'图片工具',()=>experienceTools?.openImages());
       add(StudioI18n.language==='en'?'Axis settings':'坐标轴设置',()=>typeof openProfessionalAxes==='function'?openProfessionalAxes():showPane('detail'));
@@ -6836,6 +6969,8 @@ if (typeof document !== 'undefined') (async () => {
         add(panelSelection.keyPanel===keyPanel?localText('取消对齐基准','Clear key panel'):localText('设为对齐基准','Set key panel'),()=>setAlignmentKey(keyPanel));
       }
       if(hasPanel&&panel(selectedPanel)?.table?.rows){
+        add(localText('查看源表与统计标注','Inspect table & annotation'),()=>locateSourceChart(selectedPanel));
+        add(localText('统计分析与标注…','Analysis & annotations…'),()=>$('configureStatistics').click(),state().panels[selectedPanel].locked);
         add(localText('数据关系与刷新…','Linked figures & refresh…'),()=>$('openDataRelations')?.click());
         add(localText('整图格式刷…','Chart style painter…'),()=>$('chartStylePainter')?.click());
       }
@@ -6949,6 +7084,7 @@ if (typeof document !== 'undefined') (async () => {
       const next={id};revisions.set(state(),next);return next;
     }
     const reviewHost={document,trigger,t:T,quality:StudioFigureQuality,planning:StudioFigurePlanning,language:()=>StudioI18n.language,identity:reviewIdentity,snapshot,
+      locateCell(id,cell){locateSourceChart(id);focusDataError(cell);},
       submissionAssessment:(settings,output)=>state().submissionProfile?StudioSubmissionProfiles.assess(state().submissionProfile,output||currentOutput(),settings):null,
       keptProfile:()=>state().submissionProfile,
       guideFor:id=>StudioSubmissionProfiles.ruleFor(id),describeRule:(r,en)=>StudioSubmissionProfiles.describe(r,en),
@@ -6965,7 +7101,9 @@ if (typeof document !== 'undefined') (async () => {
           const summary=!pending&&rows&&analysis?StudioFigureQuality.bindingSummary(analysis,src.recipe,rows):null;
           const groups=(summary?.groups||[]).filter(g=>g.n>0&&(g.observed==null||g.observed===g.n));
           const method=groups.length&&typeof analysis?.primary_test?.name==='string'?analysis.primary_test.name.slice(0,120):'';
-          return {id,label:displayedPanelLabel(s,id)?.text||'',pending,groups,method,
+          const annotation=pending?null:annotationRecord(id,s.panels[id],analysis);
+          return {id,label:displayedPanelLabel(s,id)?.text||'',pending,groups,method,annotation,
+            annotationText:annotationDescription(annotation,StudioI18n.language==='en'),
             revision:await StudioProjectOperations.revision(current,id)};
         }));
         if(state()!==s||project!==owner||dataSerial!==generation)throw Error(T('导出期间图形已更新，请重新导出'));
@@ -7195,7 +7333,11 @@ if (typeof document !== 'undefined') (async () => {
         return exportTarget(null,{widthMm:currentOutput().widthMm,dpi:300});
       },
       serialize:async data=>serializeProjectFile(validatePayload(data)),
-      sanitize,download,assertReady:()=>assertExportReady(),
+      sanitize,download,assertReady:ids=>{
+        if(ids==null)return assertExportReady();
+        const scope=sourceDataScope(ids,state(),panel);
+        for(const id of scope)assertExportReady(id);
+      },
       ready:()=>!previewSessions.active&&!axisBusy&&!dataBusy&&!exportBusy&&!original
     });
     paperLocate=(target,issue,profile)=>{
