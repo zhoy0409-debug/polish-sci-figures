@@ -92,12 +92,41 @@
   // Keep source cells, subject identifiers and statistical payloads out of
   // the measurement worker. Count units only for an explicit independent,
   // one-complete-row-per-unit design. Other designs require source review.
+  // Coordinates are relative to the plotted table. Never send raw subject IDs
+  // to the review worker or infer an experimental design from duplicates.
+  function unitAudit(recipe,rows){
+    if(!['independent','paired'].includes(recipe?.design)||!Array.isArray(rows)||rows.length<2||rows.length>10001||!Array.isArray(rows[0]))return null;
+    const names=[recipe.group,recipe.subject,recipe.value];
+    if(new Set(names).size!==3||!names.every(n=>typeof n==='string'&&n&&rows[0].filter(v=>v===n).length===1))return null;
+    const [g,u,y]=names.map(n=>rows[0].indexOf(n)),units=new Map(),groups=new Set(),errors=[],paired=recipe.design==='paired';
+    for(let i=1;i<rows.length;i++){
+      const row=rows[i]||[],group=String(row[g]??'').trim(),id=String(row[u]??'').trim(),v=String(row[y]??'').trim();
+      if(group)groups.add(group);
+      if(!group||!id||!v||!Number.isFinite(Number(v))){
+        errors.push({code:'missing',row:i,column:!group?g:!id?u:y});continue;
+      }
+      let unit=units.get(id);
+      if(!unit){unit=new Map();units.set(id,unit);}
+      if(unit.size&&(!paired||unit.has(group))){
+        errors.push({code:unit.has(group)?'repeat':'across',row:i,column:u,first:unit.get(group)||unit.values().next().value});
+        continue;
+      }
+      unit.set(group,i);
+    }
+    let complete=0;
+    if(paired&&groups.size===2)for(const unit of units.values()){
+      if(unit.size===2)complete++;else errors.push({code:'unpaired',row:unit.values().next().value,column:u});
+    }
+    return {rows:rows.length-1,unique:units.size,complete:paired&&groups.size===2?complete:null,errors};
+  }
   function bindingSummary(analysis,recipe,rows){
     const order=analysis?.group_order,counts=analysis?.group_n;
     const primary=analysis?.primary_test?.p_value;
     const record={invalidP:primary!=null&&(!Number.isFinite(primary)||primary<0||primary>1)};
     if(!Array.isArray(order)||order.length<2||order.length>100||new Set(order).size!==order.length||!order.every(v=>typeof v==='string'&&v.length&&v.length<=200))return record;
     record.groups=order.map(name=>({name,n:counts&&Object.hasOwn(counts,name)&&Number.isSafeInteger(counts[name])?counts[name]:null}));
+    const audit=unitAudit(recipe,rows);
+    if(audit?.errors.length&&analysis.design===recipe.design)record.unitProblem={...audit.errors[0],count:audit.errors.length};
     if(!Array.isArray(rows)||rows.length<2||rows.length>10001||!Array.isArray(rows[0])||analysis.design!=='independent'||recipe?.design!=='independent'||analysis.rows_dropped_for_missing_group_or_outcome!==0)return record;
     const cols=[recipe.group,recipe.subject,recipe.value];
     if(!cols.every(name=>typeof name==='string'&&name&&rows[0].filter(v=>v===name).length===1)||new Set(cols).size!==3)return record;
@@ -125,6 +154,12 @@
     const normal=s=>s.trim().replace(/\s+/g,' ');
     for(const panel of panels){
       const item={id:panel.id,target:{panel:panel.id}},bound=panel.bound&&!panel.stale;
+      const conflict=bound&&panel.binding?.unitProblem;
+      if(conflict){
+        const lines=[conflict.first,conflict.row].filter(Boolean).map(n=>n+1).join(' / ');
+        issue('unit-review',item,'实验单位或测量值需复核，绘图表第 '+lines+' 行等共 '+conflict.count+' 处。请确认重复编号、配对与缺失值。样本量未核实。',
+          'Check units or values at plotted table row(s) '+lines+' ('+conflict.count+' issues). Verify repeats, pairing and missing values. Counts unverified.',{cell:conflict});
+      }
       if(panel.reflowPending)issue('pending-layout',item,'排版更新尚未完成，请在图形重排后再次检查。','Layout is still updating. Review again after reflow.');
       if(panel.draft)issue('data-draft',item,'数据表有未应用的修改。本次检查使用画布上已确认的数据，请先应用或撤销草稿。','The table has pending edits. This review uses committed data. Apply or discard the draft.');
       if(panel.linkChanged)issue('linked-data',item,'关联小图使用的表格内容不一致，请核对数据来源。','Linked panels have different table content. Check their sources.');
@@ -149,7 +184,7 @@
         if(!match)continue;
         const label=match.label&&normal(match.label);
         if(label){
-          const sample=label.match(/^(.+?)\s*[（(]\s*n\s*=\s*(\d+)\s*[)）]$/i);
+          const sample=label.match(/^(.+?)\s*[（(]\s*n\s*[=＝]\s*(\d+)\s*[)）]$/i);
           const display=sample&&normal(sample[1])===normal(group.name)?normal(sample[1]):label;
           if(display!==normal(group.name)){
             const key=normal(group.name),prior=names.get(key);
@@ -195,8 +230,7 @@
     }
     return {groups,marks,checkedN,recordedN,annotations,images:images.length,measured,minimumDpi:minimum,calibrated};
   }
-  // Do not replace Béziers, arcs or complex paths with their bounding
-  // diagonal. Only measured, straight SVG primitives enter these checks.
+  // Fast path for straight primitives. Curves use native SVG arc length below.
   function pathSegments(d){
     if(!d||d.length>4096||/[^\s,.\d+\-eEmMlLhHvV]/.test(d))return [];
     const parts=d.match(/[mMlLhHvV]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g)||[];
@@ -219,6 +253,22 @@
     let segments=[];
     const val=k=>node[k].baseVal.value;
     if(node.localName==='path')segments=pathSegments(node.getAttribute('d'));
+    // A single continuous path only. Joining across M commands would
+    // invent line crossings. Keep the sampling cost bounded at final size.
+    if(node.localName==='path'&&!segments.length&&typeof node.getTotalLength==='function'){
+      const d=node.getAttribute('d')||'';
+      if(d.length<=4096&&/[cqsta]/i.test(d)&&(d.match(/[mM]/g)||[]).length===1){
+        const len=node.getTotalLength(),factor=scale*Math.max(Math.hypot(m.a,m.b),Math.hypot(m.c,m.d));
+        const n=Math.ceil(len*factor/4);
+        if(n>0&&n<=256){
+          let a=node.getPointAtLength(0);
+          for(let i=1;i<=n;i++){
+            const b=node.getPointAtLength(len*i/n);
+            segments.push([a.x,a.y,b.x,b.y]);a=b;
+          }
+        }
+      }
+    }
     else if(node.localName==='line')segments=[[val('x1'),val('y1'),val('x2'),val('y2')]];
     else if(node.localName==='polyline'&&node.points.numberOfItems<=97){
       for(let i=1;i<node.points.numberOfItems;i++){
@@ -277,8 +327,8 @@
       }
     }
     if(checked||limited)coverage.push({check:'文字与线条、标注',title:'Text, lines and annotations',status:limited?'partial':'measured',
-      detail:(limited?'达到比较上限。':'')+'筛查可测直线段与文字框内部相交及前景矩形标注遮挡。曲线、虚线、斜排文字、复杂裁切和图片内部需目视检查。',
-      english:(limited?'Comparison limit reached. ':'')+'Tests straight segments and foreground annotation rectangles against text cores. Inspect curves, dashed lines, angled text, complex clips and image contents visually.'});
+      detail:(limited?'部分线条未测量。':'')+'检查直线、单段路径曲线采样及前景矩形标注。虚线、复杂路径、斜排文字与图片内部需目视核对。',
+      english:(limited?'Some lines unmeasured. ':'')+'Tests straight lines, sampled single-subpath curves and foreground annotation rectangles. Check dashed strokes, complex paths, rotated and raster text visually.'});
   }
   function sameTarget(a,b){
     if(!b)return false;
@@ -321,6 +371,8 @@
       }else if(item.kind==='line'&&Number.isFinite(item.strokePt)&&item.strokePt>0&&item.strokePt<p.minLinePt-.005)add('thin-line',item,`最终线宽 ${item.strokePt.toFixed(2)} pt，小于当前阈值 ${p.minLinePt} pt。`,{strokePt:item.strokePt,thresholdPt:p.minLinePt});
     }
     checkCollisions(items,buckets,cell,add,coverage,!pairLimit&&!manifest.lineLimit);
+    if(!texts.length||items.some(i=>i.kind==='image'))coverage.push({check:'图片及轮廓文字',title:'Raster or outlined labels',status:'unverifiable',
+      detail:'无法核实图片内部或已转轮廓的文字是否遮挡或穿线。请在成品上放大查看。',english:'Cannot evaluate text collisions inside bitmaps or glyph outlines. Enlarge the final file for review.'});
     const families=new Map();for(const item of texts)if(item.family)families.set(item.family.toLowerCase(),item.family);
     if(families.size>1)add('mixed-fonts',{id:'figure',target:null},'可见文字使用了多种字体：'+[...families.values()].join('、')+'。',{families:[...families.values()]});
     const painted=new Map();for(const item of items)if(item.kind!=='text')for(const c of item.paints||[])if(c&&!painted.has(c))painted.set(c,item);
@@ -337,7 +389,7 @@
   function rgb(value){const match=/^rgba?\(\s*(\d+)\s*[, ]\s*(\d+)\s*[, ]\s*(\d+)(?:\s*[,/]\s*([\d.]+))?\s*\)$/.exec(value||'');return match&&(!match[4]||+match[4]===1)?'#'+match.slice(1,4).map(n=>Math.min(255,+n).toString(16).padStart(2,'0')).join(''):null;}
   async function measure(svg,{signal,panels=[],readImage,validateGroups,output,yieldTask=()=>new Promise(r=>setTimeout(r,0))}={}){
     const doc=svg.ownerDocument,view=doc.defaultView,rootMatrix=svg.getScreenCTM();if(!rootMatrix)throw Error('画布尚未渲染');
-    const inv=rootMatrix.inverse(),vb=svg.viewBox.baseVal,scale=svg.width.baseVal.value/Math.max(1e-12,vb.width)*72/96,items=[],styles=new WeakMap(),matrices=new WeakMap(),byId=new Map([...svg.querySelectorAll('[id]')].map(n=>[n.id,n]));let unmeasured=0,unverifiedClips=0,segmentBudget=35000;
+    const inv=rootMatrix.inverse(),vb=svg.viewBox.baseVal,scale=svg.width.baseVal.value/Math.max(1e-12,vb.width)*72/96,items=[],styles=new WeakMap(),matrices=new WeakMap(),byId=new Map([...svg.querySelectorAll('[id]')].map(n=>[n.id,n]));let unmeasured=0,unverifiedClips=0,segmentBudget=35000,skippedPaths=false;
     const styleOf=node=>{if(!styles.has(node))styles.set(node,view.getComputedStyle(node));return styles.get(node);},matrixOf=node=>{if(!matrices.has(node))matrices.set(node,inv.multiply(node.getScreenCTM()));return matrices.get(node);};
     const transformedBox=(b,m)=>{const points=[[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]].map(([x,y])=>({x:m.a*x+m.c*y+m.e,y:m.b*x+m.d*y+m.f})),xs=points.map(p=>p.x),ys=points.map(p=>p.y);return {x:Math.min(...xs)*scale,y:Math.min(...ys)*scale,width:(Math.max(...xs)-Math.min(...xs))*scale,height:(Math.max(...ys)-Math.min(...ys))*scale};};
     const boxOf=node=>transformedBox(node.getBBox(),matrixOf(node));
@@ -430,6 +482,7 @@
           if(stroked&&Number(style.strokeOpacity)*opacity>.4&&style.strokeDasharray==='none'&&parseFloat(style.strokeWidth)>0&&segmentBudget>0){
             const segments=lineGeometry(node,m,scale);
             if(segments.length){geometry.segments=segments;segmentBudget-=segments.length;}
+            else if(node.localName==='path')skippedPaths=true;
           }
           if(annotation&&node.localName==='rect'&&filled&&Number(style.fillOpacity)*opacity>.7&&
              Math.abs(m.b)+Math.abs(m.c)<1e-6)geometry.coveringAnnotation=true;
@@ -437,7 +490,7 @@
         items.push({id:'object-'+i,kind:text?'text':stroked?'line':'graphic',target,box,...geometry,paints:text?[]:[filled&&node.localName!=='line'?rgb(style.fill):null,stroked?rgb(style.stroke):null].filter(Boolean),...(text?{text:node.textContent.slice(0,500),plain:plainText(node),family:style.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g,''),sizePt:parseFloat(style.fontSize)*factor,color:rgb(style.fill),background,opaque:opacity===1&&Number(style.fillOpacity)===1,clipped:clipped.clipped}:stroked?{strokePt:parseFloat(style.strokeWidth)*(style.vectorEffect==='non-scaling-stroke'?72/96:factor)}:{})});
       }catch{unmeasured++;}
     }
-    return {paper:{x:vb.x*scale,y:vb.y*scale,width:vb.width*scale,height:vb.height*scale},items,panels:[...panelInfo.values()],images,insetWarnings,output,unmeasured,lineLimit:segmentBudget<=0,unverifiedClips};
+    return {paper:{x:vb.x*scale,y:vb.y*scale,width:vb.width*scale,height:vb.height*scale},items,panels:[...panelInfo.values()],images,insetWarnings,output,unmeasured,lineLimit:skippedPaths||segmentBudget<=0,unverifiedClips};
   }
-  return {VERSION,PROFILES,VISION,profile,pathSegments,crossesBox,bindingSummary,effectiveDpi,inspect,measure,contrast,lab,deltaE,colorConflicts,suggestNotation,scriptRuns,plainText};
+  return {VERSION,PROFILES,VISION,profile,pathSegments,crossesBox,bindingSummary,unitAudit,effectiveDpi,inspect,measure,contrast,lab,deltaE,colorConflicts,suggestNotation,scriptRuns,plainText};
 });

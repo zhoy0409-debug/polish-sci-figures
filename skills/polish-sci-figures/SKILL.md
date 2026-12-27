@@ -13,6 +13,15 @@ At handoff, distinguish charts with data and recipes from editable vector object
 
 ## Manuscript evidence and revisions
 
+Start at the change the researcher wants. Open the matching action in the existing project. Return to the same panel for verification.
+
+- **Update a table.** Locate the original worksheet and mapping, distinguish observation rows from experimental units, and resolve ambiguous repeats or incomplete pairs with the researcher. Show affected panels, original sentences, captions and revision work before applying. Verify the displayed comparison by group, method, role and value after refresh and reopening. An unchanged table must preserve the chosen test. Keep pre-specified estimates and intervals with their own analysis.
+- **Rearrange images.** Separate a display rename from source reassignment. Check linked channel ranges, crops and physical scales against the originals. After scaling or reordering a blot, compare every heading and condition to the corresponding source lane.
+- **Prepare source data.** In Project → Plan & review figures → Materials, explicitly select the needed panels. Check the workbook index against the figure, the measurement units, the original table and both analysis roles. Verify identifier permissions and refer separately to uncropped original images. Follow the target journal's current instructions.
+- **Revise or share.** Check each source excerpt, reviewer quotation and current destination separately. A proposal or outdated reference must not be marked complete. Share only selected content. A rendered comment snapshot retains visible labels. Flattening is not redaction.
+
+For final PDF files run `python scripts/audit_rendered_pdf.py final.pdf --out checks.json --preview checks-pages` from the suite root with new output paths. Inspect the actual rendered pages at submission size. The script locates candidate stroke intersections with native text boxes. Check clipping, images, rotated labels, outlines, fonts and nested forms visually. Report unavailable coverage separately from measured results. Use the existing workbench checks for other formats.
+
 For a Results excerpt, existing figure or review letter, identify the question, named panel, evidence role, independent unit, analysis source and exact text location. Reuse confirmed design facts from the data workflow and calibration from the image workflow. Keep multiple views of the same observations linked. Ask only about missing information that affects a decision. Leave missing evidence unassigned.
 
 With a Studio project, use `python sci_figures.py project-ops evidence figure.json --results results.txt --figure 2 --out proposed.json` from the suite root. Omit `--results` and `--figure` to export existing links. In **Project → Plan & review figures → Materials**, preview and import the plan, then review panel links, text, counts and methods. See [the walkthrough](../../docs/research-workflow.md). Reassign an old panel only from verified identity or source, never by position. Do not overwrite a project or mark imported claims confirmed.

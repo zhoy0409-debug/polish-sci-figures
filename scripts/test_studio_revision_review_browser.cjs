@@ -61,6 +61,11 @@ function project(){
     assert.equal(edited.entries[0].bound[0].id,'panel-0');
     assert.equal(edited.entries[0].before[0].label,'A');assert.equal(edited.entries[0].original,'Fig. 2A: review legend');
     assert.equal(edited.entries[0].reply,'Addressed in the legend.');
+    assert.equal(edited.entries[0].uid,first.entries[0].uid);
+    const revisedReply=await download(()=>click('captionReplies'));
+    assert.match(revisedReply,/意见　Fig\. 2A: review legend/);
+    assert.match(revisedReply,/Fig\. 2A → Fig\. 2B/);
+    assert(!revisedReply.includes('Local note'));
     await $('#figureCaption summary').first().click();await $('.quality-thresholds input').first().fill('36');
     await click('qualityScan');await $('#qualityOverview').waitFor();
     const single=JSON.parse(await download(()=>$('#qualityWorkspace').getByRole('button',{name:'保存检查报告'}).click()));
@@ -105,7 +110,35 @@ function project(){
       }
       assert.deepEqual(qErrors,[]);assert.deepEqual(qRemote,[]);await context.close();
     }
-    console.log('PASS revision continuity and JSON handoff, relabelling, identical preflight thresholds and line geometry');
+    // Start with a separate project. The preceding case intentionally retains
+    // unsaved review notes and therefore prompts before an in-project replace.
+    const annotated=project();annotated.project.id='6ac0cb793a9c14921dea';
+    annotated.state.overlays=[{id:'annotation-1',type:'text',x:.22,y:.16,w:.36,h:.08,text:'Control (n = 12)',font:'Arial',size:13,color:'#c92b30',opacity:1,stroke:1,locked:false,fill:false}];
+    annotated.project.initialState=clone(annotated.state);
+    await H.loadProject(p,annotated);await review();await $('#captionNumber').fill('2');
+    const original='Fig. 2A: Check the count.';
+    const apply=async raw=>{await $('#captionInput').fill(raw);await click('captionCheck');await $('#captionResults li').first().waitFor();};
+    await apply(original+'\nFig. 2A: Check the unit.');
+    const combined=JSON.parse(await download(()=>click('captionSave')));
+    await apply(original);
+    const short=JSON.parse(await download(()=>click('captionSave')));
+    assert.equal(short.sequence,combined.sequence);
+    await p.reload();await p.waitForFunction(()=>!document.body.inert&&document.querySelector('#artboard svg'));
+    await H.loadProject(p,annotated);await review();await importLog(short);await $('#captionProposed button').first().click();
+    await apply(original+'\nFig. 2A: Verify scale.');
+    const added=JSON.parse(await download(()=>click('captionSave')));
+    assert.notEqual(combined.entries[1].id,added.entries[1].id);assert.equal(added.entries[0].uid,short.entries[0].uid);
+    await $('#captionResults input').first().click();await p.waitForFunction(()=>document.querySelector('#captionResults input').checked);
+    await click('openQualityWorkspace');
+    await $('#artboard [data-annotation="annotation-1"] text').first().dblclick();
+    await p.keyboard.press('Control+a');await p.keyboard.insertText('Control (n = 25)');await p.keyboard.press('Tab');
+    await p.waitForFunction(()=>document.querySelector('#artboard [data-annotation="annotation-1"] text').textContent.includes('25'));
+    await review();await click('captionCheck');await $('#captionResults input').first().waitFor();
+    assert(!await $('#captionResults input').first().isChecked());
+    const rechecked=JSON.parse(await download(()=>click('captionSave')));
+    assert(rechecked.entries[0].lastConfirmed&&!rechecked.entries[0].after);
+    assert.deepEqual(errors,[]);assert.deepEqual(remote,[]);
+    console.log('PASS stable quotes, revision IDs, free annotations, JSON handoff, relabelling, identical preflight thresholds and line geometry');
   }catch(e){console.error(e,errors,await $('#status,#captionStatus,#qualityStatus').allTextContents());await shot(p,'failed').catch(()=>{});process.exitCode=1;}
   finally{await browser.close();}
 })();

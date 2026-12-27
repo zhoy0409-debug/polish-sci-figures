@@ -11,7 +11,7 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "v1.12.0"
+VERSION = "v1.13.0"
 SKILL_NAMES = ("make-sci-data-figures", "standardize-sci-images", "polish-sci-figures")
 EXCLUDED_PARTS = {"examples", "__pycache__"}
 EXCLUDED_FILES = {"make_example_data.py"}
@@ -33,6 +33,7 @@ SUPPORT_FILES = (
     'docs/qa/windows-next-stable/wb-compact-20261031.png',
     'docs/qa/windows-next-stable/wb-workflow-20261031.webm',
 
+    'docs/release-notes-v1.13.0.md',
     'docs/release-notes-v1.12.0.md',
     'docs/release-notes-v1.11.0.md',
     'docs/release-notes-v1.10.0.md',
@@ -146,6 +147,7 @@ SUPPORT_FILES = (
     'scripts/prepare_real_image_regression.py',
     'scripts/evaluate_scientific_images.py',
     'scripts/benchmark_image_screening.py',
+    'scripts/audit_rendered_pdf.py',
     'scripts/audit_private_image_corpus.py',
     'scripts/test_private_raster_api.py',
     'scripts/prepare_axis_real_data_qa.py',

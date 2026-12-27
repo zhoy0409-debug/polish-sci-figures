@@ -66,11 +66,42 @@ const StudioPaperTools=(()=>{
         }
       });
     }
+    if(spec.typeStyle)next.typography=labLayout(spec).typeStyle;
     for(const id of filled)delete next.panels[id].frameOffset;
     return next;
   }
   // Save only whitelisted layout values. Panel IDs, images, statistics,
   // annotations, data and calibration never enter a reusable layout.
+  // Only portable layout metadata crosses the lab-template boundary.
+  function labLayout(input){
+    const fail=()=>{throw Error('实验室模板无效 / Invalid lab template');};
+    if(!input||typeof input.zh!=='string'||!input.zh.trim()||input.zh.length>48||
+      !Array.isArray(input.roles)||input.roles.length>24||!input.roles.every(s=>typeof s==='string'&&s.length<=90)||!Array.isArray(input.cells))fail();
+    const {items}=slots(input,input.roles.length);
+    const spec={id:'custom-'+Date.now(),zh:input.zh,en:input.zh,roles:input.roles.slice(),rows:input.rows,cols:input.cols,cells:items.map(m=>m.place)};
+    for(const k of ['gap','gapX','gapY'])if(input[k]!=null){
+      if(!Number.isFinite(input[k])||input[k]<0||input[k]>100)fail();
+      spec[k]=input[k];
+    }
+    if(input.tracks){
+      spec.tracks={};
+      for(const [key,n] of [['widths',spec.cols],['heights',spec.rows]]){
+        const v=input.tracks[key];
+        if(!Array.isArray(v)||v.length!==n||!v.every(x=>Number.isFinite(x)&&x>=72&&x<=14400))fail();
+        spec.tracks[key]=v.slice();
+      }
+    }
+    if(input.typeStyle){
+      const {font,size}=input.typeStyle;
+      if(typeof font!=='string'||!/^[\w\u3400-\u9fff ,.'"-]{1,100}$/.test(font)||!Number.isFinite(size)||size<2||size>96)fail();
+      spec.typeStyle={font,size};
+    }
+    if(input.labNote){
+      if(typeof input.labNote!=='string'||input.labNote.length>300)fail();
+      spec.labNote=input.labNote;
+    }
+    return spec;
+  }
   function template(base,title,names=[],anchors=false){
     const cols=base.columns;
     const visual=base.order.map((id,i)=>({id,p:base.grid?.places?.[id]||{row:Math.floor(i/cols),col:i%cols,rs:1,cs:1}}))
@@ -303,11 +334,12 @@ const StudioPaperTools=(()=>{
               assign.append(field(name,sel));
             });
             protect();
+            labInfo.textContent=[s.typeStyle?s.typeStyle.font+' · '+s.typeStyle.size+' pt':'',s.labNote].filter(Boolean).join(' · ');
             render(layout(base,s,order),order.map((id,i)=>(id===null?t('保留空位','Reserved'):panelName(id))+' → '+title(items[i].role)));
           }catch(e){showError(e);}
         }
         menu.onchange=()=>{retain=false;resetOrder();};
-        const saveName=el('input');saveName.maxLength=48;saveName.placeholder=t('模板名称','Template name');
+        const saveName=el('input');saveName.id='paperTemplateName';saveName.maxLength=48;saveName.placeholder=t('模板名称','Template name');
         const roleList=el('textarea'),style=el('select');
         roleList.id='paperRoleNames';roleList.maxLength=1000;roleList.rows=2;
         roleList.placeholder=t('如 全景，局部，定量','e.g. Overview, Detail, Quantification');
@@ -336,6 +368,32 @@ const StudioPaperTools=(()=>{
         side.append(el('p',t('保存打开窗口之前的画布。不会保存图片、数据和标定。','Save the canvas as it was before opening this dialog. Images, data and calibration are excluded.')),saveName,
           field(t('位置用途（左至右，逗号分隔，可选）','Slot roles (left to right, comma separated, optional)'),roleList),
           field(t('保存范围','Include'),style),keep,drop);
+        const labNote=el('textarea');labNote.rows=2;labNote.maxLength=300;labNote.placeholder=t('通道顺序、配色与复核要点。请勿填写样本信息。','Channel order, palette and checks. Omit sample information.');
+        const lab=el('details'),loadLab=el('input');loadLab.type='file';loadLab.accept='.json';loadLab.hidden=true;loadLab.id='paperLabFile';
+        lab.append(el('summary',t('实验室模板交换','Exchange lab layouts')),
+          el('p',t('填写模板名与位置用途。仅导出网格、间距、位置用途、全图字体（如有）及下方说明。请复核文字。','Enter a template name and roles. Exports only grid, spacing, roles, figure typography if set, and notes below. Review all text.')),labNote,
+          button(t('导出当前布局','Export canvas layout'),async()=>{
+            try{
+              const names=roleList.value.trim().split(/[，,\n]/);
+              if(names.length>ids.length||names.some(n=>n.trim().length>40))throw Error(t('请核对位置用途','Check the slot roles'));
+              const out=labLayout({...template(base,saveName.value.trim(),names),typeStyle:base.typography,labNote:labNote.value.trim()});
+              delete out.id;await host.download(new Blob([JSON.stringify({schema:'figure-studio-lab-layout/1',layout:out},null,2)],{type:'application/json'}),'lab-layout.json');
+            }catch(e){showError(e);}
+          },'paperLabExport'),
+          button(t('导入布局并预览','Import and preview'),()=>{loadLab.value='';loadLab.click();},'paperLabImport'),loadLab);
+        const labInfo=el('p');labInfo.id='labSummary';side.insertBefore(labInfo,grid);side.append(lab);
+        loadLab.onchange=async()=>{
+          const file=loadLab.files[0];if(!file)return;
+          try{
+            if(file.size>32000)throw Error('File > 32 KB');
+            const payload=JSON.parse(await file.text());if(!dialog.open)return;
+            if(payload.schema!=='figure-studio-lab-layout/1')throw Error(t('文件不是实验室模板。','Expected a lab layout.'));
+            const entry=labLayout(payload.layout);
+            if(entry.roles.length<ids.length)throw Error(t('模板位置不足。','Not enough slots.'));
+            specs.push(entry);opt(menu,entry.id,entry.zh);menu.value=entry.id;retain=false;resetOrder();
+            say(t('预览导入的布局，应用前核对新项目的分组、标定及单位。','Preview only. Verify groups, calibration and units before applying.'));
+          }catch(e){showError(e);}
+        };
         draw();
       }else if(mode==='batch'){
         foot.append(apply);

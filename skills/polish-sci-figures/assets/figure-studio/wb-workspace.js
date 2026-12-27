@@ -28,6 +28,12 @@ const StudioWBWorkspace=(()=>{
     const mapping=el('details');mapping.append(named(el('summary'),'源图泳道位置与展示顺序','Source lanes & display order'));body.append(mapping);const laneCount=field('wbLaneCount','本原图泳道数','Lane count on this source',mapping,'number');laneCount.min='1';laneCount.max='24';laneCount.value='6';button('wbSetLanes','按当前行建立泳道边界','Set lane bounds from this row',()=>{const r=currentRow(),s=currentSource(),n=Number(laneCount.value);if(!r||r.sourceId!==s?.id||!Number.isInteger(n)||n<1||n>24)throw Error(t('先选择本原图的一行与有效泳道数','Select a row on this source and a valid lane count'));const c=Math.cos(r.angle*Math.PI/180),left=r.cx-r.width/2*c,width=r.width*c;s.lanes=Array.from({length:n},(_,i)=>({left:left+i*width/n,right:left+(i+1)*width/n,name:String(i+1)}));paintMapping();changed();},mapping);
     const sourceNames=field('wbSourceNames','本原图样本名（Tab 或逗号分隔）','Source sample names (Tab or comma separated)',mapping,'textarea'),order=field('wbLaneOrder','本行展示顺序，如 1,3,2；留空保留整行','Row display order, e.g. 1,3,2; blank keeps whole row',mapping);button('wbReuseNames','使用本来源的样本标签','Use this source’s sample labels',useNames,mapping);button('wbResetSource','重置本来源裁切、泳道与显示','Reset this source’s crops, lanes & display',()=>{const source=currentSource();if(!source)return;model.rows=model.rows.filter(r=>r.sourceId!==source.id);delete source.lanes;delete source.display;delete source.displayClipping;delete source.detection;detectController?.abort();suggestion=null;selectedRow=null;paintSources();paintRows();changed();},mapping);mapping.append(named(el('p','wb-note'),'边界线可在原图拖动。同一行仅能使用同一源图；非相邻或倒序泳道自动显示黑色拼接线。','Drag lane edges on the source. One row uses one source only. Non-adjacent or reversed lanes always show black splice lines.'));
     const layoutFields=el('details');layoutFields.append(named(el('summary'),'组图字体与留白','Figure typography & spacing'));body.append(layoutFields);const figureFont=field('wbFigureFont','字体','Font',layoutFields,'select');for(const font of ['Arial','Times New Roman','Helvetica','Calibri']){const o=el('option');o.value=o.textContent=font;figureFont.append(o);}const figureSize=field('wbFigureSize','字号（组图坐标单位）','Font size (figure units)',layoutFields,'number'),rowGap=field('wbRowGap','行间距','Row gap',layoutFields,'number'),rowScale=field('wbRowScale','本行整体缩放（25–100%，保持比例）','Whole row scale (25–100%, proportional)',layoutFields,'number');figureSize.min='8';figureSize.max='24';rowGap.min='4';rowGap.max='80';rowScale.min='25';rowScale.max='100';
+    button('wbApplyRowScale','各行使用此缩放比例','Match all row scales',()=>{
+      const r=currentRow();if(!r)return;
+      recordHistory();for(const item of model.rows)item.displayScale=r.displayScale??1;
+      changed();recordHistory();
+    },layoutFields);
+    layoutFields.append(named(el('p','wb-note'),'标题、条件和括号跟随实际泳道位置。各行位置不同时分行显示。','Headings, conditions and brackets follow lane positions. Rows with different geometry get separate headings.'));
     const marker=el('details');marker.append(named(el('summary'),'Marker 参考与源坐标','Marker reference & source coordinates'));body.append(marker);const markerName=field('wbMarkerName','Marker 型号／参考（由用户确认）','Marker model / reference (user confirmed)',marker),markerMass=field('wbMarkerMass','下一次点击处的已知 kDa','Known kDa for the next click',marker,'number');markerMass.min='0.1';markerMass.max='1000';markerMass.step='0.1';const anchors=el('div','wb-anchors');marker.append(anchors);button('wbClearMarkers','清空 Marker 点','Clear marker points',()=>{model.marker.anchors=[];paintMarkers();changed();},marker);
     const warning=el('p','wb-note');warning.id='wbWarnings';body.append(warning);
     const cancel=button('wbCancel','取消','Cancel',()=>cancelDraft(),footer),pptx=button('wbPptx','导出参数稿 PPTX','Export parameter-draft PPTX',exportPptx,footer),keep=button('wbKeep','保留到画布','Keep on canvas',keepDraft,footer);keep.className='primary';
@@ -47,7 +53,7 @@ const StudioWBWorkspace=(()=>{
       reviewButton.disabled=false;
       reviewNote.textContent=review.pending?review.issues.length+t(' 处泳道、标题或条件需核实，复核后才可保留或导出。',' lane checks pending before keeping or exporting.'):
         review.confirmed?t('已人工核对当前泳道映射。','Current lane mapping reviewed manually.'):
-        t('可按列定位到各自的原图。','Locate each displayed column in the original.');
+        t('点击预览标题或对照表可定位原泳道。','Locate source lanes from the preview headings or table.');
       return review.pending;
     }
     function ensureReviewed(value){
@@ -63,6 +69,25 @@ const StudioWBWorkspace=(()=>{
       rect.dataset.wbLocated=cell.sourceIndex;outlines.append(rect);
       stage.scrollIntoView({block:'nearest'});stage.focus({preventScroll:true});
       status.textContent=s.name+' · '+t('原泳道 ','Source lane ')+(cell.sourceIndex+1)+' · '+cell.expected+' → '+t('第 ','Column ')+(cell.column+1)+t(' 列','')+' · '+cell.actual;
+    }
+    function linkPreview(node,output){
+      const rows=core.laneReview(output.model).rows;
+      if(!rows.length)return;
+      const objects=output.objects.filter(o=>o.type==='text'&&o.text);
+      const texts=[...node.querySelectorAll('text')].filter(n=>n.textContent);
+      if(texts.length!==objects.length)return;
+      for(const [index,object] of objects.entries()){
+        const match=object.id.match(/^wb-(?:row-(.+)-)?(?:lane-|condition-\d+-value-)(\d+)$/);
+        if(!match)continue;
+        const rowId=match[1]||output.model.rows[0].id;
+        const row=rows.find(r=>r.rowId===rowId),cell=row?.cells[Number(match[2])];
+        if(!cell||cell.sourceIndex==null)continue;
+        const n=texts[index];
+        const locate=()=>{if(result===output&&revision===resultRevision)locateLane(row,cell);};
+        n.style.cursor='pointer';n.setAttribute('role','button');n.setAttribute('tabindex','0');
+        n.setAttribute('aria-label',t('定位泳道 ','Locate lane ')+(cell.sourceIndex+1)+' · '+row.sourceName+' · '+object.text);
+        n.onclick=locate;n.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();locate();}};
+      }
     }
     function adoptHeaders(plan){
       if(!plan)throw Error(t('样本名不能唯一匹配，或分组不再连续。请手动核对标题、条件和括号。','Names are ambiguous or groups would split. Review headings, conditions and brackets manually.'));
@@ -94,6 +119,7 @@ const StudioWBWorkspace=(()=>{
       const scroll=add(modal,'div','','wb-map-list');
       const reasons={
         name:t('名称不一致','Name differs'),count:t('列数不一致','Count differs'),missing:t('缺少名称','Missing name'),
+        outside:t('泳道中心不在裁切范围内','Lane outside crop'),
         ambiguous:t('重名，请核对','Duplicate name'),conditions:t('重排后核对条件','Check reordered conditions')
       };
       const conditionTextFor=(conditions,i)=>conditions.map(c=>c.name+' '+(c.values[i]??'—')).join(' · ')||'—';
@@ -119,7 +145,8 @@ const StudioWBWorkspace=(()=>{
       }
       const foot=add(modal,'div','','wb-review-actions');
       action(foot,t('返回编辑','Back to editor'),()=>modal.close());
-      if(review.pending){
+      if(review.blocked)add(foot,'p',t('先修正列数或裁切范围，无法直接确认。','Fix the column count or crop before approving.'));
+      else if(review.pending){
         const label=add(foot,'label',''),confirm=add(label,'input','');confirm.type='checkbox';confirm.id='wbReviewConfirmed';
         add(label,'span',t('我已逐行核对样本、条件及分组，确认保留现有对应关系。','I checked the samples, conditions and groups in each row and confirm the current mapping.'));
         const approve=action(foot,t('确认当前映射','Confirm mapping'),()=>{
@@ -152,7 +179,7 @@ const StudioWBWorkspace=(()=>{
     function changed(){for(const row of model?.rows||[]){const estimate=row.massEstimate;if(!estimate)continue;const a=row.angle*Math.PI/180,dx=estimate.x-row.cx,dy=estimate.y-row.cy;if(Math.abs(row.angle)>.5||Math.abs(dx*Math.cos(a)+dy*Math.sin(a))>row.width/2||Math.abs(-dx*Math.sin(a)+dy*Math.cos(a))>row.height/2){delete row.massEstimate;row.mass='';if(row.id===selectedRow)mass.value='';}}if(model?.laneApproval&&core.laneReview(model).signature!==model.laneApproval)delete model.laneApproval;revision++;result=null;reviewButton.disabled=true;reviewBar.hidden=true;keep.disabled=pptx.disabled=true;clearTimeout(timer);controller?.abort();host.draftChanged?.();if(!restoringHistory){clearTimeout(historyTimer);historyTimer=setTimeout(recordHistory,400);if(draftHistory&&JSON.stringify(parameters())!==JSON.stringify(draftHistory.current)){undo.disabled=false;redo.disabled=true;host.historyState?.({undo:true,redo:false});}}if(model?.rows.length)timer=win.setTimeout(()=>generate().catch(fail),220);else{host.cancelPreview();finalStage.replaceChildren();}paintOutlines();}
     async function generate(){clearTimeout(timer);const request=++serial,rev=revision;controller?.abort();controller=new AbortController();const signal=controller.signal;keep.disabled=pptx.disabled=true;status.textContent=t('正在本机生成条带预览…','Generating row previews locally…');
       try{readGroups();if(model.laneApproval&&model.laneApproval!==core.laneReview(model).signature)delete model.laneApproval;const output=await core.render(model,{signal,onProgress:(i,n)=>{if(request===serial)status.textContent=t('条带处理 ','Rows processed ')+i+' / '+n;}});if(request!==serial||signal.aborted||root.hidden||!host.valid(token))throw new DOMException('Draft changed','AbortError');
-        output.asset=core.asset(output);const ok=await host.preview(output.asset,token,{signal,isCurrent:()=>request===serial&&!root.hidden&&host.valid(token)});if(!ok||request!==serial||signal.aborted)return null;result=output;resultRevision=rev;model=output.model;const node=host.previewNode?.(token)?.cloneNode(true)||new DOMParser().parseFromString(output.svg,'image/svg+xml').documentElement;node.setAttribute('width','100%');node.setAttribute('height','100%');node.style.background='white';finalStage.replaceChildren(node);warning.textContent=core.warnings(model,host.language()).join(' ');keep.disabled=pptx.disabled=reviewState();status.textContent=keep.disabled?t('先核对泳道与条件，预览尚未保留。','Review lanes and conditions before keeping.'):t('真实画布预览中 · 尚未保留','Actual canvas preview · not kept');return output;
+        output.asset=core.asset(output);const ok=await host.preview(output.asset,token,{signal,isCurrent:()=>request===serial&&!root.hidden&&host.valid(token)});if(!ok||request!==serial||signal.aborted)return null;result=output;resultRevision=rev;model=output.model;const node=host.previewNode?.(token)?.cloneNode(true)||new DOMParser().parseFromString(output.svg,'image/svg+xml').documentElement;node.setAttribute('width','100%');node.setAttribute('height','100%');node.style.background='white';linkPreview(node,output);finalStage.replaceChildren(node);warning.textContent=core.warnings(model,host.language()).join(' ');keep.disabled=pptx.disabled=reviewState();status.textContent=keep.disabled?t('先核对泳道与条件，预览尚未保留。','Review lanes and conditions before keeping.'):t('真实画布预览中 · 尚未保留','Actual canvas preview · not kept');return output;
       }catch(e){if(e.name!=='AbortError'&&request===serial){host.cancelPreview();fail(e);}throw e;}
     }
     function readGroups(){if(!sourceNames.validity.valid)throw Error(sourceNames.validationMessage);const split=s=>s.includes('\t')?s.split('\t'):s.split(/[,，]/);model.lanes=laneText.value.trim()?split(laneText.value).map(s=>s.trim()):[''];model.conditions=conditionText.value.trim()?conditionText.value.split(/\r?\n/).filter(s=>s.trim()).map(s=>{const [name,...values]=split(s);return {name:name.trim(),values:values.map(v=>v.trim())};}):[];model.groups=groupText.value.trim()?groupText.value.trim().split(/\r?\n/).map(line=>{const[label,start,end]=line.split(/[,，\t]/);return{label:label.trim(),start:Number(start)-1,end:Number(end)-1};}):[];model.marker.name=markerName.value;core.validate(model);}

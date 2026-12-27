@@ -479,6 +479,8 @@ jobs:
           python scripts/test_studio_data_links.py .cache/selection-checks/linked
           python desktop/build_starter.py --out .cache/selection-checks/starter.html
           node scripts/test_studio_research.cjs .cache/selection-checks/starter.html
+          node scripts/test_studio_delivery.cjs .cache/selection-checks/starter.html .cache/selection-checks/sources.xlsx
+          python -c "import openpyxl; w=openpyxl.load_workbook('.cache/selection-checks/sources.xlsx'); assert w.properties.creator=='a' and w.worksheets[1].max_row==26"
           node scripts/test_studio_revision_review_browser.cjs .cache/selection-checks/starter.html .cache/selection-checks/revision
           node scripts/test_studio_preflight_browser.cjs .cache/selection-checks/starter.html .cache/selection-checks/preflight
           node scripts/test_studio_chart_painter_browser.cjs "file://$GITHUB_WORKSPACE/.cache/selection-checks/starter.html" .cache/selection-checks/painter

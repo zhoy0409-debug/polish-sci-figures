@@ -266,7 +266,17 @@ const StudioDataSources=(()=>{
  }
  function showComparison(parent,lines){
   const count=lines.length-1;
-  for(const line of lines.slice(0,7))element(parent,'div',line);
+  function display(box,line){
+   const friendly=line
+    .replace(/^(analysis|statistics)\.group_n\.(.+?)(?= = | · )/,(_,key,name)=>name+t(' 样本量',' sample count'))
+    .replace(/^(analysis|statistics)\.rows_dropped_for_missing_group_or_outcome(?= = | · )/,t('因组别或测量值缺失而排除的行数','Rows excluded for missing group or outcome'))
+    .replace(/^(analysis|statistics)\.primary_test\.p_value(?= = | · )/,t('主检验 P 值','Primary test P value'))
+    .replace(/^(analysis|statistics)\.primary_estimand\.estimate(?= = | · )/,t('主分析效应估计','Primary estimate'))
+    .replace(/^annotation\.p_value(?= = | · )/,t('图上标注 P 值','Annotated P value'));
+   const row=element(box,'div',friendly);
+   if(friendly!==line)row.title=line;
+  }
+  for(const line of lines.slice(0,7))display(parent,line);
   if(count<=6)return;
   const more=element(parent,'details',undefined,'analysis-delta');
   element(more,'summary',t('查看全部 ','Review all ')+count+t(' 项变化',' changes'));
@@ -277,7 +287,7 @@ const StudioDataSources=(()=>{
   let first=0;
   function render(){
    list.replaceChildren();
-   for(const line of lines.slice(first+1,first+51))element(list,'div',line);
+   for(const line of lines.slice(first+1,first+51))display(list,line);
    label.textContent=(first+1)+'–'+Math.min(first+50,count)+' / '+count;
    prev.disabled=first===0;next.disabled=first+50>=count;pages.hidden=count<=50;list.scrollTop=0;
   }

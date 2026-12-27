@@ -10,6 +10,7 @@
     'mixed-fonts':['字体不统一','Mixed fonts'],'color-merge':['颜色难以区分','Colour separation'],'text-clipped':['文字被裁切','Clipped text'],
     'stale-statistics':['统计记录已过期','Stale statistics'],'invalid-interval':['置信区间无效','Invalid interval'],'invalid-p':['P 值无效','Invalid P value'],
     'group-label':['分组名称','Group label'],'group-colour':['分组颜色','Group colours'],'sample-size':['样本量','Sample size'],
+    'unit-review':['核对实验单位','Check experimental units'],
     'sample-label':['图中样本量','Displayed sample size'],'missing-annotation':['统计标注','Statistical annotation'],
     'data-draft':['数据草稿','Data draft'],'linked-data':['关联数据','Linked data'],'image-dpi':['图像分辨率','Image resolution'],
     'scale-unavailable':['比例尺或放大图','Scale bar or inset'],'pending-layout':['排版待更新','Layout pending']
@@ -295,6 +296,13 @@
           item.dataset.issue=issue.code;
           item.append(node('strong',place?place+' · '+title:title),node('p',issueMessage(issue,t)));
           if(target)jump(item,target,t('定位','Locate'));
+          if(issue.cell&&target?.panel&&host.locateCell){
+            const jumpCell=node('button',t('查看冲突单元格','Show affected cells'));
+            jumpCell.onclick=()=>attempt(()=>{
+              if(!current(reportIdentity))throw Error(t('图形已变化，请重新检查','Figure changed. Run review again.'));
+              closePanel();host.locateCell(target.panel,issue.cell);
+            });item.append(jumpCell);
+          }
           if(issue.related)jump(item,issue.related,t('定位另一处','Locate other'));
           if(canFix&&issue.code==='small-text'&&target?.key){
             const fix=node('button',t('预览调整','Preview adjustment'));

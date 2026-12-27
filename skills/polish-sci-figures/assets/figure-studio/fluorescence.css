@@ -49,6 +49,12 @@
 #fluorescenceDialog canvas{display:block;width:100%;height:auto}
 #fluorescenceDialog .fl-bar{position:absolute;right:4%;bottom:3%;font:600 clamp(9px,1vw,14px) Arial;border-top:2px solid white;color:white;white-space:nowrap;line-height:1.4;text-shadow:0 1px 2px black;pointer-events:none}
 #fluorescenceDialog .fl-roi{position:absolute;pointer-events:none;border:1px solid white;box-shadow:0 0 0 1px black;background:#20ac9455}
+#fluorescenceDialog .fl-native-frame{position:relative;max-width:100%;display:inline-block;line-height:0}
+#fluorescenceDialog .fl-native-frame canvas{display:block;margin:0;max-width:100%;height:auto}
+#fluorescenceDialog .fl-pair{border-left:2px solid var(--fs-stroke-default);padding-left:10px;margin:8px 0}
+#fluorescenceDialog .fl-rename-form{flex:1 0 100%;padding:6px 0}
+#fluorescenceDialog .fl-rename{padding:4px 9px;font-size:12px}
+#fluorescenceDialog #fluoChanges+.fl-check{background:var(--fs-surface-raised);border:1px solid var(--fs-stroke-default);border-radius:6px;padding:10px;margin-bottom:10px}
 #fluoApply{min-width:106px}
 @media(max-width:760px){
   #fluorescenceDialog .fl-body{display:block;overflow:auto}

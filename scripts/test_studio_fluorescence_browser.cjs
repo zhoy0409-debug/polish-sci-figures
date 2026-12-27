@@ -67,8 +67,44 @@ function tiff(name,seed=1,z=0){
   await page.mouse.move(r.x+r.width*.15,r.y+r.height*.15);await page.mouse.down();await page.mouse.move(r.x+r.width*.85,r.y+r.height*.85,{steps:6});await page.mouse.up();
   await page.locator('.fl-group button').first().waitFor();
   const dims=await tiles.evaluateAll(ns=>ns.map(n=>n.width));assert.ok(dims[0]<128);assert.deepEqual(dims,[dims[0],dims[0],dims[0],128,128,128]);
+  // Relabel one input at a time, including a temporary name while swapping
+  // the two rows. Image coordinates must follow the files, not the names.
+  const beforeSwap=await pixels();
+  const relabel=async(i,value)=>{for(const j of [i,i+1])await page.locator('[data-fl-sample="'+j+'"]').fill(value);};
+  await relabel(0,'Tmp');await relabel(2,'WT');await relabel(0,'KO');
+  await page.locator('.fl-group[data-sample="KO"]').first().waitFor();
+  await page.waitForFunction(()=>document.querySelector('.fl-group')?.dataset.sample==='KO');
+  assert.deepEqual(await pixels(),beforeSwap);
+  assert.equal(await page.locator('#fluoReviewChanges').count(),0);
+  await page.locator('#fluoChanges summary').click();await page.locator('#fluoRestoreNames').click();
+  await page.locator('.fl-rename-field').first().click();
+  await page.locator('.fl-rename-form input').fill('Control');
+  await page.locator('.fl-rename-apply').click();
+  assert.equal(await page.locator('[data-fl-sample="1"]').inputValue(),'Control');
+  assert.deepEqual(await pixels(),beforeSwap);
+  await page.locator('#fluoChanges summary').click();await page.locator('#fluoRestoreNames').click();
+  const gamma=page.locator('.fl-channel input[type=number]').nth(2);
+  await gamma.fill('1.5');await page.waitForFunction(()=>!!document.querySelector('#fluoConfirm')&&!document.querySelector('#fluoApply').matches(':enabled'));
+  await page.waitForFunction(uri=>document.querySelectorAll('.fl-tile canvas')[2].toDataURL()!==uri,beforeSwap[2]);
+  const withGamma=await pixels();
+  await page.locator('.fl-rename-channel').first().click();await page.locator('.fl-rename-form input').fill('Nuclei');
+  await page.locator('.fl-rename-apply').click();
+  assert.equal(await gamma.inputValue(),'1.5');
+  assert.equal(await page.locator('[data-fl-channel="2"]').inputValue(),'Nuclei');
+  assert.deepEqual(await pixels(),withGamma);
+  await page.locator('#fluoChanges summary').click();await page.locator('#fluoRestoreNames').click();
+  await gamma.fill('1');await page.waitForFunction(uri=>document.querySelectorAll('.fl-tile canvas')[2].toDataURL()===uri,beforeSwap[2]);
+  // Genuine regrouping must be acknowledged separately from a rename.
+  await page.locator('[data-fl-sample="0"]').fill('KO');await page.locator('[data-fl-sample="2"]').fill('WT');
+  await page.locator('#fluoReviewChanges').waitFor();
+  await page.locator('#fluoConfirm').check();assert.ok(await apply.isDisabled());
+  await page.locator('#fluoRestoreNames').click();
+  assert.deepEqual(await pixels(),beforeSwap);
   await shot('fluo-crop');await keep();await shot('fluo-placed');
   const saved=await H.save(page);assert.equal(saved.state.order.length,6);assert.equal(saved.state.columns,3);
+  const initialBatch=Object.values(saved.project.fluorescence.batches)[0];
+  assert.equal(new Set(initialBatch.inputs.map(r=>r.fieldId)).size,2);
+  assert.equal(new Set(initialBatch.inputs.map(r=>r.channelId)).size,2);
   assert.equal(Object.keys(saved.project.scientificSources).length,4);
   assert.equal(saved.project.scientificSources[H.sha(f1.buffer)].data,f1.buffer.toString('base64'));
   for(const [i,id]of saved.state.order.entries())assert.equal(saved.state.panels[id].scales[0].e1.calibration,dims[i]*.5);
@@ -100,6 +136,7 @@ function tiff(name,seed=1,z=0){
   }
   const revised=reedited.project.panels.find(p=>p.id===reedited.state.order[0]).analysis.fluorescence;
   assert.ok(reedited.project.fluorescence.batches[revised.batch].revision.changes.every(c=>c.kind==='same-plane'));
+  assert.deepEqual(reedited.project.fluorescence.batches[revised.batch].inputs.map(r=>[r.fieldId,r.channelId]),initialBatch.inputs.map(r=>[r.fieldId,r.channelId]));
   await page.locator('#undo').click();assert.deepEqual((await H.save(page)).state.panels,changed.state.panels);
   await page.locator('#undo').click();assert.deepEqual((await H.save(page)).state.panels,saved.state.panels);
   await page.locator('#undo').click();assert.equal((await H.save(page)).state.order.length,1);

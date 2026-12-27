@@ -64,6 +64,7 @@ const StudioWesternBlot=(()=>{
         let kind='';
         if(hasTitles||hasConditions){
           if(!lane||i>=m.lanes.length)kind='count';
+          else if(!r.laneOrder&&Math.abs((lane.left+lane.right)/2-r.cx)>=r.width*Math.cos(r.angle*Math.PI/180)/2)kind='outside';
           else if(hasTitles&&(!expected||!actual))kind='missing';
           else if(hasTitles&&expected!==actual)kind='name';
           else if(changed&&hasConditions)kind='conditions';
@@ -74,8 +75,9 @@ const StudioWesternBlot=(()=>{
       }
       rows.push({rowId:r.id,sourceId:source.id,protein:r.protein,sourceName:source.name,cells});
     }
-    const confirmed=!!issues.length&&m.laneApproval===signature;
-    return {rows,issues,signature,confirmed,pending:!!issues.length&&!confirmed};
+    const blocked=issues.some(x=>x.kind==='count'||x.kind==='outside');
+    const confirmed=!blocked&&!!issues.length&&m.laneApproval===signature;
+    return {rows,issues,signature,blocked,confirmed,pending:!!issues.length&&!confirmed};
   }
   // Only remap by an exact, unique permutation. Never infer correspondence
   // from exposure, lane count, column position or a second membrane.
@@ -126,23 +128,69 @@ const StudioWesternBlot=(()=>{
       onProgress?.(i+1,value.rows.length);await new Promise(r=>setTimeout(r,0));
     }validate(value,{rendered:true});return {model:value,...compose(value)};
   }
+  // Use precisely the same origin, scale and splice gaps for the headers
+  // and the pixels. Whole rows project source lane centres onto the crop.
+  function rowLayout(row,source,count,left=100,plotWidth=430){
+    const segments=row.output.segments,w=plotWidth*(row.displayScale??1);
+    const split=i=>i>0&&segments[i].sourceLane!==segments[i-1].sourceLane+1;
+    const total=segments?segments.reduce((n,s,i)=>n+s.width+(split(i)?8:0),0):row.output.width;
+    const scale=w/total,h=scale*row.output.height;
+    let offset=left;
+    const parts=segments?.map((s,i)=>{
+      const gap=split(i)?8*scale:0,width=s.width*scale,x=offset+gap;
+      offset=x+width;
+      return {x,width,separator:gap?x-gap/2:null,segment:s};
+    });
+    const span=row.width*Math.cos(row.angle*Math.PI/180);
+    const lanes=Array.from({length:count},(_,i)=>{
+      const part=parts?.[i],lane=source?.lanes?.[i];
+      if(part)return {center:part.x+part.width/2,width:part.width};
+      if(!segments&&lane){
+        const center=left+w*(.5+((lane.left+lane.right)/2-row.cx)/span);
+        if(center>left&&center<left+w)return {center,width:w*(lane.right-lane.left)/span};
+      }
+      // Undeclared bounds use even spacing. Missing columns are preview-only
+      // when a mapping is present and cannot pass laneReview.
+      return {center:left+w*(i+.5)/count,width:w/count};
+    });
+    return {w,h,lanes,parts};
+  }
   function compose(m){
     validate(m,{rendered:true});const width=600,left=100,right=70,plotWidth=width-left-right,gap=m.layout?.rowGap??14,font=m.layout?.font||'Arial',fontSize=m.layout?.fontSize||14,objects=[];
     const label=(text,x,y,size=fontSize,anchor='start',rowId=null)=>objects.push({type:'text',text,x,y,size,font,anchor,rowId}),line=(x1,y1,x2,y2)=>objects.push({type:'line',x1,y1,x2,y2});
     const wrap=(value,available,size=fontSize)=>{const n=Math.max(1,Math.floor(available/(size*.62)));return String(value).match(new RegExp('.{1,'+n+'}','gu'))||[''];};
     const textBlock=(value,x,y,available,anchor,size=fontSize,rowId=null,id=null)=>{const lines=wrap(value,available,size);objects.push({type:'text',id,text:String(value),lines,x,y,size,font,anchor,rowId,textWidth:available});return lines.length*size*1.2;};
-    let y=18;
-    for(const [i,g] of (m.groups||[]).entries()){const x1=left+plotWidth*(g.start+.15)/m.lanes.length,x2=left+plotWidth*(g.end+.85)/m.lanes.length,h=textBlock(g.label,(x1+x2)/2,y,x2-x1,'middle',fontSize-1,null,'wb-group-'+i);line(x1,y+h,x2,y+h);line(x1,y+h,x1,y+h+4);line(x2,y+h,x2,y+h+4);y+=h+12;}
-    const laneSize=Math.min(13,fontSize),laneHeight=Math.max(...m.lanes.map(value=>wrap(value,plotWidth/m.lanes.length-4,laneSize).length))*laneSize*1.2;
-    for(let i=0;i<m.lanes.length;i++)textBlock(m.lanes[i],left+plotWidth*(i+.5)/m.lanes.length,y,plotWidth/m.lanes.length-4,'middle',laneSize,null,'wb-lane-'+i);y+=laneHeight+12;
-    for(const [j,row] of m.conditions.entries()){let height=textBlock(row.name,left-10,y,left-16,'end',fontSize-1,null,'wb-condition-'+j+'-name');row.values.forEach((v,i)=>height=Math.max(height,textBlock(v,left+plotWidth*(i+.5)/m.lanes.length,y,plotWidth/m.lanes.length-4,'middle',fontSize-1,null,'wb-condition-'+j+'-value-'+i)));y+=height+8;}
-    if(m.conditions.length||m.lanes.some(Boolean)){line(left,y,width-right,y);y+=18;}else y+=8;
-    if(m.rows.some(r=>r.mass))label('kDa',width-right+10,y-8,12);
-    for(const row of m.rows){
-      const segments=row.output.segments,total=segments?segments.reduce((n,s,i)=>n+s.width+(i&&s.sourceLane!==segments[i-1].sourceLane+1?8:0),0):row.output.width,w=plotWidth*(row.displayScale||1),scale=w/total,h=scale*row.output.height;
+    let y=18,prior='';
+    const labelled=m.conditions.length||m.lanes.some(Boolean)||m.groups?.length;
+    for(const [index,row] of m.rows.entries()){
+      const {w,h,lanes,parts}=rowLayout(row,m.sources.find(s=>s.id===row.sourceId),m.lanes.length,left,plotWidth);
+      const key=JSON.stringify(lanes.map(l=>[l.center.toFixed(4),l.width.toFixed(4)]));
+      if(!index||labelled&&key!==prior){
+        const prefix=index?'wb-row-'+row.id+'-':'wb-';
+        if(index)y+=fontSize;
+        for(const [i,g] of (m.groups||[]).entries()){
+          const a=lanes[g.start],b=lanes[g.end],x1=Math.max(left,a.center-a.width*.35),x2=Math.min(left+w,b.center+b.width*.35);
+          const height=textBlock(g.label,(x1+x2)/2,y,Math.max(1,x2-x1),'middle',fontSize-1,null,prefix+'group-'+i);
+          line(x1,y+height,x2,y+height);line(x1,y+height,x1,y+height+4);line(x2,y+height,x2,y+height+4);y+=height+12;
+        }
+        const laneSize=Math.min(13,fontSize),available=i=>Math.max(1,lanes[i].width-4);
+        const laneHeight=Math.max(...m.lanes.map((value,i)=>textBlock(value,lanes[i].center,y,available(i),'middle',laneSize,null,prefix+'lane-'+i)));
+        y+=laneHeight+12;
+        for(const [j,condition] of m.conditions.entries()){
+          let height=textBlock(condition.name,left-10,y,left-16,'end',fontSize-1,null,prefix+'condition-'+j+'-name');
+          condition.values.forEach((v,i)=>height=Math.max(height,textBlock(v,lanes[i].center,y,available(i),'middle',fontSize-1,null,prefix+'condition-'+j+'-value-'+i)));
+          y+=height+8;
+        }
+        if(labelled){line(left,y,left+w,y);y+=18;}else y+=8;
+        if(!index&&m.rows.some(r=>r.mass))label('kDa',width-right+10,y-8,12);
+      }
+      prior=key;
       check(h<=900,'条带行过高，请重新裁切 / Crop a narrower band row');
       const proteinLines=wrap(row.protein,left-18),massLines=wrap(row.mass,right-14,fontSize-1),rowHeight=Math.max(h,proteinLines.length*fontSize*1.2,massLines.length*(fontSize-1)*1.2),imageY=y+(rowHeight-h)/2;
-      let x=left;if(segments)segments.forEach((s,i)=>{if(i&&s.sourceLane!==segments[i-1].sourceLane+1){x+=4*scale;line(x,imageY,x,imageY+h);x+=4*scale;}objects.push({type:'image',href:s.href,x,y:imageY,width:s.width*scale,height:h,rowId:row.id,sourceLane:s.sourceLane});x+=s.width*scale;});else objects.push({type:'image',href:row.output.href,x:left,y:imageY,width:w,height:h,rowId:row.id});
+      if(parts)for(const {x,width,separator,segment} of parts){
+        if(separator!=null)line(separator,imageY,separator,imageY+h);
+        objects.push({type:'image',href:segment.href,x,y:imageY,width,height:h,rowId:row.id,sourceLane:segment.sourceLane});
+      }else objects.push({type:'image',href:row.output.href,x:left,y:imageY,width:w,height:h,rowId:row.id});
       textBlock(row.protein,left-10,y+(rowHeight-proteinLines.length*fontSize*1.2)/2+fontSize,left-18,'end',fontSize,row.id,'wb-row-'+row.id+'-protein');if(row.mass)textBlock(row.mass,width-right+10,y+(rowHeight-massLines.length*(fontSize-1)*1.2)/2+fontSize-1,right-14,'start',fontSize-1,row.id,'wb-row-'+row.id+'-mass');y+=rowHeight+gap;
     }
     let proteinIndex=0,massIndex=0;for(const object of objects){if(object.type==='image')object.id='wb-row-'+object.rowId+(object.sourceLane===undefined?'-image':'-lane-'+object.sourceLane);else if(object.type==='text'&&object.rowId&&!object.id){const row=m.rows.find(r=>r.id===object.rowId);object.id='wb-row-'+object.rowId+(object.text===row.protein?'-protein':'-mass');}}for(let i=0;i<objects.length;i++)objects[i].id||='wb-object-'+i;const height=y+8;check(height<=14400,'组图太高，请缩短标签或减少条带行 / Figure is too tall');
@@ -150,6 +198,6 @@ const StudioWesternBlot=(()=>{
     return {width,height,svg,objects};
   }
   function asset(result){return {name:'Western blot',variants:[{name:'western_blot',svg:result.svg,width:result.width,height:result.height,viewBox:[0,0,result.width,result.height],size:'original',preserveAspect:true}],initialVariant:0,recipe:{source:'WB composition',operation:'western-blot',version:1},analysis:{westernBlot:snapshot(result.model)},table:null,provenance:'user-import'};}
-  return {SCHEMA,empty,validate,validateDraft,verify,verifyDraft,hash,blob,snapshot,addSource,addRow,corners,warnings,laneReview,headerPlan,estimateMass,render,compose,asset,escape,clearCaches(){checked.clear();hashes.clear();}};
+  return {SCHEMA,empty,validate,validateDraft,verify,verifyDraft,hash,blob,snapshot,addSource,addRow,corners,warnings,rowLayout,laneReview,headerPlan,estimateMass,render,compose,asset,escape,clearCaches(){checked.clear();hashes.clear();}};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=StudioWesternBlot;

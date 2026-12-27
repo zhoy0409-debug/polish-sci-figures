@@ -73,3 +73,15 @@ console.log('PASS fluorescence mapping, native 16-bit window, crop, gamma, merge
  assert.equal(F.distribution(a,0,{x:0,y:0,w:3,h:2},255,2048).under,2);
  console.log('PASS exact native crop histogram, strict thresholds, preview-only clipping overlay');
 }
+{
+  const rows=['F0','F0','F1','F1'].map((sample,i)=>({sample,inputId:i,fieldId:'stable-'+sample}));
+  const draft=new Map(),resolve=()=>F.projectAxis(rows,'sample','fieldId',draft);
+  rows[0].sample='F1';
+  assert.notEqual(resolve().get('F1'),'stable-F1','mixed sources cannot inherit a recycled label’s crop');
+  rows[1].sample='F1';rows[2].sample=rows[3].sample='F0';
+  assert.equal(resolve().get('F1'),'stable-F0');assert.equal(resolve().get('F0'),'stable-F1');
+  rows[0].sample=rows[1].sample='Other';
+  assert.equal(resolve().get('Other'),'stable-F0');
+  assert.equal(resolve().get('F0'),'stable-F1');
+  console.log('PASS stable fluorescence assignments across swaps, temporary duplicate names and regrouping');
+}

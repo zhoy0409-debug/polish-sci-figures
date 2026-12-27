@@ -127,6 +127,7 @@
         await svg(blob,a);
         if(a.imageCount!==a.embeddedImages)fail('linked-image','部分图片未嵌入文件。','Some images are not embedded.');
         if(a.textCount)note('fonts','可读文字及字体声明已统计。请核对实际字体、字形和嵌入。','Text and font declarations counted. Verify font availability, glyphs and embedding.');
+        if(!a.textCount||a.imageCount)note('text-coverage','位图与轮廓内部的文字无法自动复查遮挡或穿线。请放大成品核对。','Text inside bitmaps and outlines cannot be checked for crossings. Inspect the enlarged output.');
       }else{
         if(format==='png')await png(blob,a);else await tif(blob,a);
         if(['widthPx','heightPx'].some(k=>expected[k]!=null&&expected[k]!==a[k]))fail('pixels','解码像素尺寸与目标不符。','Decoded dimensions differ from the requested pixel size.');

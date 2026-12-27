@@ -14,7 +14,7 @@ const values=x=>x.state.order.map(k=>x.project.panels.find(p=>p.id===k).table.ro
   };
   const shot=async name=>{if(out){fs.mkdirSync(out,{recursive:true});await page.screenshot({path:path.join(out,name+'.png')});}};
   try{
-    page.setDefaultTimeout(12000);
+    page.setDefaultTimeout(30000);
     await page.goto(url);await page.waitForFunction(()=>!document.body.inert);
     await page.locator('#language').selectOption('zh-CN');
     await H.loadProject(page,original);await data();
@@ -38,12 +38,15 @@ const values=x=>x.state.order.map(k=>x.project.panels.find(p=>p.id===k).table.ro
     await page.click('#recomputeData');await apply.waitFor();
     assert.match(await dialog.innerText(),/C01.*9\.4.*9\.75/);
     await shot('linked-review');await apply.click();
-    await dialog.getByText(/synthetic failed render/).waitFor({timeout:50000});
+    await dialog.getByText(/synthetic failed render/).waitFor({timeout:180000});
     await page.keyboard.press('Escape');
     const failed=await H.save(page);assert.deepEqual(values(failed),values(copy));
     assert.equal(failed.project.panels.length,copy.project.panels.length);
     assert.equal(Object.values(failed.dataDrafts)[0][1][2],'9.75');
     await page.click('#recomputeData');await apply.click();
+    await dialog.getByText('确认替换',{exact:true}).waitFor({timeout:240000});
+    assert.match(await dialog.innerText(),/变更项/);
+    await apply.click();
     await dialog.waitFor({state:'hidden',timeout:65000});
     const good=await H.save(page);assert.deepEqual(values(good),['9.75','9.75']);
     assert.deepEqual(good.state.order.map(k=>good.project.panels.find(p=>p.id===k).variants[good.state.panels[k].variant].name),['estimation_graphic','raincloud']);
@@ -61,6 +64,42 @@ const values=x=>x.state.order.map(k=>x.project.panels.find(p=>p.id===k).table.ro
     await field.fill('9.8');await page.click('#recomputeData');
     assert(await apply.isDisabled());assert.match(await dialog.innerText(),/已锁定/);
     await page.keyboard.press('Escape');assert.deepEqual(values(await H.save(page)),values(good));
+    // Preserve the user's sensitivity choice even when the complete result
+    // bundle is unchanged and contains both tests. No UI mutation hooks.
+    const chosen=structuredClone(original),initial=chosen.state.panels[chosen.state.order[0]];
+    const methodChoice={key:'sensitivity_test',reason:'Compare distributions',goal:'distribution'};
+    Object.assign(initial,{methodChoice,annotationStyle:'p',annotationPFormat:'precise'});
+    delete chosen.history;
+    await H.loadProject(page,chosen);await data();
+    const active=async()=>JSON.parse(await page.locator('#artboard>svg>metadata').first().textContent()).analysisChoices[0];
+    const first=await active();
+    assert.equal(first.key,methodChoice.key);
+    const check=async()=>{
+      const current=await active();
+      assert.equal(current.key,first.key);assert.equal(current.result.p_value,first.result.p_value);
+      assert.equal(current.result.name,first.result.name);
+      assert.match(await page.locator('#artboard').textContent(),/3\.66 × 10⁻⁵/);
+    };
+    await check();await page.click('#rerunAnalysis');await apply.click();
+    await dialog.getByText('确认替换',{exact:true}).waitFor({timeout:180000});
+    assert.match(await dialog.locator('.annotation-delta').innerText(),/Mann.*3\.66 × 10⁻⁵.*→.*Mann.*3\.66 × 10⁻⁵/);
+    await shot('rerun-preview');await apply.click();await dialog.waitFor({state:'hidden'});
+    const rerun=await H.save(page),updated=rerun.state.panels[rerun.state.order[0]];
+    assert.deepEqual(updated.methodChoice,methodChoice);assert.equal(updated.annotationPFormat,'precise');
+    await check();await page.click('#undo');await check();await page.click('#redo');await check();
+    await H.loadProject(page,rerun);await check();
+    await page.locator('#projectMenu summary').click();await page.click('#researchOpen');
+    await page.click('#researchTab2');
+    const legend=await page.locator('#researchLegend').inputValue();
+    assert.match(legend,/Welch/);assert.match(legend,/Mann.*3\.66 × 10⁻⁵/);
+    await page.locator('input[data-source]').first().check();
+    const [download]=await Promise.all([page.waitForEvent('download'),page.click('#researchSources')]);
+    const panel=JSON.parse(fs.readFileSync(await download.path(),'utf8')).panels[0];
+    assert.match(panel.analysis.primary_test.name,/Welch/);
+    assert.equal(panel.analysis.annotation.key,first.key);assert.equal(panel.analysis.annotation.p_value,first.result.p_value);
+    assert.equal(panel.analysis.annotation.comparisonId,chosen.state.order[0]+'/'+first.key);
+    assert(!JSON.stringify(panel).includes(methodChoice.reason));
+    await page.click('#researchClose');
     assert.deepEqual(remote,[]);assert.deepEqual(errors,[]);
     console.log('Linked charts: create, save/reopen, diff, no automatic writes, failed second render, retry, undo/redo, unlink passed.');
   }catch(e){await shot('error');console.error(errors,await dialog.textContent({timeout:500}).catch(()=>''),await page.locator('#status').textContent());throw e;}

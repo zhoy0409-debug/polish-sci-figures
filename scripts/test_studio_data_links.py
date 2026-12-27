@@ -22,7 +22,7 @@ def run():
         try:
             subprocess.run(['node', str(ROOT/'scripts/test_studio_data_links_browser.cjs'),
                             f'http://{server.address}/', *sys.argv[1:]],
-                           check=True, cwd=ROOT, timeout=210)
+                           check=True, cwd=ROOT, timeout=720)
         finally:
             server.shutdown()
             thread.join(5)

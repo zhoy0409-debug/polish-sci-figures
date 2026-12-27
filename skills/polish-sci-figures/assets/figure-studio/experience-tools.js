@@ -479,6 +479,8 @@ const StudioExperienceTools=(()=>{
         ['swap-image','image','替换当前小图','Replace current panel','换图 替换图片 换图片 replace image',()=>activate('importImage')],
         ['vision','export','灰度与色觉预览','Grayscale & colour vision preview','灰度预览 灰度 色盲 色觉预览 色盲模拟 color blindness grayscale preview',()=>reviewTask('qualityVision')],
         ['caption','export','图注、正文与返修','Caption and manuscript review','图注 图例说明 返修 figure caption',()=>reviewTask('figureCaption')],
+        ['figure-workbook','export','按图导出 Excel 与分析索引','Export figure workbook','源数据 投稿材料 source data xlsx WB',()=>byId('researchOpen')?.dispatchEvent(new CustomEvent('studio-materials'))],
+        ['figure-comments','project','离线定点批注','Offline comments','合作者 导师 交流 回传 圈选 留言 review pins',()=>byId('shareOpen')?.dispatchEvent(new CustomEvent('studio-comments'))],
         ['shortcuts','project','常用快捷键','Keyboard shortcuts','快捷键 快捷操作 shortcuts hotkeys',showKeys],
         ['handoff','project','小图来源与可编辑范围','Panel sources & editability','来源追溯 交接 可编辑性 handoff provenance',()=>activate('panelHandoff')]
       ].map(([id,category,zh,en,terms,run])=>({id,category,zh,en,terms,run,dialogOnly:true}));

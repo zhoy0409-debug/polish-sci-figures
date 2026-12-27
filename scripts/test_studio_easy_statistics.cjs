@@ -2,6 +2,32 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const file=path.join(__dirname,'../skills/polish-sci-figures/assets/figure-studio/studio.js');
 const source=fs.readFileSync(file,'utf8'),{statisticsDataProfile:profile,statisticsMethodChoices:choices,History}=require(file);
+{
+  const {annotationRecord,annotationDescription,annotationMismatch,sourceDataScope}=require(file);
+  const orig=require('../demo/first-figure/first-figure.json').project.panels[0].analysis;
+  const choice={key:'sensitivity_test',reason:'Private rationale'},options={methodChoice:choice,annotationStyle:'p'};
+  const selected=annotationRecord('panel-0',options,orig);
+  assert.equal(selected.role,'sensitivity');assert.equal(selected.active,true);
+  assert.equal(selected.p_value,orig.sensitivity_test.p_value);
+  assert.match(annotationDescription(selected,true),/sensitivity analysis.*Mann.*P = 3\.66 × 10⁻⁵/);
+  assert.doesNotMatch(JSON.stringify(selected),/Private rationale|ci95|Welch/);
+  assert.equal(annotationRecord('panel-0',{},orig),null);
+  assert.equal(annotationRecord('panel-0',{methodChoice:choice},orig).active,false);
+  const after={...orig,sensitivity_test:{...orig.sensitivity_test,p_value:.04}};
+  assert.equal(annotationMismatch(orig,after,choice),'');
+  const active=annotationRecord('panel-4',{...options,comparisonOrigin:'panel-0'},after);
+  assert.equal(active.p_value,.04);assert.equal(active.comparisonId,selected.comparisonId);
+  for(const changed of [{design:'paired'},{display_p_value:true},{group_order:[...orig.group_order].reverse()},
+    {experimental_unit_column:'Different'},{sensitivity_test:null},{sensitivity_test:{...orig.sensitivity_test,p_value:null}},
+    {sensitivity_test:{...orig.sensitivity_test,name:'Other'}}])
+    assert.match(annotationMismatch(orig,{...orig,...changed},choice,true),/old chart is intact/);
+  const state={order:['a','b','c','d','e'],panels:{a:{dataLink:'set'},b:{dataLink:'set'},c:{},d:{},e:{}}};
+  const asset=k=>({table:{source:{kind:'xlsx',name:'same.xlsx',sheet:k==='d'?'second':'first',sha256:k==='e'?'unique':'book'}}});
+  assert.deepEqual(sourceDataScope(['a'],state,asset),['a','b','c']);
+  assert.deepEqual(sourceDataScope(['d'],state,asset),['d']);
+  assert.deepEqual(sourceDataScope(['e'],state,asset),['e']);
+  assert.throws(()=>sourceDataScope(['z'],state,asset));
+}
 const rows=[['sample_id','condition','Response'],['p1','Control','1.2'],['p2','Control','2.1'],['p3','Treated','3.2'],['p4','Treated','4.2']];
 assert.equal(profile(rows).value,'Response');assert.equal(profile(rows).group,'condition');assert.equal(profile(rows).unit,'sample_id');assert.equal(profile(rows).kind,'continuous');
 assert.equal(profile([['group','value'],['A','0'],['B','1']]).kind,'binary');
