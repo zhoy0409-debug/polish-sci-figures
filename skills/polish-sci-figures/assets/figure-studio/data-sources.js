@@ -48,6 +48,7 @@ const StudioDataSources=(()=>{
   const name=file?.name?.split(/[\\/]/).pop()||'';
   const kind=book?'xlsx':file?(/\.tsv$/i.test(name)?'tsv':'csv'):'paste';
   const rules=book?{sheet:book.selected,headerRow:Number(book.header),choices:copy(book.choices||{})}:{};
+  if(book?.block)rules.block={label:book.block.label,range:book.block.range};
   const data=file?await file.arrayBuffer():pasted||canonical;
   return {kind,name,sha256:await digest(data),rowsSha256:await digest(canonical),...rules};
  }
@@ -55,7 +56,7 @@ const StudioDataSources=(()=>{
   if(!source)return t('工程内表格','Embedded table');
   const labels=[source.name||t('粘贴数据','Pasted data')];
   if(source.sheet){
-   labels.push(source.sheet,t('表头第 ','Header row ')+source.headerRow+t(' 行',''));
+   labels.push(source.sheet,source.block?source.block.label+' · '+source.block.range:t('表头第 ','Header row ')+source.headerRow+t(' 行',''));
    const c=source.choices||{};
    if(c.hidden)labels.push(c.hidden==='exclude'?t('排除隐藏行','Hidden rows excluded'):t('包含隐藏行','Hidden rows included'));
    for(const [col,mode] of Object.entries(c.ids||{}))labels.push(t('第 ','Column ')+col+t(' 列','')+' '+(mode==='display'?t('显示值','displayed'):t('原值','stored')));
@@ -74,7 +75,7 @@ const StudioDataSources=(()=>{
   const result=[t('上次　','Before  ')+describe(old),t('本次　','Now  ')+describe(incoming)];
   if(old){
    result.push(old.sha256===incoming.sha256?text.sameFile():text.fileChanged());
-   const rules=s=>[s.kind,s.sheet,s.headerRow,s.choices];
+   const rules=s=>[s.kind,s.sheet,s.headerRow,s.block,s.choices];
    if(!same(rules(old),rules(incoming)))result.push(text.rules());
   }
   if(incoming?.mapping){
@@ -493,7 +494,7 @@ const StudioDataSources=(()=>{
    if(!key)continue;
    if(!groups.has(key))groups.set(key,new Map());
    const sheets=groups.get(key);
-   const rule=JSON.stringify([src.sheet,src.headerRow,src.choices,src.mapping,item.columns]);
+   const rule=JSON.stringify([src.sheet,src.headerRow,src.block,src.choices,src.mapping,item.columns]);
    if(!sheets.has(rule))sheets.set(rule,[]);
    sheets.get(rule).push(item.id);
   }
@@ -555,6 +556,7 @@ const StudioDataSources=(()=>{
       if(item.id===selected)button.setAttribute('aria-current','true');
       element(button,'strong',item.label);
       const info=[item.count>1?t('联动 ','Linked ')+item.count:'',item.status,item.source?.edited?text.edited():'',item.source?.sheet?t('表头行 ','Header row ')+item.source.headerRow:'',item.rows+t(' 行',' rows')];
+      if(item.source?.block)info.push(item.source.block.label+' · '+item.source.block.range);
       element(button,'small',info.filter(Boolean).join(' · '));
       element(button,'small',item.columns.join(' / '));
       if(item.roles)element(button,'small',item.roles);

@@ -50,6 +50,12 @@ function tiff(name,seed=1,z=0){
   await files([f4],5);assert.match(await dlg.innerText(),/重复/);assert.ok(await apply.isDisabled());
   await page.locator('#fluoMatrix .fl-duplicate').first().click();assert.equal(await page.locator('.fl-source.fl-focused').count(),2);
   await page.locator('.fl-source button').last().click();await tiles.nth(5).waitFor();
+  const inView=async locator=>locator.evaluate(input=>{
+   const b=input.getBoundingClientRect();return document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)===input;
+  });
+  await page.locator('#fluoJumpRanges').click();
+  assert.ok(await inView(page.locator('.fl-channel input[type=number]').first()));
+  await page.locator('#fluoJumpScale').click();
   await page.locator('#fluoPitch').fill('0.5');await page.locator('#fluoBar').fill('10');await page.locator('.fl-bar').first().waitFor();
   const pixels=()=>tiles.evaluateAll(ns=>ns.map(n=>n.toDataURL()));
   assert.equal(await page.locator('.fl-histogram').count(),4);
@@ -134,6 +140,7 @@ function tiff(name,seed=1,z=0){
   await tiles.nth(5).waitFor();
   assert.equal(await page.locator('.fl-channel.fl-focused').getAttribute('data-channel'),'DAPI');
   assert.equal(await page.locator('.fl-group.fl-focused').getAttribute('data-sample'),'WT');
+  await page.locator('#fluoJumpRanges').click();assert.ok(await inView(page.locator('.fl-channel.fl-focused input[type=number]').first()));
   await page.locator('#fluoClose').click();await dlg.waitFor({state:'hidden'});
   const mergeImage=page.locator('#artboard svg[data-panel="'+saved.state.order[5]+'"] image[data-key="e1"]');
   await mergeImage.dblclick();await dlg.waitFor();await tiles.nth(5).waitFor();
@@ -193,6 +200,47 @@ function tiff(name,seed=1,z=0){
   assert.ok(visible.includes('Control / DAPI'));assert.ok(visible.includes('Control · FITC'));assert.ok(!visible.includes('WT / DAPI'));
   const exported=(await H.exportBytes(page,'export')).toString('utf8');
   assert.ok(exported.includes('Control / DAPI')&&!exported.includes('>WT / DAPI<'));
+  // A single bar's style belongs to that bar. Physical width applies to
+  // the registered field, including the merge, never to unrelated rows.
+  await H.loadProject(page,saved);
+  const calibration=page.locator('#scaleCalibration'),review=page.locator('.inset-scale-review[open]');
+  await page.locator('#artboard [data-scale-owner] text').first().click();
+  assert.equal(await page.locator('#scaleColor').inputValue(),'#ffffff');
+  await page.locator('#applyScale').click();
+  assert.deepEqual((await H.save(page)).state.panels,saved.state.panels);
+  await calibration.fill('128');await calibration.press('Enter');
+  await review.waitFor();assert.match(await review.innerText(),/DAPI[\s\S]+FITC[\s\S]+Merge/);
+  await review.locator('.inset-review-cancel').click();
+  assert.deepEqual((await H.save(page)).state.panels,saved.state.panels);
+  await calibration.fill('128');await page.locator('#applyScale').click();
+  await review.waitFor();await shot('field-review');await review.locator('button.primary').click();
+  const sync=await H.save(page);
+  for(const [i,id]of sync.state.order.entries()){
+   const p=sync.state.panels[id],prior=saved.state.panels[id],width=i<3?128:dims[i]*.5;
+   assert.deepEqual(p.scales[0].e1,{...prior.scales[0].e1,calibration:width});
+   assert.equal(p.calibrationRecords[0].e1.widthUm,width);
+  }
+  await page.locator('#undo').click();assert.deepEqual((await H.save(page)).state.panels,saved.state.panels);
+  // Legacy files containing divergent channel widths must stay editable
+  // while both preflight and the ordinary image export detect the issue.
+  const bad=structuredClone(saved),first=bad.state.order[0];
+  bad.state.panels[first]=sync.state.panels[first];
+  bad.state.panels[first].scales[0].e1.color='#000000';
+  delete bad.history;
+  await H.loadProject(page,bad);await page.locator('#boundReview').waitFor();
+  await page.locator('#openQualityWorkspace').click();await page.locator('#qualityScan').click();
+  await page.locator('[data-issue="field-calibration"]').first().waitFor();
+  await page.locator('[data-issue="field-calibration"] button').first().click();
+  await page.locator('#checkFieldWidth').waitFor();await page.keyboard.press('Escape');
+  await page.locator('#exportMenu summary').click();await page.locator('#deliverPicture').click();
+  await page.locator('#checkFieldWidth').waitFor();await shot('conflict');
+  await page.locator('#checkFieldWidth').click();await calibration.fill(String(dims[0]*.5));
+  await page.locator('#applyScale').click();await review.locator('button.primary').click();
+  await page.locator('#boundReview').waitFor({state:'hidden'});
+  await page.locator('#scaleWhite').click();await page.locator('#scaleWhite').waitFor({state:'hidden'});
+  assert.deepEqual((await H.save(page)).state.panels,saved.state.panels);
+  assert.ok((await H.exportBytes(page,'export')).length>0);
+
   await H.newProject(page,'Identical pixels');await open();
   // Legitimate TIFF offset padding changes the file digest, not the pixels.
   const duplicate=tiff('KO_DAPI.tif'),offset=10+5*12+8,at=duplicate.buffer.readUInt32LE(offset);

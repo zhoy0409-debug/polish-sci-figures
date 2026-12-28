@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.16.0 — Figure Studio 0.12.0
+
+- Inspect a selected chart mark alongside its source and result. Review a pasted table on the canvas, find commands by intent and save a panel proposal directly.
+- Keep eligible decimal measurements numeric in Excel with display precision intact. Refresh linked ranges and flag affected evidence for review.
+- Preserve scale contrast on fluorescence updates and detect inconsistent calibration within a shared field.
+- Combine journal settings, grouped findings, reversible size previews and export. Test the point-to-source and check-to-download journeys in Chromium.
+
 ## v1.15.0 — Figure Studio 0.11.0
 
 - Resume a local project or open an isolated example. Keep common actions by the selection, expose full categories on demand and fit the canvas to the available space.

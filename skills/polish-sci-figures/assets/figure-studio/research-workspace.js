@@ -64,6 +64,20 @@ function sourceMatches(plan,row){
   if(!plan.results.trim())return !row.reference;
   return anchors(plan,row).every(a=>a.index>=0);
 }
+// Count manuscript locations, not panel bindings. One sentence may support
+// multiple panels. A partial, missing or ambiguous quote has no reliable count.
+function updateImpact(plan,changed){
+  if(!plan||!changed.length)return null;
+  const rows=plan.rows.filter(r=>r.panel&&changed.includes(r.panel)&&r.source.trim());
+  if(!rows.length)return null;
+  const full=new Set(sentences(plan.results)),positions=new Set();
+  let complete=true;
+  for(const row of rows)for(const {line,index} of anchors(plan,row)){
+    if(index<0||!full.has(line))complete=false;
+    else positions.add(index);
+  }
+  return {ids:rows.map(r=>r.panel),count:complete&&positions.size?positions.size:null};
+}
 function bindingVerified(plan,row,panel){
   return !!(panel&&row&&row.panel===panel.id&&row.revision&&row.revision===panel.revision&&!panel.pending&&
     (!row.reference||!panel.label||row.reference.toUpperCase()===panel.label.toUpperCase())&&sourceMatches(plan,row));
@@ -368,7 +382,7 @@ function mount(host){
   dialog.oncancel=e=>{e.preventDefault();dismiss();};
   dialog.onclose=()=>{epoch++;body.replaceChildren();records=base=identity=plan=sourceDraft=null;};
   const headings=()=>[t('结果与面板','Results & panels'),t('三项复核','Review'),t('投稿材料','Materials'),t('分享副本','Share')];
-  async function open(start){
+  async function open(start,resume=null){
     if(dialog.open)return;
     by('projectMenu').open=false;
     const session=++epoch;dirty=false;busy=true;tab=start;
@@ -394,7 +408,20 @@ function mount(host){
           scale:Object.keys(s.scales?.[s.variant]||{}).length>0,cropped:!!s.crops,processed:!!a.imageRectification||!!s.imageAdjustments};
       });
       plan=copy(base.state.researchPlan||{schema:PLAN,question:'',number:'',results:'',rows:records.filter(r=>!r.blank).map(r=>entry(r.id))});
-      validate(plan);status.textContent='';render();
+      validate(plan);status.textContent='';
+      if(resume&&resume.projectId===projectId){
+        // Only restore explicit choices on unchanged, still-eligible panels.
+        // A newly recalculated panel must be opted into sharing by the user.
+        for(const r of records){
+          if(r.pending||resume.revisions.get(r.id)!==r.revision)continue;
+          if(r.table&&resume.draft.picked.has(r.id))sourceDraft.picked.add(r.id);
+          if(r.table&&resume.draft.notes.has(r.id))sourceDraft.notes.set(r.id,resume.draft.notes.get(r.id));
+          if(r.wb&&resume.draft.blots.has(r.id))sourceDraft.blots.add(r.id);
+          if(r.wb&&resume.draft.blotRefs.has(r.id))sourceDraft.blotRefs.set(r.id,resume.draft.blotRefs.get(r.id));
+        }
+        status.textContent=t('图表已更新。请勾选允许导出的表。','Charts updated. Select tables approved for export.');
+      }
+      render();
     }catch(e){status.textContent=e.message;}finally{busy=false;}
   }
   function render(){
@@ -421,6 +448,40 @@ function mount(host){
     const bar=el('div','','rs-actions'),suggestion=el('div'),list=el('div','','rs-list');
     const order=el('div');
     body.append(intro,field(t('结果原文 · 随完整工程保存','Results text · stored in the full project'),results),bar,suggestion,order,list);
+    const apply=by('researchApply'),saveTitle=apply.textContent;
+    function clearProposal(){
+      suggestion.replaceChildren();by('researchKeepText')?.remove();
+      apply.textContent=saveTitle;apply.disabled=false;
+    }
+    function stageProposal(proposed){
+      const replacing=plan.rows.length>0;
+      const count=proposed.length;
+      const adopt=()=>{plan.rows=copy(proposed);clearProposal();touch();redraw();};
+      const retain=button(replacing?t('保留原面板并保存','Keep current & save'):t('只保存原文','Save text only'),()=>{
+        save();resetPreview();
+        status.textContent=replacing?t('原面板已保留。','Existing panels kept.'):t('已保存原文，未添加面板。','Text saved without adding panels.');
+      },'researchKeepText');
+      apply.before(retain);
+      apply.textContent=replacing?t('替换并保存 '+count+' 个面板','Replace & save '+count+' panels'):t('采用并保存 '+count+' 个面板','Use & save '+count+' panels');
+      status.textContent=replacing?t('将替换现有 '+plan.rows.length+' 个规划位置，请核对下方内容。','Review the '+plan.rows.length+' existing slots before replacement.'):t('建议尚未保存','Suggestions not yet saved');
+      apply.onclick=async()=>{
+        if(busy||!dialog.open)return;
+        busy=true;
+        try{
+          current();
+          const before=plan.rows;plan.rows=copy(proposed);touch();
+          try{save();}catch(error){plan.rows=before;throw error;}
+          clearProposal();redraw();
+          status.textContent=t('已保存 '+count+' 个面板，证据仍需核对。',count+' panels saved. Verify their evidence.');
+        }catch(error){status.textContent=error.message;}finally{busy=false;}
+      };
+      return adopt;
+    }
+    const regularSave=apply.onclick;
+    function resetPreview(){
+      clearProposal();apply.onclick=regularSave;
+    }
+    list.addEventListener('input',resetPreview);list.addEventListener('change',resetPreview);
     function readingOrder(target,rows,cards){
       target.replaceChildren();
       if(rows.length<2)return;
@@ -440,7 +501,7 @@ function mount(host){
       target.append(el('h3',title),map);
     }
     function redraw(scroll=false){
-      list.replaceChildren();
+      resetPreview();list.replaceChildren();
       readingOrder(order,plan.rows,list);
       if(!plan.rows.length)list.append(el('p',t('可先写规划，再导入材料。缺少的数据会保留为空位。','Plan first or import material. Missing evidence stays unassigned.')));
       const labels=records.filter(r=>!r.blank);
@@ -518,6 +579,7 @@ function mount(host){
       if(scroll)list.lastElementChild?.scrollIntoView({block:'nearest'});
     }
     bar.append(button(t('预览面板建议','Suggest panels'),()=>{
+      resetPreview();
       const proposed=propose(plan.results,plan.number.trim(),records,StudioFigureCaption.references);
       if(!proposed.length)throw Error(t('没有可用的结果句，请检查图号。','No matching sentences. Check figure number.'));
       const preview=el('article','','rs-card');
@@ -528,8 +590,9 @@ function mount(host){
         excerpt.tabIndex=-1;sources.append(excerpt);
       }
       readingOrder(outline,proposed,sources);preview.append(outline,sources);
-      preview.append(button(t('用建议替换下方规划','Replace plan below'),()=>{plan.rows=proposed;touch();redraw();suggestion.replaceChildren();},'researchUse'),
-        button(t('取消','Cancel'),()=>suggestion.replaceChildren()));
+      const adopt=stageProposal(proposed);
+      preview.append(button(t('先编辑建议','Edit suggestions first'),adopt,'researchUse'),
+        button(t('取消','Cancel'),()=>{resetPreview();status.textContent=t('未采用建议','Suggestions dismissed');}));
       suggestion.replaceChildren(preview);
     },'researchSuggest','primary'),button(t('加入未关联小图','Add unassigned panels'),()=>{
       const left=records.filter(r=>!r.blank&&!plan.rows.some(row=>row.panel===r.id));
@@ -670,7 +733,7 @@ function mount(host){
         const analysis={};for(const key of ['design','primary_test','primary_estimand','multiplicity','experimental_unit_column','group_n','group_order','scope'])if(a[key]!=null)analysis[key]=a[key];
         if(r.annotation)analysis.annotation=r.annotation;
         const p=base.project.panels.find(p=>p.id===r.id);
-        const extra=excel?{notes:notes.get(r.id)||'',unit:p.recipe?.subject||'',replication:replication(r),measures:[p.recipe?.value].filter(Boolean)}:{};
+        const extra=excel?{notes:notes.get(r.id)||'',unit:p.recipe?.subject||'',replication:replication(r),measures:host.measures(p)}:{};
         return {id:r.id,label:r.label,revision:r.revision,tableKey:r.key,rows:r.table,analysis,...extra};
       });
     }
@@ -685,9 +748,35 @@ function mount(host){
       });
       return host.download(StudioDelivery.workbook(panels,plan.number,refs),'figure-source-data.xlsx');
     },'researchWorkbook','primary'));else source.append(el('p',t('当前图中没有绑定数据表。','No bound tables.')));
+    const pending=records.filter(r=>r.table&&r.pending),groups=new Set();
+    const canExport=records.some(r=>(r.table||r.wb)&&!r.pending);
+    if(pending.length){
+      const steps=el('div','','rs-actions');
+      for(const r of pending){
+        const draft=!!base.dataDrafts[r.id],link=draft&&base.state.panels[r.id].dataLink;
+        if(link&&groups.has(link))continue;
+        if(link)groups.add(link);
+        const count=link?records.filter(x=>base.state.panels[x.id].dataLink===link).length:1;
+        const label=draft?(count>1?t('预览并更新 '+count+' 张图','Preview and update '+count+' charts'):t('预览并更新','Preview and update')):
+          t('核对统计','Review statistics');
+        const step=button(label+(count===pending.length?'':' · '+r.title),()=>{
+          current();
+          const resume={projectId,draft:sourceDraft,revisions:new Map(records.map(x=>[x.id,x.revision]))};
+          leave(()=>host.reviewData(r.id,(panel,impact)=>openSources({detail:{panel}},{...resume,impact})));
+        },'',canExport?'':'primary');
+        step.dataset.reviewSource=r.id;steps.append(step);
+      }
+      const hasDraft=pending.some(r=>base.dataDrafts[r.id]);
+      source.append(el('p',hasDraft?t('确认更新后会返回这里，再勾选要导出的表。','Confirm the update to return here and select tables to export.'):
+        t('请先核对过期的统计记录。','Review stale statistics before exporting.')),steps);
+      controls.hidden=!canExport;
+      scope.hidden=!canExport;
+      if(!canExport)for(const control of controls.children)control.disabled=true;
+      if(!records.some(r=>r.table&&!r.pending))controls.querySelector('#researchSources')?.setAttribute('disabled','');
+    }
     source.append(controls);
     if(records.some(x=>x.table||x.wb)){
-      source.append(el('p',t('切换上方标签会保留勾选与说明。关闭前请导出，保存规划不含本次勾选和备注。','Selections and notes persist across tabs. Export before closing. Saving the plan does not save these selections or notes.')));
+      if(canExport)source.append(el('p',t('切换上方标签会保留勾选与说明。关闭前请导出，保存规划不含本次勾选和备注。','Selections and notes persist across tabs. Export before closing. Saving the plan does not save these selections or notes.')));
       body.prepend(source);
     }else body.append(source);
   }
@@ -750,18 +839,36 @@ function mount(host){
     StudioDelivery.comments({box:body,records,projectId,t,el,button,save:json,locate:id=>leave(()=>host.focus(id)),current,readPreview:()=>sharingFile(host,false),status,memory});
   }
   for(const [id,index] of [['researchOpen',0],['researchStart',0],['shareOpen',3]])if(by(id))by(id).onclick=()=>open(index);
-  const openSources=async event=>{
+  function focusExcerpt(panel){
+    const index=plan?.rows.findIndex(row=>row.panel===panel);
+    if(!(index>=0))return;
+    if(tab!==0){tab=0;render();}
+    const field=body.querySelectorAll('.rs-list article')[index]?.querySelector('textarea');
+    field?.focus({preventScroll:true});field?.scrollIntoView({block:'center'});
+  }
+  by('researchOpen')?.addEventListener('studio-review-excerpt',async event=>{
     if(dialog.open)return;
-    await open(2);
+    await open(0);if(dialog.open)focusExcerpt(event.detail.panel);
+  });
+  const openSources=async (event,resume=null)=>{
+    if(dialog.open)return;
+    await open(2,resume);
     const section=by('researchDataSection');if(!section)return;
+    if(resume?.impact&&resume.projectId===projectId){
+      const impact=resume.impact,notice=el('div','','rs-actions');
+      notice.append(el('span',impact.text),button(t('核对正文','Review Results'),()=>focusExcerpt(impact.ids[0])),
+        button(t('查看图注','Review legend'),()=>{by('researchLegend')?.focus();}));
+      section.querySelector('h3').after(notice);
+    }
     const boxes=[...section.querySelectorAll('input[data-source],input[data-blot]')];
     const selected=boxes.find(x=>!x.disabled&&event.detail?.panel===(x.dataset.source||x.dataset.blot))||boxes.find(x=>!x.disabled);
-    (selected||section).focus({preventScroll:true});
-    (selected||section).scrollIntoView({block:'nearest'});
+    const target=selected||section.querySelector('[data-review-source]')||section;
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:'nearest'});
   };
   by('researchOpen')?.addEventListener('studio-materials',openSources);
   doc.addEventListener('studio:open-source-data',openSources);
   by('shareOpen')?.addEventListener('studio-comments',async()=>{await open(3);const box=by('researchNewNotes')?.closest('details');if(box){box.open=true;box.scrollIntoView({block:'nearest'});}});
 }
-return {PLAN,EXCHANGE,validate,propose,entry,anchors,bindingVerified,scopePlan,audit,inventory,importPlan,exportPlan,sharingFile,mount};
+return {PLAN,EXCHANGE,validate,propose,entry,anchors,updateImpact,bindingVerified,scopePlan,audit,inventory,importPlan,exportPlan,sharingFile,mount};
 });

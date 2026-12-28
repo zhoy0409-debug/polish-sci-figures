@@ -151,6 +151,32 @@ const StudioImageInsetsController = (() => {
     const um=n=>Number(n.toPrecision(6))+' μm';
     function planScale(next,source,full,redrawnId=null,measurement=null){
       if(!Number.isFinite(full)||full<=0)return;
+      const field=redrawnId?null:host.physicalField?.(source);
+      const old=host.calibration(source)??host.state().panels[source.panelId].scales?.[source.variant]?.[source.key]?.calibration;
+      const sync=field&&(field.conflict||old!==full||measurement);
+      if(sync&&field.ome&&Math.abs(field.ome.widthUm-full)>full*1e-8)
+        throw Error(t('该视野的 OME 标定为 ','Verified OME width for this field is ')+um(field.ome.widthUm)+t('。请核对原始图像。','. Check the original images.'));
+      const items=[],changes=[];
+      const shared=sync&&field.entries.length>1&&(old!==full||field.conflict);
+      const targets=shared?field.entries:[source];
+      for(const ref of targets){
+        const main=source.panelId===ref.panelId,p=next.panels[ref.panelId],cfg=p.scales?.[ref.variant]?.[ref.key];
+        const previous=host.calibration(ref);
+        if(!main&&previous===full&&(!cfg||cfg.calibration===full))continue;
+        if(shared){
+          if(p.locked||p.lockedElements?.[ref.variant]?.includes(ref.key)||(previous!==full&&next.overlays?.some(a=>a.locked&&a.source?.panelId===ref.panelId)))
+            throw Error(ref.label+t(' 已锁定，请解锁后再同步标定。',' is locked. Unlock it before recalibrating this field.'));
+          if(cfg){if(p.imageCalibrations?.[ref.variant])delete p.imageCalibrations[ref.variant][ref.key];}
+          else{p.imageCalibrations||={};p.imageCalibrations[ref.variant]||={};p.imageCalibrations[ref.variant][ref.key]=full;}
+        }
+        const proof=sync&&field.ome?field.ome:main?measurement:null;
+        const detail=planOneScale(next,ref,full,redrawnId,proof,shared?ref.label+' · ':'');
+        if(shared&&cfg)host.scaleGeometry?.(ref.panelId,ref.variant,ref.key,cfg);
+        items.push(...detail.items);changes.push(...detail.changes);
+      }
+      if(items.length||changes.length||shared)reviews.set(next,{items,changes,old,full,owner:context(),field:shared?field:null});
+    }
+    function planOneScale(next,source,full,redrawnId,measurement,prefix){
       const {panelId,variant,key}=source,p=next.panels[panelId],cfg=p.scales?.[variant]?.[key];
       const original=host.state().panels[panelId].scales?.[variant]?.[key],old=host.calibration(source)??original?.calibration;
       // A style-only edit must not relabel a traced or metadata-derived width.
@@ -164,7 +190,7 @@ const StudioImageInsetsController = (() => {
           const unit=10**Math.floor(Math.log10(full/4)),options=[1,2,5,10,20].map(f=>Number((unit*f).toPrecision(12))).filter(v=>v>0&&v<=full*.8);
           const suggested=options.filter(v=>v<=full/4).pop()||options[0];
           if(!suggested)throw Error(t('请检查原图实际宽度。','Check the source width.'));
-          items.push({name:t('原图','Source'),previous:um(cfg.length),suggested:um(suggested),options:options.filter(v=>v!==suggested).map(v=>({valueUm:v,label:um(v)})),set:v=>{cfg.length=v??suggested;}});
+          items.push({name:prefix+t('原图','Source'),previous:um(cfg.length),suggested:um(suggested),options:options.filter(v=>v!==suggested).map(v=>({valueUm:v,label:um(v)})),set:v=>{cfg.length=v??suggested;}});
           cfg.length=suggested;
         }
       }
@@ -174,7 +200,7 @@ const StudioImageInsetsController = (() => {
         ++index;
         if(redrawnId&&a.id!==redrawnId)continue;
         const width=full*core.displayPixels(a).width/a.source.widthPx;
-        const name=t('放大图 ','Inset ')+index+(current().inset?.id===a.id?t('（选中）',' (selected)'):'');
+        const name=prefix+t('放大图 ','Inset ')+index+(current().inset?.id===a.id?t('（选中）',' (selected)'):'');
         if(a.scaleLengthUm===undefined){
           if(a.showScale&&old>0&&old!==full){
             const geometry=host.geometry(a),before=core.scaleInfo(a,{geometry,calibration:old}),after=core.scaleInfo(a,{geometry,calibration:full});
@@ -188,18 +214,22 @@ const StudioImageInsetsController = (() => {
         items.push({name:name+' · '+t('区域宽 ','width ')+um(width)+(a.showScale?'':t('（隐藏）',' (hidden)')),previous:um(a.scaleLengthUm),suggested:t('自动 ','Auto ')+automatic.label,options,set:v=>{if(v==null)delete a.scaleLengthUm;else a.scaleLengthUm=v;}});
         delete a.scaleLengthUm;
       }
-      if(items.length||changes.length)reviews.set(next,{items,changes,old,full,owner:context()});
+      return {items,changes};
     }
     function reviewScale(next,keep,label,onCancel){
       const review=reviews.get(next);
       if(!review)return keep(next,label);
-      const {items,changes,old,full,owner}=review;
-      if(!items.length)return keep(next,label+' · '+t('自动尺长已更新 ','Automatic bars updated ')+changes.slice(0,2).join(' / ')+(changes.length>2?' …':''));
+      const {items,changes,old,full,owner,field}=review;
+      if(!items.length&&!field)return keep(next,label+' · '+t('自动尺长已更新 ','Automatic bars updated ')+changes.slice(0,2).join(' / ')+(changes.length>2?' …':''));
       if(!ui.reviewScale)throw Error(t('请检查关联比例尺。','Review the linked bars.'));
-      return ui.reviewScale({items,changes,width:(old>0&&old!==full?um(old)+' → ':'')+um(full)}).then(choices=>{
+      return ui.reviewScale({items,changes,field,width:(!field&&old>0&&old!==full?um(old)+' → ':'')+um(full)}).then(choices=>{
         if(!unchanged(owner))return false;
         if(!choices){onCancel?.();host.say?.(t('已取消调整，原比例尺保持不变。','Change cancelled. Existing bars were kept.'));return true;}
         items.forEach((item,i)=>item.set(choices[i]));
+        if(field)for(const ref of field.entries){
+          const cfg=next.panels[ref.panelId].scales?.[ref.variant]?.[ref.key];
+          if(cfg)host.scaleGeometry?.(ref.panelId,ref.variant,ref.key,cfg);
+        }
         return keep(next,t('已更新标定与比例尺','Calibration and bars updated'));
       });
     }
@@ -227,6 +257,7 @@ const StudioImageInsetsController = (() => {
         const p=owner.state.panels[ref.panelId],asset=owner.project.panels.find(a=>a.id===ref.panelId);
         if(ref.locked||p.locked||p.lockedElements?.[ref.variant]?.includes(ref.key))return {reason:'locked'};
         if(!same(ref,source)&&host.calibration(ref)!=null)return {reason:'existing'};
+        if(!same(ref,source)&&host.physicalField?.(ref)?.entries.length>1)return {reason:'field'};
         const native=asset?.analysis?.scientificImage;
         if(asset?.table||asset?.analysis?.westernBlot||asset?.analysis?.imageRectification||native?.display?.resampled||
            refs.filter(r=>r.panelId===ref.panelId).length!==1)return {reason:'unsupported'};
@@ -294,6 +325,7 @@ const StudioImageInsetsController = (() => {
     }
     function quality(){
       const s=uiSelection(),calibration=s.source?host.calibration(s.source):undefined,result={widthUm:calibration,calibrated:Number.isFinite(calibration)&&calibration>0,targetDpi:host.output()?.dpi||600,scaleOptions:[]};
+      if(s.source)result.field=host.physicalField?.(s.source);
       if(s.source&&result.calibrated){
         result.record=host.state().panels[s.source.panelId]?.calibrationRecords?.[s.source.variant]?.[s.source.key];
         result.canBatch=!!(host.sources&&result.record&&result.record.method!=='batch'&&host.state().order.length>1);
@@ -306,7 +338,11 @@ const StudioImageInsetsController = (() => {
         }catch{/* Do not suggest a calibration if the display transform is ambiguous. */}
       }
       if(!s.inset){
-        if(s.source)result.sourceLength=host.state().panels[s.source.panelId]?.scales?.[s.source.variant]?.[s.source.key]?.length;
+        if(s.source){
+          const bar=host.state().panels[s.source.panelId]?.scales?.[s.source.variant]?.[s.source.key];
+          result.sourceLength=bar?.length;
+          result.offerWhite=result.field&&!bar?.background&&bar?.color==='#000000';
+        }
         return result;
       }
       const panel=host.state().panels[s.source.panelId];

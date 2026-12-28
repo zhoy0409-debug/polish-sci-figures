@@ -24,3 +24,14 @@ for(const width of [89,183]){
   assert.deepEqual(check({target:{panel:'panel-0',key:'e1'}}).map(i=>i.code),['large-text']);
 }
 console.log('PASS Nature main-figure panel letters are checked independently of ordinary labels');
+for(const rule of core.catalog){
+  const selected=core.preset(rule.id,90);
+  for(const stage of ['submission','final']){
+    const format=core.recommendFormat(selected,stage);
+    assert(rule.formats.includes(format)&&['svg','png','tif'].includes(format));
+    assert(!core.checkRule(selected,{...selected,format}).some(i=>i.code==='journal-format'));
+  }
+  assert.equal(core.recommendFormat(selected,'draft'),'png');
+  assert(core.checkRule(selected,{...selected,format:'png'}).some(i=>i.code==='journal-format'));
+}
+console.log('PASS stage-aware export formats and explicit draft mismatch advice');

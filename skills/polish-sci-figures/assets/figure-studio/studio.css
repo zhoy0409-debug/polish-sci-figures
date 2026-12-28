@@ -556,7 +556,10 @@ input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; }
 #artboard :is([data-panel-label], [data-annotation], [data-key].chosen) { cursor: grab !important; }
 #artboard .is-marquee-selecting, #artboard .is-marquee-selecting * { cursor: crosshair !important; }
 #artboard .panel-move-handle, #artboard .panel-move-handle * { cursor: grab !important; }
-#artboard :is(.is-dragging-panel, .is-dragging-object), #artboard :is(.is-dragging-panel, .is-dragging-object) * { cursor: grabbing !important; }
+/* Changing the inherited cursor on thousands of SVG nodes invalidates
+   the entire drawing. Pointer capture keeps the drag on the original SVG. */
+#artboard:has(>svg.is-dragging-object) { position: relative; }
+#artboard:has(>svg.is-dragging-object)::after { content: ""; position: absolute; inset: 0; cursor: grabbing; z-index: 3; }
 #artboard .is-dragging-panel.is-drop-invalid, #artboard .is-dragging-panel.is-drop-invalid * { cursor: not-allowed !important; }
 
 /* Selection can begin in the gray workspace; this overlay is never exported. */

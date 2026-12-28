@@ -10,6 +10,12 @@ const StudioImageInsetsUI = (() => {
     omeMeasure:['OME-TIFF · {0} μm/像素 × {1} 像素','OME-TIFF · {0} μm/pixel × {1} pixels'],
     omeConfirm:['确认按原图全宽 {0} μm 标定','Confirm source width of {0} μm'],
     methodWidth:['按原图全宽标定','Full image width'],
+    field:['同步标定 · {0}','Shared calibration · {0}'],
+    conflict:['同一视野标定不一致，核对全宽后应用。','Conflicting field calibration. Verify and apply the full width.'],
+    whiteBar:['黑底图可改用白色标尺','Use white on dark images'],
+    reviewField:['仅同步此视野的实际宽度，保留各通道的样式。','Update this field’s physical width only. Channel styles are preserved.'],
+    batch_field:['请选择该视野中的一张图统一标定','Calibrate from a panel in this field'],
+    batchShort:['批量标定','Calibrate batch'],equalShort:['等长比例尺','Equal bars'],
     methodPoints:['两点标定 · {0} px 对应 {1} μm','Two-point calibration · {0} px = {1} μm'],
     methodBatch:['批量标定 · 来自 {0} · {1} × {2} px','Batch calibration · from {0} · {1} × {2} px'],
     methodUnknown:['旧工程未记录标定方式。','Earlier project without a recorded calibration method.'],
@@ -76,6 +82,16 @@ const StudioImageInsetsUI = (() => {
       .inset-batch-dialog .inset-batch-disabled{color:var(--fs-text-secondary)}
       .inset-batch-dialog .inset-dialog-actions{position:sticky;bottom:0;padding-block:8px;background:var(--fs-surface-raised)}
       .inset-method{overflow-wrap:anywhere}
+      .inset-batch-actions{display:flex;gap:6px}
+      .inset-batch-actions button{flex:1;min-width:0}
+      .inset-batch-actions:not(:has(button:not([hidden]))){display:none}
+      .inset-field-label{overflow-wrap:anywhere}
+      #sourceScaleFields .scale-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:end}
+      #sourceScaleFields .scale-pair label{min-width:0;margin-block:4px}
+      #sourceScaleFields .scale-pair input,#sourceScaleFields .scale-pair select{width:100%;min-width:0;box-sizing:border-box}
+      #sourceScaleFields #scaleColor{height:36px;padding:3px;cursor:pointer}
+      #scaleDock .inset-scale-group{gap:5px}
+      #artboard [data-scale-owner],#artboard [data-inset-scale],#artboard [data-inset-scale-background],#artboard [data-inset-scale-label]{cursor:pointer;pointer-events:all}
     `;doc.head.append(style);}
     const section=el('section','image-insets-ui');section.id='imageInsetsControls';section.hidden=true;
     const title=el('h2'),hint=el('p'),factorLabel=el('span'),factorGroup=el('div','inset-factor');factorGroup.setAttribute('role','group');
@@ -93,7 +109,7 @@ const StudioImageInsetsUI = (() => {
     const scaleGroup=el('div','inset-scale-group'),targetInfo=el('strong'),measurements=el('p','inset-scale-measures'),linkedTo=el('p','inset-linked-source'),help=el('p'),insetFields=el('div');
     const lengthError=el('p','inset-scale-error');
     lengthError.setAttribute('role','status');lengthError.hidden=true;
-    sourceFields?.querySelector('#scaleLength')?.closest('label')?.after(lengthError);
+    sourceFields?.querySelector('#scaleLength')?.closest('.scale-pair')?.after(lengthError);
     function enableSourceActions(){
       if(!sourceFields)return;
       const width=doc.getElementById('scaleCalibration'),length=doc.getElementById('scaleLength');
@@ -116,7 +132,17 @@ const StudioImageInsetsUI = (() => {
     omeConfirm.type='button';omeMeasure.hidden=omeConfirm.hidden=true;
     const equalBars=el('button','inset-equal-bars');
     equalBars.type='button';equalBars.id='scaleEqualBars';equalBars.onclick=()=>host.scaleBatch?.();
-    scaleGroup.append(targetInfo,measurements,method,linkedTo,omeMeasure,omeConfirm,help,calibrate,manual,batch,equalBars,insetFields,scaleNote);
+    const groupLabel=el('p','inset-field-label'),batchActions=el('div','inset-batch-actions');
+    const white=el('button','inset-white-bar');white.id='scaleWhite';white.type='button';white.hidden=true;
+    white.onclick=()=>{
+      const color=doc.getElementById('scaleColor');
+      if(!color||color.disabled)return;
+      color.focus();color.value='#ffffff';
+      for(const type of ['input','change'])color.dispatchEvent(new doc.defaultView.Event(type,{bubbles:true}));
+    };
+    sourceFields?.querySelector('#scaleColor')?.closest('.scale-pair')?.after(white);
+    batchActions.append(batch,equalBars);
+    scaleGroup.append(targetInfo,measurements,method,groupLabel,linkedTo,omeMeasure,omeConfirm,help,calibrate,manual,batchActions,insetFields,scaleNote);
     options.append(borderRow,connectors.label);
     section.append(title,hint,factorLabel,factorGroup,action,options,scaleGroup,quality,remove,status);
     let lastScaleTarget='',lastProject;
@@ -140,7 +166,7 @@ const StudioImageInsetsUI = (() => {
       const bank=dock?.closest('.studio-tool-bank');
       const inScale=dock&&(bank?bank.dataset.tool==='scale-bar':host.activePane?.()==='detail');
       const parent=inScale?dock:section;
-      equalBars.textContent=t('equalBars');
+      equalBars.textContent=t('equalShort');equalBars.title=t('equalBars');
       equalBars.hidden=!host.scaleBatch||!!s.inset||!(host.project?.()?.panels?.length>1);
       if(scaleGroup.parentElement!==parent)parent.insertBefore(scaleGroup,inScale?null:quality);
       if(sourceFields){
@@ -153,7 +179,7 @@ const StudioImageInsetsUI = (() => {
       }
       if(!s.source){
         targetInfo.textContent=t('choose');
-        for(const item of [measurements,method,linkedTo,omeMeasure,omeConfirm,help,calibrate,manual,batch,insetFields,scaleNote])item.hidden=true;
+        for(const item of [groupLabel,measurements,method,linkedTo,omeMeasure,omeConfirm,help,calibrate,manual,batch,insetFields,scaleNote])item.hidden=true;
         lastScaleTarget='';
       }
       if(inScale&&bank)doc.getElementById('physicalScale').hidden=false;
@@ -177,7 +203,11 @@ const StudioImageInsetsUI = (() => {
           record?.method==='batch'?t('methodBatch',from?.name||record.fromPanel,record.widthPx,record.heightPx):
           t(record?.method==='width'?'methodWidth':'methodUnknown');
       }
-      batch.textContent=t('batchTitle');batch.hidden=!q.canBatch||!host.batchPlan||!!q.sourceLocked||!!s.locked;
+      groupLabel.hidden=!(q.field?.entries.length>1||q.field?.conflict);
+      groupLabel.textContent=q.field?.conflict?t('conflict'):q.field?t('field',q.field.label):'';
+      groupLabel.classList.toggle('is-warning',!!q.field?.conflict);
+      white.textContent=t('whiteBar');white.hidden=!q.offerWhite||!!s.inset||!!s.locked;
+      batch.textContent=t('batchShort');batch.title=t('batchTitle');batch.hidden=!q.canBatch||!host.batchPlan||!!q.sourceLocked||!!s.locked;
       linkedTo.hidden=!sourceName;
       linkedTo.title=linkedTo.textContent=sourceName?t('linkedTo',sourceName):'';
       omeMeasure.hidden=omeConfirm.hidden=!q.omeScale||calibrated||!host.setWidth||!!s.locked||!!q.sourceLocked;
@@ -199,7 +229,7 @@ const StudioImageInsetsUI = (() => {
       manualTitle.textContent=t('useWidth');knownField.caption.textContent=t('widthLabel');
       applyWidth.textContent=t('confirm');widthHint.textContent=t('widthHint');
       applyWidth.disabled=knownWidth.disabled=!!s.locked||!!q.sourceLocked;
-      insetFields.hidden=!s.inset;scaleNote.hidden=false;
+      insetFields.hidden=!s.inset;scaleNote.hidden=!s.inset;
       scaleNote.textContent=!s.inset?t('needsBar'):!calibrated?(s.inset.scaleBar?t('autoAfter'):''):q.scaleError?t('tooSmall'):t('scaleHint');
       scaleNote.classList.toggle('is-warning',!!q.scaleError);
       if(q.sourceLocked)calibrate.disabled=true;
@@ -274,11 +304,16 @@ const StudioImageInsetsUI = (() => {
       };
       apply.type=cancel.type='button';update();footer.append(cancel,apply);modal.append(footer);doc.body.append(modal);modal.showModal();
     };
-    function reviewScale({items,changes,width}){
+    function reviewScale({items,changes,width,field}){
       dismissReview?.();
       const modal=el('dialog','image-insets-dialog inset-scale-review'),heading=el('h2','',t('reviewTitle'));
       heading.id='insetScaleReviewTitle';modal.setAttribute('aria-labelledby',heading.id);
-      modal.append(heading,el('p','inset-review-width',t('reviewWidth',width)),el('p','',t('reviewHint')));
+      modal.append(heading,el('p','inset-review-width',t('reviewWidth',width)));
+      if(field){
+        modal.append(el('strong','inset-field-label',field.sample),el('p','',t('reviewField')));
+        for(const entry of field.entries)modal.append(el('p','inset-field-label',entry.label+' · '+(entry.width?Number(entry.width.toPrecision(9))+' μm':t('unknown'))+' → '+width));
+      }
+      if(items.length)modal.append(el('p','',t('reviewHint')));
       const selectors=items.map(item=>{
         const select=el('select'),label=el('label');
         const suggested=el('option','',item.suggested);suggested.value='suggested';select.append(suggested);

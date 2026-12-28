@@ -13,11 +13,34 @@ const StudioDelivery=(()=>{
     let s='';for(++i;i;i=Math.floor((i-1)/26))s=String.fromCharCode(65+(i-1)%26)+s;
     return s;
   }
+  // A measurement's displayed precision belongs in the cell style. Never
+  // coerce identifiers, formulas or values outside Excel's numeric range.
+  const measurementCell=Symbol();
+  function measurement(raw,formats){
+    if(typeof raw!=='string')return raw;
+    const m=/^[+-]?(\d+)(?:\.(\d+))?([Ee][+-]?\d+)?$/.exec(raw);
+    if(!m||m[1].length>1&&m[1].startsWith('0'))return raw;
+    const digits=(m[1]+(m[2]||'')).replace(/^0+/,'').replace(/0+$/,'');
+    const value=Math.abs(Number(raw));
+    if(digits.length>15||value>9.99999999999999e307||digits&&value<2.2250738585072014e-308)return raw;
+    const places=m[2]?.length||0;
+    let style=0;
+    if(places&&m[2].endsWith('0')){
+      if(places>30)return raw;
+      const code='0.'+'0'.repeat(places)+(m[3]?'E+00':'');
+      if(!formats.has(code))formats.set(code,formats.size+2);
+      style=formats.get(code);
+    }
+    return {[measurementCell]:raw,style};
+  }
   function worksheet(rows,widths,frozen=1){
     const cols=widths.map((w,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join('');
     const cells=rows.map(({values,heading},i)=>{
       const text=values.map((value,j)=>{
-        const attr=' r="'+column(j)+(i+1)+'" s="'+(heading?1:0)+'"';
+        const address=column(j)+(i+1);
+        const attr=' r="'+address+'" s="'+(heading?1:0)+'"';
+        if(value?.[measurementCell]!==undefined)
+          return '<c r="'+address+'" s="'+value.style+'"><v>'+value[measurementCell]+'</v></c>';
         if(typeof value==='number'&&Number.isFinite(value)&&String(value).split(/e/i)[0].replace(/\D/g,'').replace(/^0+/,'').length<=15)
           return '<c'+attr+'><v>'+value+'</v></c>';
         return '<c'+attr+' t="inlineStr"><is><t xml:space="preserve">'+escape(value)+'</t></is></c>';
@@ -31,7 +54,7 @@ const StudioDelivery=(()=>{
     if(!panels.length&&!blots.length)throw Error('请先勾选内容 / Select content first');
     const title='Fig '+(String(number||'').replace(/[^a-z0-9._-]/gi,'').slice(0,22)||'1');
     const index=[row(['Figure','Panel','Data range','Unit ID column','Design','Primary test','Primary P','Annotation method','Annotation P','Role','Comparison','Displayed','Revision','Table SHA-256','Measurement units / notes','Independent unit and replication','Binding reviewed'],true)];
-    const data=[],widths=[],notes=[row(['Panel','Field','Value'],true)];
+    const data=[],widths=[],formats=new Map(),notes=[row(['Panel','Field','Value'],true)];
     let count=0;
     for(const panel of panels){
       const {rows,analysis:a}=panel,label=panel.label||panel.id,anno=a.annotation;
@@ -43,8 +66,7 @@ const StudioDelivery=(()=>{
       rows.forEach((r,i)=>{
         const values=r.map((v,j)=>{
           widths[j]=Math.max(widths[j]||15,Math.min(45,String(v).length+4));
-          // Identifiers, leading zeroes and significant trailing zeros remain text.
-          if(i&&numbers.has(rows[0][j])&&typeof v==='string'&&v!==''&&Number.isFinite(+v)&&String(+v)===v)return +v;
+          if(i&&numbers.has(rows[0][j]))return measurement(v,formats);
           return v;
         });
         data.push(row(values,i===0));
@@ -60,7 +82,11 @@ const StudioDelivery=(()=>{
     if(blots.length)sheets.push(['Blots',worksheet([row(['Panel','Uncropped source reference','Revision'],true),...blots.map(b=>row([b.label,b.ref,b.revision]))],[18,66,28])]);
     const parts=sheets.map((_,i)=>['worksheets/sheet'+(i+1)+'.xml','worksheet']).concat([['styles.xml','styles']]);
     const relationships=(items,root=false)=>'<Relationships xmlns="'+pkg+'">'+items.map(([path,kind],i)=>'<Relationship Id="rId'+(i+1)+'" Type="'+(root&&i?pkg+'/metadata':rel)+'/'+kind+'" Target="'+path+'"/>').join('')+'</Relationships>';
-    const styles='<styleSheet xmlns="'+ns+'"><fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF165A58"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFill="1" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+    const codes=[...formats.keys()];
+    const custom=formats.size?'<numFmts count="'+formats.size+'">'+codes.map((code,i)=>
+      '<numFmt numFmtId="'+(164+i)+'" formatCode="'+code+'"/>').join('')+'</numFmts>':'';
+    const xfs=codes.map((_,i)=>'<xf numFmtId="'+(164+i)+'" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>').join('');
+    const styles='<styleSheet xmlns="'+ns+'">'+custom+'<fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF165A58"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="'+(2+formats.size)+'"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFill="1" applyFont="1"/>'+xfs+'</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
     return [
       ['[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>'+[...parts,['workbook.xml','sheet.main']].map(([path,kind])=>'<Override PartName="/xl/'+path+'" ContentType="'+mime+kind+'+xml"/>').join('')+'</Types>'],
       ['_rels/.rels',relationships([['xl/workbook.xml','officeDocument'],['docProps/core.xml','core-properties']],true)],

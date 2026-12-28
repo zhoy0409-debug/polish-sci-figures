@@ -4,7 +4,7 @@ author: a
 
 # 从结果段到返修
 
-适用于 Figure Studio 0.11.0 与 Suite v1.15.0。可用[示例工程](../demo/first-figure/README.md)练习。三个候选图共享同一批合成观测，不代表三次独立验证。操作前保留一份完整工程。
+适用于 Figure Studio 0.12.0 与 Suite v1.16.0。可用[示例工程](../demo/first-figure/README.md)练习。三个候选图共享同一批合成观测，不代表三次独立验证。操作前保留一份完整工程。
 
 ## 从哪一步开始
 
@@ -12,7 +12,7 @@ author: a
 
 从 **导出** 选择要交付的内容。**保存图片** 生成成图，**投稿设置** 用于核对最终尺寸和格式，**源数据 Excel** 打开待选表，**分享副本** 用于给合作者看图和批注。需要继续分析时另存完整工程。
 
-### 0.11.0 常用操作
+### 0.12.0 常用操作
 
 - **第一次使用**。桌面版首页点“试用示例”，即可在模拟数据上练习。返回首页后可继续最近工程。选中图后右侧显示常用操作，点顶栏分类可看全部工具。按 Ctrl K 搜“把字调大一点”或“只导出这张图”。
 - **替换数据**。粘贴行数比原表少时，保留剩余行或替换整表的选择会影响样本量。核对组别、编号和各组变化后再重算。联动旧稿发生冲突时逐格核对。行标识、结构不兼容或变动超过 500 格时，请解除联动后分别核实。
@@ -21,7 +21,7 @@ author: a
 - **改一列数值**。右键数据图打开绘图表。粘贴 Excel 区域时，中间的空行占原位置。先核对首尾样本、被覆盖的值和留空位置。行号按当前绘图表计算，第一行为表头，筛选后可能与工作簿不同。跨组重复编号须核实研究设计。重跑前比较联动图和标注，保留主分析自身的效应估计和区间。
 - **改一张图**。改视野或通道名称时检查联动标题。手工改过的标题可保留或同步。换来源时另查裁剪、通道强度与标尺。WB 调整单行尺寸后检查标题、条件与泳道是否对应。
 - **改一句话**。同一面板可逐句定位。改动自由标注后复核受影响的面板。三项复核可只读检查 Word 与 Quarto 引用。按图号导出规划前展开原句预览，核对主图和补图。跨图共用的句子默认排除，确需交付时再勾选。
-- **按图交付**。在“结果与面板”填写图号、独立单位和重复结构。通过“导出 → 源数据 Excel”勾选表，补充测量单位。切换复核页签会保留勾选和备注，关闭窗口前请导出。Excel 的 Index 表分别列出编号列名、独立单位与重复结构、核对状态和测量说明。用面板和单元格范围对账，结合 Analysis 核对主分析及图上标注。可选 Blots 表只记录完整原膜编号，原图需另附。长编号、前导零或末位零可能按文字保留，交付前核实共享范围、精度和期刊要求。
+- **按图交付**。在“结果与面板”填写图号、独立单位和重复结构。通过“导出 → 源数据 Excel”勾选表，补充测量单位。切换复核页签会保留勾选和备注，关闭窗口前请导出。Excel 的 Index 表分别列出编号列名、独立单位与重复结构、核对状态和测量说明。用面板和单元格范围对账，结合 Analysis 核对主分析及图上标注。可选 Blots 表只记录完整原膜编号，原图需另附。常规测量值如 11.0 可直接计算并保留显示精度。核对文本编号、前导零和超长数字，交付前核实共享范围、精度和期刊要求。
 - **返修和交流**。审稿原话与现图号分开保存。在“分享副本”展开离线定点批注，先指定面板，再点击画面填写意见。批注文件包含整张预览图和意见，需单独保存。同一快照合并时按编号去重。双方处理状态不一致时，逐条决定保留本地状态或采用传入状态。更改固定文字清单后须重新生成并比对画面。固定后的文字仍可见，敏感信息应先从图中移除。
 - **复用实验室布局**。打开科研组图模板，填写模板名称与位置用途，在实验室模板交换中记录通道顺序、配色和检查要点。导出网格、间距、全图字体与说明。导入后先看预览。新图需重新关联标定、图像、样本和统计结果。
 
@@ -96,7 +96,7 @@ python sci_figures.py project-ops evidence figure.json --out current.json
 
 Start with **Plot data**, **Import images** or **Open project**. A saved project can be edited directly. Use the guide only when needed. When you paste cells from Excel, check the affected identifiers and any blank rows before applying. When you rename a fluorescence channel or field, review the updated titles and decide whether to keep manually edited titles.
 
-Open **Export** and choose **Save image**, **Publication settings**, **Source data · Excel** or **Share a copy**. Select only approved tables. Entries persist while switching tabs in the dialog. Export before closing it. The workbook separates the ID column, independent unit and replication, review status and measurement notes. Compare the plotted annotation with the primary analysis.
+Open **Export** and choose **Save image**, **Publication settings**, **Source data · Excel** or **Share a copy**. Select only approved tables. Entries persist while switching tabs in the dialog. Export before closing it. The workbook separates the ID column, independent unit and replication, review status and measurement notes. Compare the plotted annotation with the primary analysis. Recount numeric measurements in the exported table, including values displayed as 11.0. Check leading zeros and long identifiers separately.
 
 Preview the actual sentences before exporting a plan. Check supplementary references separately. Excerpts shared by multiple figures require explicit inclusion. Rebuild the editable copy after changing the labels to flatten. Flattened text remains visible. When merging comments, resolve conflicting statuses before saving the updated snapshot.
 

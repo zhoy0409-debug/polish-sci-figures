@@ -43,4 +43,28 @@ current.panels.b.lockedElements={0:['e42']};assert.deepEqual(JSON.parse(JSON.str
 const mark={dataset:{annotation:'annotation-1'},querySelector:()=>null},overlayTarget={closest:selector=>selector==='[data-annotation]'?mark:null};
 Object.assign(ctx,{selectedAnnotations:['annotation-1'],selectionAfterMarquee:false,document:{querySelectorAll:()=>[]},renderOverlayProperties(){},canvasPoint:e=>({x:e.clientX/800,y:e.clientY/600})});
 const beforeOverlay=JSON.stringify(current),beforeCommits=commits;svg.onpointerdown(event(40,{target:overlayTarget}));assert.deepEqual(JSON.parse(JSON.stringify(ctx.overlayDrag.nodes.map(item=>[item.id,item.key]))),[['a','e900001'],['b','e8123456']],'pointerdown on a selected annotation captures the selected native objects in both panels');assert.deepEqual(JSON.parse(JSON.stringify(ctx.overlayDrag.overlayIds)),['annotation-1']);assert.ok(ctx.overlayDrag.nodes.every(item=>item.screen===undefined),'pointerdown defers geometry until an actual movement');svg.onpointercancel();assert.equal(commits,beforeCommits);assert.equal(JSON.stringify(current),beforeOverlay,'cancelling mixed-selection capture leaves all saved artists untouched');
+// During a free drag no other object needs measuring. Release Alt mid-drag
+// and snapping must still use the bounds from the beginning of the gesture.
+{
+ let reads=0,scans=0;
+ const moving={hasAttribute:()=>false},stationary={closest:()=>null};
+ const fixture={
+  svg:{getBoundingClientRect:()=>({left:0,top:0,width:400,height:300}),querySelectorAll:()=>{scans++;return [moving,stationary];}},
+  l:{width:400,height:300,positions:[]},state:()=>({}),alignmentSnap:h.alignmentSnap,
+  isVisibleObject:()=>true,paintSnapGuides(){},boundedObjectDelta:(_,value)=>value,
+  objectScreenBox:node=>{
+    reads++;
+    return node===moving?{left:20,right:30,top:20,bottom:30}:{left:45,right:55,top:80,bottom:90};
+  }
+ };
+ vm.createContext(fixture);
+ vm.runInContext(range('    const alignmentContext=', '    const paintSnapGuides=')+
+  range('    const snappedDelta=', '    const canvasElements=')+
+  '\nglobalThis.measure=alignmentContext;globalThis.delta=snappedDelta;',fixture);
+ const context=fixture.measure([moving],{deferObjects:true});
+ const move=altKey=>fixture.delta(context,{x:0,y:0},{clientX:13,clientY:0,altKey},{}).dx;
+ assert.equal(move(true),13);assert.equal(scans,0);assert.equal(reads,1);
+ assert.equal(move(false),15);assert.equal(move(true),13);assert.equal(move(false),15);
+ assert.equal(scans,1);assert.equal(reads,2);
+}
 console.log('Alignment guides: validation, unlimited count, add/remove/clear/undo, screen-scaled snapping, Alt bypass, real pointer drag/cancel, and export isolation passed');

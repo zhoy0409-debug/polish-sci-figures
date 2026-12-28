@@ -45,10 +45,12 @@ const StudioDrawerWorkspace=(()=>{
     });
     list.id='drawerCatalog';showAll.setAttribute('aria-controls',list.id);list.before(showAll);
     function updateList(){
+      body.dataset.mode=view==='tool'?'tool':expanded?'catalog':'selection';
+      body.dataset.category=category;
       const ready=view==='catalog'&&!quick.hidden;
       showAll.hidden=!ready;list.hidden=view!=='catalog'||(ready&&!expanded);
       if(!ready)return;
-      showAll.textContent=expanded?t('收起列表','Hide list'):t('更多 · ','More · ')+categoryName(category);
+      showAll.textContent=expanded?t('返回选中对象','Back to selection'):t('更多 · ','More · ')+categoryName(category);
       showAll.setAttribute('aria-expanded',String(expanded));
     }
     const labelsByAction={
@@ -87,7 +89,7 @@ const StudioDrawerWorkspace=(()=>{
       if(view==='catalog'&&lastSelection.kind!==info.kind)expanded=false;
       lastSelection=info;
       const {kind,chart,calibrated,readOnly,wb,fluorescence}=info;
-      const key=JSON.stringify([kind,chart,calibrated,readOnly,wb,fluorescence?.sample,fluorescence?.channel,info.boundResult,active,en()]);
+      const key=JSON.stringify([kind,chart,calibrated,info.scaleInfo,readOnly,wb,fluorescence?.sample,fluorescence?.channel,info.boundResult,active,en()]);
       if(key===shortcutKey){updateList();return;}
       shortcutKey=key;
       let ids=[],name='',hint='';
@@ -97,11 +99,11 @@ const StudioDrawerWorkspace=(()=>{
       }else if(fluorescence&&['image','panel'].includes(kind)){
         name=t('荧光通道','Fluorescence');
         ids=['fluorescence-group','scale-bar','inset','panel-geometry'];
-        hint=[fluorescence.sample,fluorescence.channel||'Merge',t('裁剪同步同视野，显示范围同步同通道。','Crop by field. Set the display range by channel.')].join(' · ');
+        hint=[fluorescence.sample,fluorescence.channel||'Merge',info.scaleInfo,t('裁剪同步同视野，显示范围同步同通道。','Crop by field. Set the display range by channel.')].filter(Boolean).join(' · ');
       }else if(kind==='inset'||kind==='image'){
         name=kind==='inset'?t('放大图','Zoom inset'):t('原图','Source image');
         ids=wb?['western-blot']:kind==='inset'?['scale-bar','inset']:['scale-bar','inset','color','rectify'];
-        if(!wb)hint=calibrated?t('已标定，原图和放大图共用标定。','Source and inset share the calibration.'):
+        if(!wb)hint=calibrated?[info.scaleInfo,t('原图和放大图共用标定。','Source and inset share the calibration.')].filter(Boolean).join(' · '):
           t('添加比例尺前，先沿原图已知标尺划线或输入原图全宽。','To add a scale bar, trace a known bar or enter the full source width.');
       }else if(kind==='text'&&info.boundResult){
         name=t('分析结果','Analysis result');ids=['result-source','fonts','colour-lines','object-align'];
@@ -273,7 +275,7 @@ const StudioDrawerWorkspace=(()=>{
         b.setAttribute('aria-pressed',String(id===category));
       }
     }
-    for(const [id,zh,eng]of [['project','工程','Project'],['layers','图层','Layers']]){const b=button('drawerLeft-'+id,zh,eng,()=>openLeft(workspace.dataset.leftOpen!=='true'||leftView!==id,id));b.dataset.view=id;leftRail.append(b);}
+    for(const [id,zh,eng]of [['project','版本','Versions'],['layers','图层','Layers']]){const b=button('drawerLeft-'+id,zh,eng,()=>openLeft(workspace.dataset.leftOpen!=='true'||leftView!==id,id));b.dataset.view=id;leftRail.append(b);}
     const toolsToggle=button('drawerTools','工具','Tools',()=>openRight(workspace.dataset.rightOpen!=='true'));toolsToggle.setAttribute('aria-controls',body.id);rail.append(toolsToggle);
     function prepare(action){if(action.dialogOnly)return false;if(action.id==='layers'){openLeft(true,'layers');return;}if(action.id==='checkpoints'||action.id==='preferences'){openLeft(true,'project');if(action.id==='checkpoints'&&node('workspaceVersions'))node('workspaceVersions').open=true;return;}if(action.id==='images'){openCategory('image');return;}if(SEARCH_ONLY.has(action.id))return;const id=canonical(action),panel={border:'#objectBorderDialog',rectify:'#imageRectifyDialog',color:'#imageColorDialog',links:'#imageLinksDialog',axes:'[data-axis-settings]'}[id],existing=panel&&bank.querySelector(panel),resume=existing&&!existing.hidden;openTool(id,en()?action.en:action.zh);if(resume){existing.querySelector('input:not(:disabled):not([type=hidden]),select:not(:disabled),textarea:not(:disabled)')?.focus({preventScroll:true});return true;}}
     function revealControl(target){for(const item of menus)if([...roots(item.id)].some(n=>n.contains(target)||n===target)){openTool(item.id);return true;}if(leftGroups.layers.contains(target)){openLeft(true,'layers');return true;}if(leftGroups.project.contains(target)){openLeft(true,'project');return true;}return false;}

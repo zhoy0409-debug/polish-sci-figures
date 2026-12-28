@@ -47,7 +47,7 @@ async function main(){
     await workflow.getByText('修改图件',{exact:true}).waitFor();
     await click('打开图形质检',workflow);
     await workflow.getByText(/在质检面板点/).waitFor();
-    const review=page.getByRole('complementary',{name:'图形质检与协作',exact:true});
+    const review=page.getByRole('complementary',{name:'检查与导出',exact:true});
     await click('检查当前图形',review);
     await workflow.getByText('导出成图',{exact:true}).waitFor();
     await review.getByText(/检查完成/).waitFor();

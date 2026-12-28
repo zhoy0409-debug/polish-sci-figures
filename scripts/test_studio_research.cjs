@@ -9,6 +9,15 @@ const proof='图2A 显示原始分布。图2B 组间比较。图2A 展示误差�
 const scoped={schema:R.PLAN,number:'2',question:'',results:proof,rows:R.propose(proof,'2',refs,C.references)};
 assert.equal(scoped.rows.length,2);
 assert.deepEqual(R.anchors(scoped,scoped.rows[0]).map(a=>a.index),[0,proof.lastIndexOf('图2A')]);
+assert.equal(R.updateImpact(scoped,['panel-3']),null);
+assert.equal(R.updateImpact(scoped,[]),null);
+assert.deepEqual(R.updateImpact(scoped,['panel-1']),{ids:['panel-1'],count:2});
+const shared='图2A 和图2B 展示同一组测量。';
+const paired={results:shared,rows:refs.map(({id})=>R.entry(id,shared))};
+assert.deepEqual(R.updateImpact(paired,refs.map(r=>r.id)),{ids:['panel-1','panel-2'],count:1});
+for(const results of ['',shared+shared,'其他句子。','前缀'+shared]){
+  assert.equal(R.updateImpact({...paired,results},['panel-1']).count,null);
+}
 const revision='4'.repeat(64);
 scoped.rows.forEach(row=>row.revision=revision);
 const approved=()=>scoped.rows.map((r,i)=>R.bindingVerified(scoped,r,{...refs[i],revision}));
