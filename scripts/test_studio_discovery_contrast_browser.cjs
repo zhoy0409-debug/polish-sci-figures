@@ -21,7 +21,10 @@ async function run(browser,mode){
    assert.equal(await q('.pair-table tr:nth-child(3) td:nth-child(4)').innerText(),'-5');
    await click('.pair-warning button');assert.match(await q('#sheetSourceRecord').innerText(),/记录 9 .* 10 行/);
    assert.equal(await page.locator('#sheetRecommend').count(),0);
-   await click('#sheetSourceRecord button');await read(paired.replace('P04\t\n','P04\t1\n'));
+   await click('#sheetSourceRecord button');await read(paired.replace('P04\t\n','P04\t1\n').replaceAll('Before','Placebo').replaceAll('After','Drug'));
+   await q('#sheetPairBefore').selectOption('Placebo');
+   assert.equal(await q('#sheetPairAfter').inputValue(),'Drug');
+   assert.match(await q('.pair-totals').innerText(),/Drug − Placebo/);
    assert.match(await q('.pair-totals').innerText(),/5 对完整/);
   }else{
    await q('#discovery-goal').selectOption('effect');
@@ -50,7 +53,11 @@ async function run(browser,mode){
    assert.equal(panel.variants[project.state.panels[id].variant].name,chart);
    assert.equal(panel.variants[panel.initialVariant].name,chart);assert.equal(panel.recipe.studio_view,chart);
    if(isPair){
-    assert.deepEqual(panel.discovery.declarations.pair_order,['Before','After']);
+    assert.deepEqual(panel.discovery.declarations.pair_order,['Placebo','Drug']);
+    assert.deepEqual(panel.recipe.pair_labels,['Placebo','Drug']);
+    assert.equal(panel.analysis.contrast,'Drug − Placebo');
+    assert.match(panel.variants[panel.initialVariant].svg,/>Placebo</);
+    assert.match(panel.variants[panel.initialVariant].svg,/>Drug</);
     assert.equal(panel.table.rows[2][2],'0');assert.equal(panel.discovery.sourceRows.length,11);
    }else{
     const order=swap?['Treatment','Control']:['Control','Treatment'];

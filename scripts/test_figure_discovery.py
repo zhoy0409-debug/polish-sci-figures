@@ -9,6 +9,91 @@ from studio_discovery import import_table
 from build_discovery_registry import build
 
 class DiscoveryTests(unittest.TestCase):
+    def test_pair_names_survive_regeneration_reflow_and_cache(self):
+        import xml.etree.ElementTree as ET
+        from studio_server import reflow
+        def texts(variant):
+            return [''.join(e.itertext()) for e in ET.fromstring(variant['svg']).iter() if e.tag.endswith('}text')]
+        rows=[['unit','group','value']]
+        for i,(a,b) in enumerate(zip([1,2,3,4],[5,7,7,9])):
+            rows.extend([[str(i),'Before',str(a)],[str(i),'After',str(b)]])
+        context=dict(data_level='raw',design='paired',unit_confirmed=True,outcome_type='continuous',
+                     technical_replicates='no',nesting='none',pair_order=['After','Before'])
+        result=discover(rows,context)
+        selected=next(c for c in result['candidates'] if c['chart_id']=='compare_paired_change')
+        panel=regenerate(**selected['rendering'])
+        self.assertEqual(panel['table']['rows'][1],['0','5','1'])
+        self.assertEqual(panel['analysis']['contrast'],'Before − After')
+        self.assertEqual(panel['recipe']['pair_labels'],['After','Before'])
+        self.assertIn("'Before' minus 'After'",'\n'.join(summary(result)))
+        for v in panel['variants']:
+            if v['name']=='compare_paired_change':
+                self.assertIn('Before − After',texts(v))
+            if v['name'] in ('compare_paired_lines','compare_paired_change','paired_dumbbell'):
+                self.assertIn('After',texts(v))
+                self.assertIn('Before',texts(v))
+        # Same normalized data, different conditions: must not hit the old SVG cache.
+        line_recipe=dict(panel['recipe'],parameters={'view':'compare_paired_lines'})
+        for a,b in [('Placebo','Drug'),('Drug','Placebo')]:
+            variant=reflow(dict(line_recipe,pair_labels=[a,b]),panel['table']['rows'],360,270)
+            self.assertLess(texts(variant).index(a),texts(variant).index(b))
+            self.assertNotIn('Before',texts(variant))
+        with self.assertRaises(ValueError):
+            reflow(dict(line_recipe,pair_labels=['A','A']),panel['table']['rows'],360,270)
+
+    def test_stable_group_palette_order_and_legacy_bootstrap(self):
+        import pandas as pd, numpy as np, figure_workbench as wb, gallery_registry as gallery
+        from studio_server import reflow
+        a=[1.1,1.25,3.98,.21,4.56,3.98,8.09,3.14]
+        b=[7.68,5.83,4.01,7.35,8.12,4.99,6.68,9.51]
+        order=['Treatment','Control']
+        body=[[g,g+str(i),str(v)] for g,values in zip(order,[a,b]) for i,v in enumerate(values)]
+        intervals=[]
+        for table in (body,body[::-1]):
+            frame=pd.DataFrame(table,columns=['group','unit','value'])
+            record,plot=wb.analyse(frame,'group','value',order,'independent','unit')
+            self.assertEqual(list(plot.unit),list(frame.unit))
+            self.assertEqual(record['bootstrap_order'],'unit-id-v1')
+            intervals.append(record['primary_estimand']['bootstrap_ci95_sensitivity'])
+            recipe={'family':'gallery','parameters':{'view':'compare_strip_median'},'group_order':order}
+            self.assertEqual(gallery.recipe_colors(recipe)[:2],wb.resolve_palette('zhoy_muted',None,2))
+            svg=reflow(recipe,[list(frame.columns),*table],360,270)['svg']
+            self.assertLess(svg.index('>Treatment<'),svg.index('>Control<'))
+            for color in gallery.recipe_colors(recipe)[:2]:self.assertIn(color.lower(),svg.lower())
+        self.assertEqual(intervals[0],intervals[1])
+        legacy,_=wb.analyse(frame,'group','value',order,'independent','unit',bootstrap_order=None)
+        self.assertNotIn('bootstrap_order',legacy)
+        self.assertEqual(legacy['primary_estimand']['bootstrap_ci95_sensitivity'],
+                         np.percentile(wb.bootstrap_mean_difference(a[::-1],b[::-1]),[2.5,97.5]).tolist())
+        with self.assertRaises(ValueError):
+            regenerate(dict(design='independent',group='group',value='value',subject='unit',
+                            order=['Missing','Control']),[list(frame.columns),*body])
+        paired=pd.DataFrame(body,columns=['group','unit','value'])
+        paired['unit']=[str(i%8) for i in range(16)]
+        p1,pairs=wb.analyse(paired,'group','value',order,'paired','unit')
+        p2,_=wb.analyse(paired.iloc[::-1],'group','value',order,'paired','unit')
+        self.assertEqual(p1['primary_estimand'],p2['primary_estimand'])
+        np.testing.assert_allclose(pairs['Control']-pairs['Treatment'],np.array(b)-np.array(a))
+
+    def test_binary_continuous_conflict_blocks_recommendation_and_rendering(self):
+        import pandas as pd
+        from gallery_compare import validate
+        from figure_workbench import analyse
+        data = pd.DataFrame({'group':['Control']*4+['Treatment']*4,
+                             'unit':[f'u{i}' for i in range(8)], 'value':[0,0,1,0,1,0,1,1]})
+        context = dict(data_level='raw', design='independent', unit_confirmed=True,
+                       outcome_type='continuous', reference_group='Control',
+                       technical_replicates='no', nesting='none',
+                       roles={'unit':'unit','group':'group','value':'value'})
+        result = discover([list(data.columns), *data.astype(str).values.tolist()], context, 'effect')
+        self.assertFalse(result['candidates'])
+        self.assertIn('binary_continuous_conflict', result['profile']['confirmation_needed'])
+        self.assertIn('0/1', ' '.join(summary(result)))
+        with self.assertRaisesRegex(ValueError, '0/1'):
+            analyse(data,'group','value',['Control','Treatment'],'independent','unit')
+        with self.assertRaisesRegex(ValueError, '0/1'):
+            validate(data,'compare_mean_ci')
+
     def test_cli_summary_without_cell_values(self):
         proc = subprocess.run([sys.executable, str(ROOT/'sci_figures.py'), 'discover',
                                str(ROOT/'docs/media/demo-observations.csv')], text=True, encoding='utf-8',

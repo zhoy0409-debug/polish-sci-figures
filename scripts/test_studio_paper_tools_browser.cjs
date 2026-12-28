@@ -44,6 +44,8 @@ function fixture(){
     await instructions('删除结果，字号 9 pt');assert(await page.locator('#paperApply').isDisabled());
     await instructions('保护 B，排成 1 行 4 列');assert(await page.locator('#paperApply').isDisabled());
     await instructions('保护 B 和 D，统一字体 Arial，字号 8 pt，误差棒加粗，Control 蓝色，Treatment 红色');
+    // Deliberately fitting four 8 pt charts into 48 mm should warn, never shrink the requested type.
+    assert.match(await status(),/文字可能超出图宽/);
     await shot('edits');await apply();
     const edited=await H.save(page);
     for(const i of [1,3])assert.deepEqual(edited.state.panels['panel-'+i],before.state.panels['panel-'+i]);
@@ -54,6 +56,16 @@ function fixture(){
       assert(Object.values(p.markPalette||{}).includes('#dc2626'));
       assert(p.markStyle.errorWidth>1);
     }
+    await open('openLocalEdits');
+    await page.locator('#paperPaletteSource').selectOption('panel-0');
+    await page.locator('#paperPalettePreview').click();await shot('palette');await apply();
+    const synced=await H.save(page);
+    for(const id of ['panel-1','panel-3']){
+      assert.deepEqual(synced.state.panels[id].markPalette,edited.state.panels['panel-0'].markPalette);
+      assert.deepEqual(synced.state.panels[id].markStyle,edited.state.panels[id].markStyle);
+    }
+    assert.deepEqual(synced.project,edited.project);
+    await page.locator('#undo').click();assert.deepEqual((await H.save(page)).state,edited.state);
     await page.locator('#undo').click();assert.deepEqual((await H.save(page)).state,before.state);
     const locked=fixture();locked.state.panels['panel-1'].locked=true;locked.project.initialState=copy(locked.state);
     await H.loadProject(page,locked);
@@ -67,7 +79,7 @@ function fixture(){
     await page.locator('#paperRejected [role=alert]').waitFor();
     assert.match(await page.locator('#paperCount').innerText(),/1 \/ 1/);
     await page.locator('#paperRejected button').click();
-    const other=copy(edited);other.project.id='abcd0123456789abcdef';
+    const other=copy(synced);other.project.id='abcd0123456789abcdef';
     await files.setInputFiles({name:'figure-two.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(other))});
     await page.waitForFunction(()=>document.querySelectorAll('.paper-row').length===2);
     await dialog.locator('.paper-row select').last().selectOption('supp');
@@ -93,6 +105,15 @@ function fixture(){
     const save=dialog.getByRole('button',{name:'Save Fig_S1.svg'});assert(await save.isVisible());
     const pendingSvg=page.waitForEvent('download');await save.click();const file=await pendingSvg;
     assert(fs.readFileSync(await file.path(),'utf8').includes('<svg'));
+    await dialog.locator('[data-palette-from="Fig_S1"]').click();
+    assert(await dialog.locator('#paperPalettePreview').isVisible());
+    await apply();
+    const imported=await H.save(page);
+    assert.deepEqual(imported.state.panels['panel-1'],reference.state.panels['panel-1']);
+    assert.deepEqual(imported.state.panels['panel-2'].markPalette,edited.state.panels['panel-0'].markPalette);
+    await page.locator('#undo').click();assert.deepEqual((await H.save(page)).state,reference.state);
+    await page.locator('#paperReturn').click();await dialog.waitFor({state:'visible'});
+    await page.waitForFunction(()=>!document.getElementById('paperReport').disabled);
     // Review one small secondary figure in both raster formats. The report
     // must be invalidated when changing formats or switching checked figures.
     await dialog.locator('.paper-row input[type=checkbox]').first().uncheck();

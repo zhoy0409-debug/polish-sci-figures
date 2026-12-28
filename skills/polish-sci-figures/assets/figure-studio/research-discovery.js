@@ -129,15 +129,22 @@ const ResearchDiscovery=(()=>{
      need(col(k).every(v=>missingNumber(v)||numeric(v)),'numeric');
     }
     need(b.every(r=>r.every(v=>!empty(v))),'missing_values');
+    if(d.data_level==='raw'&&d.outcome_type==='continuous'&&entry.designs.includes(d.design)&&
+       ['independent','paired'].includes(entry.kind)){
+     const outcomes=entry.kind==='paired'?[...col('before'),...col('after')]:col('value');
+     const present=outcomes.filter(v=>!missingNumber(v));
+     if(present.length&&present.every(v=>numeric(v)&&[0,1].includes(Number(v)))){
+      reasons.push('binary_continuous_conflict');
+      if(!p.confirmation_needed.includes('binary_continuous_conflict'))p.confirmation_needed.push('binary_continuous_conflict');
+     }
+    }
     need(entry.required.filter(k=>!entry.numeric.includes(k)).every(k=>col(k).every(v=>String(v).length<=48)),'label_length');
     if(entry.unique?.length){const key=keys(entry.unique);need(new Set(key).size===key.length,'duplicate_cells');}
     if(entry.kind==='independent'){
      need(new Set(col('unit')).size===b.length,'repeated_units');
      const groups=[...new Set(col('group'))];need(groups.length>=2&&groups.length<=6,'group_count');
-     if(entry.chart_id==='estimation_graphic'){
-      need(groups.length===2,'two_groups');
-      if(groups.length===2)need(comparisonOrder(groups,d.reference_group).length===2,'reference_group');
-     }
+     if(entry.chart_id==='estimation_graphic')need(groups.length===2,'two_groups');
+     if(groups.length===2||!empty(d.reference_group))need(comparisonOrder(groups,d.reference_group).length===2,'reference_group');
      for(const g of groups.slice(0,6)){const vals=b.filter(r=>r[h.indexOf('group')]===g).map(r=>Number(r[h.indexOf('value')]));need(vals.length>=entry.minimum_n,'sample_size');if(entry.density)need(new Set(vals).size>=3,'constant_values');}
     }
     if(entry.kind==='paired')need(b.length>=3&&b.length<=36,'sample_size');
@@ -160,9 +167,18 @@ const ResearchDiscovery=(()=>{
    const params={...(entry.renderer.parameters||{view:entry.chart_id})};if(entry.kind==='roc')params.positive=String(d.positive_class);if(entry.kind==='omics'){params.effect_threshold=+d.effect_threshold;params.p_threshold=+d.p_threshold;}
    const recipe={family:entry.renderer.family,font:'Arial',...entry.renderer.recipe,parameters:params};
    const contrast={};
-   if(recipe.design==='independent'){
-    recipe.order=comparisonOrder(Object.keys(p.sample_size_by_group.value),d.reference_group);
-    contrast.reference_group=field(recipe.order[0],empty(d.reference_group)?'inferred_unverified':'declared');
+   // The normalized columns are renderer keys, never the labels of the conditions.
+   // Retain row identity (including row numbers used for point-to-source navigation).
+   if(entry.kind==='paired'){
+    recipe.pair_labels=p.roles.before&&p.roles.after?[p.roles.before,p.roles.after]:[...d.pair_order];
+    contrast.pair_order=[...recipe.pair_labels];
+   }
+   if(entry.kind==='independent'){
+    const groups=Object.keys(p.sample_size_by_group.value),order=groups.length===2?comparisonOrder(groups,d.reference_group):groups.sort();
+    if(recipe.design==='independent'){recipe.order=order;recipe.bootstrap_order='unit-id-v1';}
+    else recipe.group_order=order;
+    if(recipe.design==='independent')contrast.reference_group=field(order[0],empty(d.reference_group)?'inferred_unverified':'declared');
+    else contrast.group_order=[...order];
    }
    candidates.push({chart_id:entry.chart_id,kind:entry.kind,semantic_view:entry.semantic_view,score,reason:entry.question,limitation:entry.limitation,estimand:entry.estimand,renderer_status:'local_contract_ready',required_confirmations:[],
     rendering:{recipe,rows:data.rows},trace:{registry_version:registry.version,rules_version:VERSION,gates:'passed',research_purpose:p.research_purpose,role_sources:p.role_sources,...contrast}});

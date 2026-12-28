@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "skills/make-sci-data-figures/scripts")]
 from figure_workbench import read_table
 from table_input import WorkbookReview, Worksheet, read_rows
-from studio_replay import replay, source_changes, describe_changes
+from studio_replay import replay, source_changes, source_key, describe_changes
 import sci_figures
 
 
@@ -53,6 +53,59 @@ def workbook(rename=False):
 
 
 class TestSources(unittest.TestCase):
+    def test_keyed_reorder_with_one_edit_keeps_identifiers_private(self):
+        from studio_replay import check_external
+        project = demo()
+        table = project['project']['panels'][0]['table']
+        rows = [list(row) for row in table['rows']]
+        rows[1][2] = '19.4'
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/table['source']['name']
+            with path.open('w', encoding='utf-8', newline='') as output:
+                csv.writer(output).writerows([rows[0], *reversed(rows[1:])])
+            result = check_external(project, path)[0]
+            self.assertEqual(result['status'], 'changed')
+            self.assertTrue(result['reordered'])
+            self.assertEqual(result['matched_records'], 24)
+            self.assertEqual(result['changed_cell_count'], 1)
+            self.assertEqual(result['positions'], [{'record':24, 'source_column':3, 'embedded_record':1}])
+            for token in ('C01', '19.4', '9.4'):
+                self.assertNotIn(token, json.dumps(result)+describe_changes(result))
+            shown = check_external(project, path, show_values=True)[0]
+            self.assertEqual(shown['positions'][0]['key'], ['C01'])
+            self.assertIn("'9.4' -> '19.4'", describe_changes(shown))
+
+    def test_paired_keys_additions_deletions_and_ambiguous_fallback(self):
+        original = [['unit','phase','value'],['01','Pre','1'],['1','Pre','2'],['01','Post','3']]
+        new = [original[0], ['01','Post','4'], ['02','Post','6'], original[1]]
+        key = source_key({'recipe':{'design':'paired','subject':'unit','group':'phase'}}, original[0])
+        self.assertEqual(key, (0,1))
+        result = source_changes(original, new, [3,1,0], key_columns=key)
+        self.assertEqual(result['key_columns'], [4,2])
+        self.assertTrue(result['reordered'])
+        self.assertEqual(result['matched_records'], 2)
+        self.assertEqual(result['added_records'], [{'record':2}])
+        self.assertEqual(result['removed_records'], [{'record':2}])
+        self.assertEqual(result['positions'], [{'record':1,'embedded_record':3,'source_column':1}])
+        self.assertEqual(source_changes(original, new, key_columns=(0,))['matching'], 'position')
+        for invalid in [['','Post','8'],original[1],[' 1','Post','8']]:
+            self.assertEqual(source_changes(original, [*new,invalid], key_columns=key)['matching'], 'position')
+        self.assertEqual(source_key({}, original[0]), ())
+
+    def test_continuous_comparison_rejects_event_codes_on_refresh(self):
+        from studio_server import validate_table
+        rows = [['unit','group','value'],['01','A','0'],['02','B','1.0'],['03','B','0e0']]
+        recipes = [{'design':'independent','subject':'unit','group':'group','value':'value'},
+                   {'family':'gallery','parameters':{'view':'compare_mean_ci'}},
+                   {'family':'gallery','group_order':['A','B'],'parameters':{'view':'compare_strip_median'}}]
+        for recipe in recipes:
+            with self.assertRaisesRegex(ValueError,'0/1'):
+                validate_table(recipe, rows)
+        with self.assertRaisesRegex(ValueError,'0/1'):
+            validate_table({'family':'gallery','pair_labels':['A','B']},
+                           [['unit','before','after'],['01','1.0','0']])
+        self.assertEqual(validate_table({'family':'roc'}, rows), rows[0])
+
     def test_position_diffs_do_not_infer_sample_matches(self):
         rows = [['unit','value'], ['001','1'], ['002','2'], ['003','3']]
         self.assertEqual(source_changes(rows, [rows[0], *reversed(rows[1:])])["difference"], "row_order")

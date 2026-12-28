@@ -433,8 +433,18 @@ body.studio-drawers>header .toolbar{width:100%;max-width:100%;flex-wrap:wrap;jus
  #focusInspector .focus-source{background:var(--fs-surface-1);padding:12px 10px;white-space:normal;width:100%;color:var(--fs-text-primary)}
  #focusInspector .focus-source b{min-width:0;overflow-wrap:anywhere}
  #focusInspector .focus-range{display:grid;grid-template-columns:1fr auto;gap:13px;align-items:center;margin-bottom:20px;font-size:13px;font-weight:500}
- #focusInspector .focus-range output{grid-column:2;grid-row:1;border-radius:7px;background:var(--fs-surface-1);padding:5px 10px;font-variant-numeric:tabular-nums}
- #focusInspector .focus-range input{grid-column:1/-1;display:block;width:100%;height:17px;min-height:0;accent-color:var(--fs-accent);padding:0;margin:0;cursor:pointer}
+#focusInspector .focus-range input[type=range]{grid-column:1/-1;display:block;width:100%;height:17px;min-height:0;accent-color:var(--fs-accent);padding:0;margin:0;cursor:pointer}
+#focusInspector .focus-range label{margin:0;cursor:pointer;font:inherit}
+#focusInspector :is(.focus-number,.focus-ink){display:flex;align-items:center;gap:3px;min-height:28px;padding-left:4px;border-radius:8px;background:var(--fs-surface-1);color:var(--fs-text-secondary);font-size:12px}
+#focusInspector :is(.focus-number,.focus-ink) input{border:none;box-shadow:none;background:transparent;width:51px;min-width:0;height:28px;min-height:0;padding:2px 3px;margin:0;text-align:right;font-size:13px;font-variant-numeric:tabular-nums;color:var(--fs-text-primary);appearance:textfield}
+#focusInspector .focus-number input::-webkit-inner-spin-button{appearance:none}
+#focusInspector .focus-number .focus-reset{font-size:17px;line-height:1;padding:0;width:28px;margin-left:2px}
+#focusInspector .focus-ink #focus-hex{width:76px;font:12px ui-monospace,Consolas,monospace;letter-spacing:.1px;text-align:center}
+#focusInspector .focus-ink input[type=color]{width:23px;height:23px;padding:0;appearance:none;cursor:pointer}
+#focusInspector .focus-ink input[type=color]::-webkit-color-swatch-wrapper{padding:1px}
+#focusInspector .focus-ink input[type=color]::-webkit-color-swatch{border:1px solid #78899844;border-radius:6px}
+#focusInspector .focus-ink.mixed input[type=color]::-webkit-color-swatch{background:linear-gradient(135deg,#7094c1 49%,#dca29c 51%)!important}
+#focusInspector :is(.focus-ink,.focus-number):focus-within{outline:2px solid var(--fs-accent);outline-offset:1px}
  #focusInspector .focus-swatches{display:flex;justify-content:space-between;align-items:center;gap:4px;padding:0 5px 21px;border-bottom:1px solid var(--fs-surface-outline)}
  #focusInspector .focus-swatches button{flex:0 1 23px;aspect-ratio:1;height:auto;min-height:0;border-radius:100%;background:var(--tone);padding:0}
  #focusInspector .focus-swatches button:is(:hover,[aria-pressed=true]){box-shadow:0 0 0 3px var(--fs-inspector-bg),0 0 0 5px var(--tone)}

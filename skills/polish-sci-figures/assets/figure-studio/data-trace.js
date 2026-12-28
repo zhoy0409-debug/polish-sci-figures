@@ -45,7 +45,7 @@ const StudioDataTrace=(()=>{
   if(!sa||!sb||sa.edited||sb.edited||!sa.sha256||sa.sha256!==sb.sha256||sa.kind!==sb.kind||sa.sheet!==sb.sheet||sa.headerRow!==sb.headerRow)return false;
   return same(sa.choices,sb.choices)&&same(sa.mapping,sb.mapping)&&same(ma.original,mb.original);
  }
- function recordIndex(svg,asset){
+ function recordIndex(svg,asset,vi=Number(svg?.dataset?.variant)){
   const map=mapping(asset);
   if(!map||!svg||!asset.recipe)return null;
   const rows=asset.table.rows,lookup=new Map(),marks=[],byNode=new Map();
@@ -93,7 +93,7 @@ const StudioDataTrace=(()=>{
     if(record&&valid(record.recordRows))add(lookup.get(record.id),record.recordRows,true);
    }
   }
-  const native=read('studio-category-groups'),variant=asset.variants?.[Number(svg.dataset.variant)]?.name;
+  const native=read('studio-category-groups'),variant=asset.variants?.[vi]?.name;
   const group=rows[0].indexOf(asset.recipe.group),value=rows[0].indexOf(asset.recipe.value);
   if(native?.version===1&&['estimation_graphic','raw_points_estimate_ci'].includes(variant)&&
      asset.recipe.design==='independent'&&group>=0&&value>=0&&Array.isArray(native.axes)){

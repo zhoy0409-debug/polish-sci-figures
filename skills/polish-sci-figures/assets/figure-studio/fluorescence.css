@@ -37,6 +37,11 @@
 #fluorescenceDialog .fl-meta a{color:var(--fs-accent-text);font-size:12px}
 #fluorescenceDialog .fl-source button,#fluorescenceDialog .fl-channel button,#fluorescenceDialog .fl-group button{min-height:25px;padding:3px 8px;font-size:12px}
 #fluorescenceDialog .fl-display{margin-top:12px;display:grid;gap:6px}
+#fluorescenceDialog .fl-calibration{scroll-margin-block:10px}
+#fluoBarScope{margin-top:6px;background:var(--fs-surface-0);padding:5px 8px;border-radius:7px}
+#fluoBarScope small{flex:1 1 130px}
+#fluoBarScope button{min-height:28px;padding:4px 8px;font-size:12px}
+#fluorescenceDialog .fl-title-hint{color:var(--fs-accent-text)}
 #fluorescenceDialog .fl-feedback{flex:1}
 #fluorescenceDialog .fl-feedback p{font-weight:bold;color:var(--fs-accent-text)}
 #fluorescenceDialog .fl-feedback .fl-error,#fluorescenceDialog .fl-alert{color:var(--fs-error);white-space:pre-line;overflow-wrap:anywhere}

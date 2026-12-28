@@ -147,10 +147,32 @@
     const stretch=(Math.hypot(a+d,b-c)+Math.hypot(a-d,b+c))/2;
     return stretch>0&&Number.isFinite(stretch)&&Math.abs(a*d-b*c)>1e-16?72/stretch:null;
   }
+  function fluorescenceChecks(panels,issue){
+    const channels=new Map();
+    for(const {id,fluorescence:f} of panels){
+      if(!f)continue;
+      if(f.review){
+        const target=f.text?{panel:id,variant:0,key:'e2'}:{panel:id};
+        issue('field-title',{id,target},'来源为「'+f.full+'」，图中标题'+(f.text?'为「'+f.text+'」':'为空或已隐藏')+'。请核对视野和通道。手动标题已保留。',
+          'Source: '+f.full+'. '+(f.text?'Title: '+f.text+'.':'The title is hidden or empty.')+' Check the field and channel. Manual edits are preserved.',{severity:'review'});
+      }
+      if(!f.filter)continue;
+      // Compare the effective linear filters, not the names of presets or
+      // source files. Different acquisition batches need not share a window.
+      const key=JSON.stringify([f.batch,f.channel]),previous=channels.get(key);
+      const values=[...f.filter.slopes,f.filter.intercept],target={panel:id,variant:0,key:'e1'};
+      if(!previous){channels.set(key,{values,target,full:f.full});continue;}
+      if(values.some((value,i)=>Math.abs(value-previous.values[i])>1e-9)){
+        issue('channel-display',{id,target},previous.full+' 与 '+f.full+' 在画布上的调色设置不同。请核对同通道图像是否适合直接比较。',
+          previous.full+' and '+f.full+' have different display adjustments. Confirm that the same-channel images are comparable.',{related:previous.target,severity:'review'});
+      }
+    }
+  }
   function scientificChecks(manifest,add,coverage){
     const panels=manifest.panels||[],colors=new Map(),names=new Map();
     let groups=0,marks=0,checkedN=0,recordedN=0,annotations=0;
     const issue=(code,item,zh,en,extra={})=>add(code,item,zh,{english:en,severity:'warning',...extra});
+    fluorescenceChecks(panels,issue);
     const normal=s=>s.trim().replace(/\s+/g,' ');
     for(const panel of panels){
       const item={id:panel.id,target:{panel:panel.id}},bound=panel.bound&&!panel.stale;
@@ -162,7 +184,10 @@
       }
       if(panel.reflowPending)issue('pending-layout',item,'排版更新尚未完成，请在图形重排后再次检查。','Layout is still updating. Review again after reflow.');
       if(panel.draft)issue('data-draft',item,'数据表有未应用的修改。本次检查使用画布上已确认的数据，请先应用或撤销草稿。','The table has pending edits. This review uses committed data. Apply or discard the draft.');
+      if(panel.contrastConflict)issue('contrast-conflict',item,'工程中的组序或参照记录不一致。请在原表核对比较方向后重新生成图形。','The saved group order or reference conflicts with the analysis. Verify the direction against the source and regenerate the plot.');
+      else if(panel.pairMismatch)issue('pair-direction',item,'配对图横轴与记录的条件顺序不一致。请核对左、右条件和差值方向，必要时从原表重新生成。','The paired axis differs from the recorded condition order. Check both labels and the right-minus-left direction. Regenerate from the source if needed.');
       if(panel.linkChanged)issue('linked-data',item,'关联小图使用的表格内容不一致，请核对数据来源。','Linked panels have different table content. Check their sources.');
+      if(panel.displacedPoints>0)issue('displaced-points',item,panel.displacedPoints+' 个样本点有手动位移，导出前请恢复原始位置。',panel.displacedPoints+' sample point(s) have manual position overrides. Restore their positions before export.');
       if(panel.fieldConflict)issue('field-calibration',item,panel.fieldConflict+' · 同一视野标定不一致。请核对图像实际宽度后再导出。',panel.fieldConflict+' · Conflicting field calibration. Verify the source width before exporting.');
       if(panel.scaleWarning)issue('scale-unavailable',item,'原图比例尺无法绘制，请检查标定和裁剪范围。','A source bar cannot be rendered. Check calibration and crop bounds.');
       if(panel.annotationRequested){
@@ -426,6 +451,15 @@
       const panel=panelInfo.get(frame.getAttribute('data-panel'));
       if(!panel)continue;
       panel.scaleWarning=frame.hasAttribute('data-scale-warning');
+      if(panel.pairOrder){
+        const axis=frame.querySelector('g[id$="axes_1"]');
+        const ticks=[...axis?.querySelectorAll('g[id*="xtick_"]')||[]];
+        const clean=text=>String(text).replace(/\s+/g,'');
+        // Resolve both ticks of the known categorical axis, including wrapped labels.
+        if(ticks.length===2)panel.pairMismatch=ticks.some((tick,i)=>
+          clean([...tick.querySelectorAll('text')].filter(n=>styleOf(n).display!=='none'&&styleOf(n).visibility!=='hidden').map(n=>n.textContent).join(''))!==clean(panel.pairOrder[i]));
+        delete panel.pairOrder;
+      }
       if(!validateGroups||!panel.binding?.groups?.length)continue;
       const names=panel.binding.groups.map(g=>g.name);
       const matches=[];

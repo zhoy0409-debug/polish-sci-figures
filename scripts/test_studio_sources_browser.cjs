@@ -24,6 +24,29 @@ const tables=x=>x.state.order.map(k=>x.project.panels.find(p=>p.id===k).table);
   page.setDefaultTimeout(30000);
   await page.goto(H.localUrl(process.argv[2]));await page.waitForFunction(()=>!document.body.inert);
   await page.locator('#language').selectOption('zh-CN');
+  // Reusing a continuous declaration on event codes must not render a mean
+  // comparison. Exercise the visible correction path without a test-only API.
+  let renders=0;
+  const countRender=r=>{if(new URL(r.url()).pathname==='/api/render')renders++;};
+  page.on('request',countRender);
+  await page.locator('#startDiscovery').click();
+  const table=['group\tunit\tvalue',...['0','0.0','1','0','1.0','0','1e0','1'].map((x,i)=>
+      [i<4?'Control':'Treatment','S'+i,x].join('\t'))].join('\n');
+  await page.locator('#discoveryData').fill(table);
+  await page.locator('#discoveryRead').click();
+  for(const index of [0,0,0,0,0])await page.locator('#sheetPreview .sheet-options button').nth(index).click();
+  await page.locator('#sheetConfirmRoles').click();
+  await page.locator('#sheetRecommend').click();
+  await page.locator('#sheetReviewOutcome').waitFor();
+  assert.match(await page.locator('#sheetPreview').innerText(),/0\/1/);
+  assert.equal(await page.locator('.discovery-card,#sheetPreview .sheet-tiles button').count(),0);
+  assert.equal(renders,0);
+  await page.locator('#sheetReviewOutcome').click();
+  await page.locator('#sheetPreview .sheet-options button').first().waitFor();
+  assert.equal(await page.locator('#discovery-outcome_type').inputValue(),'');
+  page.off('request',countRender);
+  await page.reload();await page.waitForFunction(()=>!document.body.inert);
+  console.log('PASS 0/1 events cannot use continuous discovery, no rendering, visible correction action');
   await H.loadProject(page,original);await data();
   await links.click();await page.selectOption('#linkedChartType','1');
   await page.click('#addLinkedChart');await box.waitFor({state:'hidden'});

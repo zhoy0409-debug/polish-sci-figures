@@ -31,6 +31,43 @@ const filter=process.argv.find(value=>value.startsWith('--filter='))?.slice(9);l
    f.remount(f.ui.snapshot());assert.equal(f.field('reference_group').value,'Treatment');
   }finally{f.close();}
  });
+ await test('a conflicting saved reference requires an explicit new choice and survives a language switch',async()=>{
+  const f=fixture();try{
+   Object.assign(f.context,{rows,provenance:'user-data',contrastConflict:true,declarations:{data_level:'raw',design:'independent',outcome_type:'continuous',technical_replicates:'no',nesting:'none',reference_group:'Treatment',unit_confirmed:true}});
+   f.ui.open();
+   assert.equal(f.field('reference_group').value,'');
+   assert.equal(f.ui.snapshot().declarations.unit_confirmed,false);
+   f.remount(f.ui.snapshot());assert.equal(f.field('reference_group').value,'');
+   f.field('reference_group').value='Treatment';f.event(f.field('reference_group'));
+   assert.equal(f.ui.snapshot().declarations.reference_group,'Treatment');
+   assert.equal(f.field('unit_confirmed').checked,false);
+  }finally{f.close();}
+ });
+ await test('wide paired tables swap the mapped columns and the displayed sign together',async()=>{
+  const f=fixture();try{
+   f.doc.body.classList.add('studio-drawers');f.doc.querySelector('main').innerHTML='<div id="viewport"></div>';
+   f.ui.open();f.ui.loadInput({text:'unit,pre,post\nA,2,5\nB,0,7\nC,4,5'});
+   for(const index of [0,1,0,0,0])f.doc.querySelectorAll('.sheet-options button')[index].click();
+   const delta=()=>f.doc.querySelector('.pair-table tr:nth-child(2) td:nth-child(4)').textContent;
+   assert.equal(delta(),'+3');
+   f.doc.querySelector('.pair-controls button').click();
+   assert.equal(delta(),'-3');
+   assert.deepEqual([f.ui.snapshot().declarations.roles.before,f.ui.snapshot().declarations.roles.after],['post','pre']);
+  }finally{f.close();}
+ });
+ await test('offline paired previews keep the real condition names and reject stale chart labels',async()=>{
+  const offline=require('../skills/polish-sci-figures/assets/figure-studio/discovery-offline.js');
+  const paired={rows:[['unit','Placebo','Drug'],['A','3','0'],['B','4','1'],['C','2','5']],
+   declarations:{data_level:'raw',design:'paired',outcome_type:'continuous',technical_replicates:'no',nesting:'none',unit_confirmed:true}};
+  paired.declarations.roles={unit:'unit',before:'Placebo',after:'Drug'};
+  const choices=Core.discover(paired,registry).candidates;
+  const delta=choices.find(c=>c.chart_id==='compare_paired_change'),preview=await offline.render(delta);
+  assert.match(preview.variants[0].svg,/Drug − Placebo/);
+  assert.equal(offline.canReuse(preview,delta),true);
+  const renamed=copy(delta);renamed.rendering.recipe.pair_labels=['T0','T4'];
+  assert.equal(offline.canReuse(preview,renamed),false);
+  assert.match((await offline.render(renamed)).variants[0].svg,/T4 − T0/);
+ });
  await test('requested effect is identical in tile, preview and commit when a renderer defaults to raw points',async()=>{
   const f=fixture();try{
    const render=f.api.render;

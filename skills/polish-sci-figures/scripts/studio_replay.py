@@ -113,17 +113,83 @@ def replay(payload):
     return results
 
 
-def source_changes(original, rows, indices=None, *, show_values=False):
-    """Compare positions in the reviewed import, without inferring sample identity."""
+def source_key(asset, header, discovery=None):
+    """Use a saved role binding, never a lucky unique column or a row number."""
+    recipe = asset.get("recipe") or {}
+    if discovery:
+        declared = discovery.get("declarations") or {}
+        roles = declared.get("roles") or {}
+        if declared.get("unit_confirmed") is not True or not isinstance(roles, dict):
+            return ()
+        design = declared.get("design")
+        names = [roles.get("unit")]
+        if design == "paired" and not (roles.get("before") and roles.get("after")):
+            names.append(roles.get("group"))
+        elif design == "repeated":
+            names.append(roles.get("time"))
+        elif design not in ("independent", "paired"):
+            return ()
+    elif recipe.get("design") in ("independent", "paired"):
+        names = [recipe.get("subject")]
+        if recipe["design"] == "paired":
+            names.append(recipe.get("group"))
+    elif recipe.get("family") == "timecourse":
+        names = [recipe.get("unit"), recipe.get("time")]
+    else:
+        return ()
+    if any(not isinstance(k, str) or not k.strip() or k not in header for k in names) or len(set(names)) != len(names):
+        return ()
+    return tuple(header.index(k) for k in names)
+
+
+def keyed_records(rows, columns):
+    """Both snapshots must have complete, unique identities. Preserve leading zeros."""
+    if not columns:
+        return None
+    records = {}
+    for number, row in enumerate(rows[1:], 1):
+        if len(row) != len(rows[0]):
+            return None
+        key = tuple(row[i] for i in columns)
+        if any(not isinstance(v, str) or not v.strip() or v != v.strip() for v in key) or key in records:
+            return None
+        records[key] = (number, row)
+    return records
+
+
+def source_changes(original, rows, indices=None, *, show_values=False, key_columns=()):
+    """Align verified keys first. Otherwise only compare imported positions."""
     if original[0] != rows[0]:
         return {"difference": "headers"}
-    if len(original) != len(rows):
-        return {"difference": "row_count", "source_rows": len(rows)-1, "embedded_rows": len(original)-1}
-    if Counter(map(tuple, original[1:])) == Counter(map(tuple, rows[1:])):
-        return {"difference": "row_order"}
+    old = keyed_records(original, key_columns)
+    new = keyed_records(rows, key_columns)
+    if old is not None and new is not None:
+        retained = [key for key in new if key in old]
+        def unmatched(left, right):
+            items = []
+            for key in left:
+                if key not in right:
+                    items.append({"record": left[key][0], **({"key": list(key)} if show_values else {})})
+                    if len(items) == 8:
+                        break
+            return items
+        details = {"matching": "key", "matched_records": len(retained),
+                   "key_columns": [1+(indices[i] if indices else i) for i in key_columns],
+                   "reordered": retained != [key for key in old if key in new],
+                   "added_count": len(new)-len(retained), "removed_count": len(old)-len(retained),
+                   "added_records": unmatched(new, old), "removed_records": unmatched(old, new)}
+        pairs = ((new[k][0], old[k][0], old[k][1], new[k][1], k) for k in retained)
+    else:
+        if len(original) != len(rows):
+            return {"difference": "row_count", "matching": "position",
+                    "source_rows": len(rows)-1, "embedded_rows": len(original)-1}
+        if Counter(map(tuple, original[1:])) == Counter(map(tuple, rows[1:])):
+            return {"difference": "row_order", "matching": "position"}
+        details = {"matching": "position"}
+        pairs = ((i, i, a, b, None) for i, (a, b) in enumerate(zip(original[1:], rows[1:]), 1))
     count = 0
     examples = []
-    for record, (before, after) in enumerate(zip(original[1:], rows[1:]), 1):
+    for record, previous, before, after, key in pairs:
         if len(before) != len(after):
             return {"difference": "row_width"}
         for col, (a, b) in enumerate(zip(before, after)):
@@ -132,10 +198,15 @@ def source_changes(original, rows, indices=None, *, show_values=False):
             count += 1
             if len(examples) < 8:
                 item = {"record": record, "source_column": 1 + (indices[col] if indices else col)}
+                if record != previous:
+                    item["embedded_record"] = previous
                 if show_values:
                     item.update(field=rows[0][col], embedded=a, supplied=b)
+                    if key is not None:
+                        item["key"] = list(key)
                 examples.append(item)
-    return {"difference": "cells", "changed_cell_count": count, "positions": examples}
+    kind = "cells" if count else "membership" if details.get("added_count") or details.get("removed_count") else "row_order"
+    return {**details, "difference": kind, "changed_cell_count": count, "positions": examples}
 
 
 def describe_changes(check):
@@ -144,15 +215,29 @@ def describe_changes(check):
         return "Same rows in a different order. Review group order and sample links."
     if kind == "row_count":
         return f"Data records: {check['embedded_rows']} embedded, {check['source_rows']} supplied."
-    if kind != "cells":
+    if kind not in ("cells", "membership"):
         return "Review the table structure."
+    if check["matching"] == "key":
+        order = " Order also changed." if check["reordered"] else ""
+        lead = (f"Matched {check['matched_records']} by unique key.{order} "
+                f"Added {check['added_count']}, removed {check['removed_count']}.")
+        for field, label in (("added_records", "New"), ("removed_records", "Missing")):
+            if check[field]:
+                lead += f" {label} records: " + ", ".join(
+                    str(r["record"]) + (f" {r['key']!r}" if "key" in r else "") for r in check[field]) + "."
+    else:
+        lead = "No complete unique key. Positions only, not matched samples."
     locations = []
     for cell in check["positions"]:
         label = f"record {cell['record']}, column {cell['source_column']}"
+        if "embedded_record" in cell:
+            label += f" (previous record {cell['embedded_record']})"
+        if "key" in cell:
+            label += f" key {cell['key']!r}"
         if "field" in cell:
             label += f" ({cell['field']!r}) {cell['embedded']!r} -> {cell['supplied']!r}"
         locations.append(label)
-    return (f"Changed cells by position in the imported data (header excluded): "
+    return (f"{lead} Changed cells (header excluded): "
             f"{check['changed_cell_count']}. " + ", ".join(locations))
 
 
@@ -192,7 +277,8 @@ def check_external(payload, path, *, show_values=False):
                     check["rows_match"] = rows == original
                     check["status"] = ("matched" if same_file else "file_changed") if rows == original else "changed"
                     if rows != original:
-                        check.update(source_changes(original, rows, show_values=show_values))
+                        check.update(source_changes(original, rows, show_values=show_values,
+                                                    key_columns=source_key(asset, original[0])))
             except (OSError, ValueError, TypeError, IndexError):
                 check["status"] = "blocked"
             continue
@@ -230,7 +316,8 @@ def check_external(payload, path, *, show_values=False):
                 rows = [targets, *([row[i] for i in indices] for row in rows[1:])]
             discovery = asset.get("discovery") or {}
             original = table["rows"]
-            if discovery.get("tableKey") == table.get("sha256") and discovery.get("sourceRows"):
+            use_discovery = discovery.get("tableKey") == table.get("sha256") and discovery.get("sourceRows")
+            if use_discovery:
                 original = discovery["sourceRows"]
             if not original or original[0] != rows[0] or src.get("rowsSha256") != digest(original):
                 raise ValueError("Inconsistent source or headers.")
@@ -240,7 +327,8 @@ def check_external(payload, path, *, show_values=False):
             if rows != original:
                 check["status"] = "changed"
                 check.update(source_changes(original, rows, indices if mapped is not None else None,
-                                            show_values=show_values))
+                                            show_values=show_values,
+                                            key_columns=source_key(asset, original[0], discovery if use_discovery else None)))
             else:
                 check["status"] = "matched" if same_file else "file_changed"
         except (ValueError, KeyError, AttributeError, TypeError, IndexError, ArithmeticError, OSError):

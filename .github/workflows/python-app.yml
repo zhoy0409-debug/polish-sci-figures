@@ -492,6 +492,7 @@ jobs:
           node scripts/test_studio_task_paths.cjs .cache/selection-checks/starter.html
           node scripts/test_studio_focus_inspector_browser.cjs .cache/selection-checks/starter.html .cache/selection-checks/inspector
           node scripts/test_studio_sample_workflow_browser.cjs .cache/selection-checks/starter.html .cache/selection-checks/sample
+          node scripts/test_studio_sample_integrity_browser.cjs .cache/selection-checks/starter.html .cache/selection-checks/integrity
           node scripts/test_studio_review_export_browser.cjs .cache/selection-checks/starter.html .cache/selection-checks/review-export
           node scripts/test_studio_bound_results_browser.cjs "file://$GITHUB_WORKSPACE/.cache/selection-checks/starter.html"
           node scripts/test_studio_feedback_five_browser.cjs "file://$GITHUB_WORKSPACE/.cache/selection-checks/starter.html" .cache/selection-checks/feedback

@@ -10,11 +10,15 @@
     'text-contrast':['文字对比度偏低','Low contrast'],'thin-line':['线条偏细','Thin line'],'notation':['科学记号','Scientific notation'],
     'mixed-fonts':['字体不统一','Mixed fonts'],'color-merge':['颜色难以区分','Colour separation'],'text-clipped':['文字被裁切','Clipped text'],
     'stale-statistics':['统计记录已过期','Stale statistics'],'invalid-interval':['置信区间无效','Invalid interval'],'invalid-p':['P 值无效','Invalid P value'],
+    'contrast-conflict':['比较方向冲突','Conflicting contrast'],'pair-direction':['配对条件与横轴不符','Paired axis mismatch'],
     'group-label':['分组名称','Group label'],'group-colour':['分组颜色','Group colours'],'sample-size':['样本量','Sample size'],
     'unit-review':['核对实验单位','Check experimental units'],
     'sample-label':['图中样本量','Displayed sample size'],'missing-annotation':['统计标注','Statistical annotation'],
     'data-draft':['数据草稿','Data draft'],'linked-data':['关联数据','Linked data'],'image-dpi':['图像分辨率','Image resolution'],
+    'displaced-points':['样本点位置偏移','Displaced sample points'],
     'field-calibration':['同视野标定冲突','Conflicting field calibration'],
+    'field-title':['核对视野与通道标题','Check field and channel title'],
+    'channel-display':['同通道调色差异','Channel display mismatch'],
     'scale-unavailable':['比例尺或放大图','Scale bar or inset'],'pending-layout':['排版待更新','Layout pending']
   };
   function issueMessage(issue,t){const english={
@@ -50,7 +54,7 @@
   function reviewSummary(report,proof=null,blocked=false){
     const manual=report?.manualReview||[],limits=report?.coverage?.filter(needsReview)||[];
     const confirmed=limits.reduce((n,item,index)=>n+Number(!!manual[index]?.confirmed),0);
-    const blocking=report?.issues?.filter(i=>['data-draft','stale-statistics','linked-data','field-calibration'].includes(i.code)).length||0;
+    const blocking=report?.issues?.filter(i=>['displaced-points','data-draft','stale-statistics','linked-data','field-calibration'].includes(i.code)).length||0;
     return {
       automatic:report?report.summary.issues:null,
       blocking:report?Math.max(Number(!!blocked),blocking):null,
@@ -385,6 +389,9 @@
         button.onclick=()=>{
           if(!current(reportIdentity))return say(t('图形已变化，请重新检查','Figure changed. Run review again.'));
           if(previewSession)return say(t('请先保留或取消预览。','Keep or cancel the preview first.'));
+          if(item.dataset.issue==='displaced-points'&&host.reviewEvidence){
+            closePanel();host.reviewEvidence(target.panel);return;
+          }
           if(item.dataset.issue==='field-calibration'){
             closePanel();target={...target,fieldCalibration:true};
           }
@@ -411,7 +418,7 @@
           }
           item.dataset.issue=issue.code;
           item.append(node('strong',place?place+' · '+title:title),node('p',issueMessage(issue,t)));
-          if(target)jump(item,target,issue.code==='field-calibration'?t('核对标定','Check calibration'):t('定位','Locate'));
+          if(target)jump(item,target,issue.code==='displaced-points'?t('核对位置','Check positions'):issue.code==='field-calibration'?t('核对标定','Check calibration'):t('定位','Locate'));
           if(issue.cell&&target?.panel&&host.locateCell){
             const jumpCell=node('button',t('查看冲突单元格','Show affected cells'));
             jumpCell.onclick=()=>attempt(()=>{

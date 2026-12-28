@@ -316,8 +316,20 @@ def format_p_value(p: float) -> str:
     return f"{p:.3f}"
 
 
+BOOTSTRAP_ORDER = "unit-id-v1"
+
+
+def _resampling_arrays(work, group, value, order, subject, bootstrap_order):
+    """Only change the resampling frame. Plotted records retain their original row anchors."""
+    if bootstrap_order == BOOTSTRAP_ORDER:
+        work = work.sort_values(subject, kind="stable", key=lambda ids: ids.astype(str))
+    return [work.loc[work[group].astype(str) == g, value].to_numpy(float) for g in order]
+
+
 def analyse(df: pd.DataFrame, group: str, value: str, order: list[str], design: str,
-            subject: str | None) -> tuple[dict, pd.DataFrame]:
+            subject: str | None, bootstrap_order: str | None = BOOTSTRAP_ORDER) -> tuple[dict, pd.DataFrame]:
+    if bootstrap_order not in (None, BOOTSTRAP_ORDER):
+        raise ValueError("Unknown bootstrap ordering. Check the saved analysis recipe.")
     if len(order) != len(set(order)):
         raise ValueError("Each group must appear exactly once.")
     if not subject:
@@ -337,6 +349,8 @@ def analyse(df: pd.DataFrame, group: str, value: str, order: list[str], design: 
         raise ValueError("The biological experimental-unit column contains missing IDs.")
     if not np.isfinite(work[value].to_numpy(float)).all():
         raise ValueError("The outcome column contains infinite values; resolve them before analysis.")
+    if len(work) and work[value].isin([0, 1]).all():
+        raise ValueError("Only 0/1 outcomes observed. Check the column or choose a binary analysis instead of continuous comparisons.")
     dropped = before - len(work)
     arrays = [work.loc[work[group].astype(str) == g, value].to_numpy(float) for g in order]
     if any(len(x) < 3 for x in arrays):
@@ -369,11 +383,16 @@ def analyse(df: pd.DataFrame, group: str, value: str, order: list[str], design: 
         "assumption_diagnostics": diagnostics,
         "limitations": [],
     }
+    if bootstrap_order:
+        result["bootstrap_order"] = bootstrap_order
+        result["experimental_unit_column"] = subject
+    if design == "independent":
+        samples = _resampling_arrays(work, group, value, order, subject, bootstrap_order)
     if len(order) == 2 and design == "independent":
         a, b = arrays
         diff = float(np.mean(b) - np.mean(a))
         ci_low, ci_high, welch_df = welch_difference_ci(a, b)
-        boot = bootstrap_mean_difference(a, b)
+        boot = bootstrap_mean_difference(*samples)
         t = stats.ttest_ind(b, a, equal_var=False, nan_policy="omit")
         mw = stats.mannwhitneyu(b, a, alternative="two-sided")
         result["primary_estimand"] = {"name": f"mean({order[1]}) - mean({order[0]})", "estimate": diff,
@@ -398,6 +417,9 @@ def analyse(df: pd.DataFrame, group: str, value: str, order: list[str], design: 
         if missing_cols:
             raise ValueError(f"Paired groups missing from subject table: {missing_cols}")
         complete = pivot[order].dropna()
+        if bootstrap_order:
+            # Sort complete pairs as a unit, never the two measurements separately.
+            complete = complete.sort_index(kind="stable", key=lambda ids: ids.astype(str))
         if len(complete) < 3:
             raise ValueError("Paired inference needs at least three complete pairs.")
         diffs = complete[order[1]].to_numpy() - complete[order[0]].to_numpy()
@@ -424,8 +446,8 @@ def analyse(df: pd.DataFrame, group: str, value: str, order: list[str], design: 
         result["primary_estimand"] = {
             "name": "group means with 95% t confidence intervals",
             "groups": {g: {"mean": float(np.mean(x)), "ci95": list(mean_ci(x)),
-                            "bootstrap_ci95_sensitivity": list(bootstrap_ci(x))}
-                       for g, x in zip(order, arrays)},
+                            "bootstrap_ci95_sensitivity": list(bootstrap_ci(sample))}
+                       for g, x, sample in zip(order, arrays, samples)},
         }
         result["primary_test"] = {"name": "Welch one-way ANOVA", "statistic": f_value,
                                    "p_value": p_value, "df1": df1, "df2": df2}
@@ -541,7 +563,9 @@ def embed_category_metadata(svg: str, fig) -> str:
 def plot_estimation_graphic(work: pd.DataFrame, group: str, value: str, order: list[str],
                             colors: list[str], ylabel: str, analysis: dict):
     arrays = [work.loc[work[group].astype(str) == g, value].to_numpy(float) for g in order]
-    boot = bootstrap_mean_difference(arrays[0], arrays[1])
+    samples = _resampling_arrays(work, group, value, order, analysis.get("experimental_unit_column"),
+                                 analysis.get("bootstrap_order"))
+    boot = bootstrap_mean_difference(*samples)
     fig = plt.figure(figsize=FIGSIZE)
     grid = fig.add_gridspec(1, 2, left=0.17, right=0.96, bottom=0.20, top=0.82,
                             width_ratios=[1.35, 1.0], wspace=0.42)
@@ -826,17 +850,18 @@ def make_gallery(pngs: list[Path], output: Path) -> None:
 
 
 def generate(input_path: Path, group: str, value: str, design: str, outdir: Path,
-             subject: str | None = None, order_text: str | None = None,
+             subject: str | None = None, order_text: str | list[str] | None = None,
              palette_name: str = "zhoy_muted", colors_text: str | None = None,
              unit_label: str | None = None, font_requested: str = DEFAULT_FONT,
              outcome_type: str = "continuous", scope: str = "exploratory",
              show_p_value: bool = False, allow_font_fallback: bool = False,
-             sheet: str | int = 0) -> list[Path]:
+             sheet: str | int = 0, *, bootstrap_order: str | None = BOOTSTRAP_ORDER) -> list[Path]:
     df = read_table(input_path, sheet, text_columns=(group, subject))
     if group not in df or value not in df:
         raise ValueError(f"Expected columns '{group}' and '{value}'. Found: {list(df.columns)}")
     observed = [str(x) for x in df[group].dropna().drop_duplicates()]
-    order = [x.strip() for x in order_text.split(",")] if order_text else observed
+    order = (list(order_text) if isinstance(order_text, list) else
+             [x.strip() for x in order_text.split(",")] if order_text else observed)
     missing_groups = [x for x in order if x not in observed]
     if missing_groups:
         raise ValueError(f"Requested group order contains absent groups: {missing_groups}")
@@ -858,7 +883,7 @@ def generate(input_path: Path, group: str, value: str, design: str, outdir: Path
             "--allow-font-fallback was set. This output is not approved as a final submission file."
         )
     style(actual_font)
-    analysis, plotting_data = analyse(df, group, value, order, design, subject)
+    analysis, plotting_data = analyse(df, group, value, order, design, subject, bootstrap_order)
     analysis["experimental_unit_column"] = subject
     analysis["outcome_type"] = outcome_type
     analysis["scope"] = scope
@@ -946,6 +971,8 @@ def generate(input_path: Path, group: str, value: str, design: str, outdir: Path
         "note": "Recoloring must not change data, statistics, geometry, labels, or group order.",
     }
     recipe["source_sha256"] = analysis["source_sha256"]
+    if bootstrap_order:
+        recipe["bootstrap_order"] = bootstrap_order
     if "source_sheet" in analysis:
         recipe["source_sheet"] = analysis["source_sheet"]
         recipe["source_options"] = analysis["source_options"]
@@ -976,12 +1003,12 @@ def run_recolor(args) -> None:
     recipe = json.loads(recipe_path.read_text(encoding="utf-8"))
     source = checked_recipe_source(recipe_path, recipe)
     generate(source, recipe["group"], recipe["value"], recipe["design"],
-             Path(args.outdir), recipe.get("subject"), ",".join(recipe["order"]),
+             Path(args.outdir), recipe.get("subject"), recipe["order"],
              args.palette, args.colors, recipe.get("unit_label"), recipe.get("font", DEFAULT_FONT),
              recipe.get("outcome_type", "continuous"), recipe.get("scope", "exploratory"),
              recipe.get("show_p_value", False),
              args.allow_font_fallback or recipe.get("allow_font_fallback", False),
-             sheet=recipe_sheet(recipe))
+             sheet=recipe_sheet(recipe), bootstrap_order=recipe.get("bootstrap_order"))
     print(f"Recolored figures written to {Path(args.outdir).resolve()}")
 
 

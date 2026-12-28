@@ -254,7 +254,7 @@ const StudioPaperTools=(()=>{
     const read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem('studio-paper-'+key))??fallback;}catch{return fallback;}};
     const save=(key,v)=>{try{localStorage.setItem('studio-paper-'+key,JSON.stringify(v));return true;}catch{return false;}};
     let returnToReview=null;
-    function open(mode){
+    function open(mode,reference=null){
       if(mode==='paper'&&returnToReview)return returnToReview();
       let session=host.session();
       if(!session)return host.say(t('请先结束原图对照、编辑或计算。','Finish comparing, editing or computing first.'));
@@ -302,6 +302,29 @@ const StudioPaperTools=(()=>{
         preview.replaceChildren(toggle,svg);summary.replaceChildren(...notes.map(n=>el('div',n)));
         pending=next;apply.disabled=JSON.stringify(next)===JSON.stringify(base);
         say(apply.disabled?t('当前设置相同，无需应用。','Already matches.'):t('请核对预览。确认后可一次撤销。','Review the preview. Undo in one step.'));
+        if(mode==='batch'&&!apply.disabled){
+          const boundary=svg.getBoundingClientRect();
+          const wide=new Set();
+          for(const frame of svg.querySelectorAll('svg[data-panel]')){
+            const limit=frame.viewBox.baseVal.width;
+            if(!(limit>0))continue;
+            const scale=frame.getScreenCTM();
+            if(!scale)continue;
+            const width=limit*Math.hypot(scale.a,scale.b);
+            for(const n of frame.querySelectorAll('text')){
+              if(n.closest('defs,clipPath,mask')||!n.getClientRects().length)continue;
+              const r=n.getBoundingClientRect();
+              if(!r.width||!r.height)continue;
+              if(r.width>width+2||r.left<boundary.left-2||r.right>boundary.right+2){
+                wide.add(label(frame.dataset.panel));break;
+              }
+            }
+          }
+          if(wide.size){
+            status.dataset.error='true';
+            status.textContent=[...wide].join(', ')+' · '+t('文字可能超出图宽。请核对字号或增大输出宽度。','Text may overflow. Review the font size or increase output width.');
+          }
+        }
       }
       function protect(){
         const locked=ids.filter(session.locked);
@@ -422,6 +445,17 @@ const StudioPaperTools=(()=>{
         draw();
       }else if(mode==='batch'){
         foot.append(apply);
+        // The palette is a name-to-colour map only. External projects stay read-only.
+        const source=el('select');source.id='paperPaletteSource';
+        const sync=button(t('预览同名组配色','Preview matching colours'),previewPalette,'paperPalettePreview');
+        if(reference)opt(source,'',reference.label);
+        for(const id of ids)if(!session.locked(id))opt(source,id,panelName(id));
+        if(!reference&&ids.includes(session.selected[0])&&!session.locked(session.selected[0]))source.value=session.selected[0];
+        source.onchange=reset;
+        if(reference||ids.length>1){
+          side.append(field(t('配色来源','Colour source'),source),sync);
+          sync.disabled=!source.options.length;
+        }
         const text=el('textarea');text.id='paperInstructions';text.rows=4;text.maxLength=1000;
         const examples=t(['统一字体 Arial，字号 8 pt','排成 2 行 3 列，间距 8 pt','Control 蓝色，Treatment 红色','误差棒加粗','比例尺右下角'],['Font Arial, size 8 pt','Grid 2x3, gap 8 pt','Control blue, Treatment red','Thicker error bars','Scale bar bottom right']);
         text.placeholder=examples[0];text.oninput=reset;
@@ -443,6 +477,23 @@ const StudioPaperTools=(()=>{
           targets.clear();for(const id of selection)if(ids.includes(id)&&!session.locked(id))targets.add(id);redraw();
         }));
         side.append(choices);redraw();
+        function previewPalette(){
+          reset();
+          try{
+            const external=reference&&source.value==='';
+            const colors=external?reference.colors:session.palette(source.value);
+            if(!colors.length)throw Error(t('无法确认组名或组内颜色，请换一张来源图。','Choose a source with unambiguous group names and colours.'));
+            const chosen=ids.filter(id=>targets.has(id)&&id!==source.value);
+            if(!chosen.length)throw Error(t('请勾选要配色的其他小图。','Select another target panel.'));
+            const {next,stats}=session.batch({colors},chosen);
+            const notes=[t('仅同步同名组配色 · ','Matching group colours only · ')+source.selectedOptions[0].textContent];
+            for(const id of chosen){
+              const changed=stats.get(id)?.colors||[];
+              notes.push(panelName(id)+' · '+(changed.length?changed.map(([g,c])=>g+' '+c).join(' / '):t('相同或未匹配，保留原色','Same or unmatched, unchanged')));
+            }
+            render(next,notes);
+          }catch(e){showError(e);}
+        }
         const run=button(t('解析并预览','Preview changes'),()=>{
           reset();
           try{
@@ -475,6 +526,7 @@ const StudioPaperTools=(()=>{
         },'paperPreview');
         foot.insertBefore(run,apply);
         preview.append(el('p',t('预览只使用当前图表样式，未识别的指令会停止整次操作。','Preview affects the active variants only. Unrecognised input stops the entire operation.')));
+        if(reference)previewPalette();
       }else{
         body.classList.add('paper-list');
         const rows=[],list=el('div','','paper-assign'),data=read('order',[]);
@@ -631,6 +683,22 @@ const StudioPaperTools=(()=>{
               const message=item.kind==='image'?t('内嵌源图相同，核对是否有意复用。','Identical source image. Check intended reuse.'):
                 (item.kind==='style'?styleNames[item.name]:item.name)+' · '+item.from+' / '+item.to;
               audit.append(el('p',item.a+' ↔ '+item.b+' · '+message));
+            }
+            const canvas=results.find(x=>x.label===rows.find(r=>!r.payload)?.label);
+            if(canvas?.colors?.length)for(const other of results){
+              if(other===canvas||other.error||other.blocked)continue;
+              const palette=new Map(),ambiguous=new Set();
+              for(const [name,colour] of other.colors){
+                if(palette.has(name)&&palette.get(name)!==colour)ambiguous.add(name);
+                palette.set(name,colour);
+              }
+              const colors=[...palette].filter(([name])=>!ambiguous.has(name));
+              if(!colors.some(([name,c])=>canvas.colors.some(([g,ink])=>name===g&&c!==ink)))continue;
+              const b=button(t('预览将 '+other.label+' 的配色应用到当前画布','Preview '+other.label+' colours on this canvas'),()=>{
+                if(busy)return;
+                locate(null);if(suspended)open('batch',{label:other.label,colors});
+              });
+              b.dataset.paletteFrom=other.label;audit.append(b);
             }
             audit.append(el('p',t('按最终尺寸比较最常用的字体、字号和线宽。并列或只有一次时跳过。差异供核对，保留有意设计。另比对同名组颜色与相同源图，不识别变形后的近似图。','Compares modal font, size and stroke at final size. Ties and singletons are skipped. Review differences, including intended ones. Group colours and identical images are checked, not transformed near-duplicates.')));
             main.prepend(audit);

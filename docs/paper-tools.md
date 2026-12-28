@@ -4,7 +4,7 @@ author: a
 
 # 科研组图、批量修改与论文图集
 
-适用于 Figure Studio 0.13.0。可在顶部“项目”菜单或 Ctrl+K 功能检索中打开下列工具。已有工程可直接使用，编辑前建议保存原工程。
+适用于 Figure Studio 0.14.0。可在顶部“项目”菜单或 Ctrl+K 功能检索中打开下列工具。已有工程可直接使用，编辑前建议保存原工程。
 
 ## 科研组图模板
 
@@ -31,6 +31,8 @@ author: a
 最多在当前浏览器存储区保留 20 个样式。保存分组配色时包含组名，按名称精确匹配，不按出现顺序套用。不包含数据表、图像、统计结果、坐标轴取值范围和标定。无法匹配、锁定或不支持的项目保留原样。清理浏览器数据可能同时删除本机模板和样式。
 
 ## 批量修改指令
+
+在“配色来源”选择一张小图，点“预览同名组配色”，可直接比较修改前后。只按可核实的完整组名匹配，保留锁定或有数据草稿的小图。仅这次配色使用勾选范围，文字指令单独预览。图集检查发现配色不一致时，也可从其他工程预览统一当前画布的组色。来源工程中同组有多种颜色时跳过该组。请先确认同名组的研究含义相同，应用后可以一次撤销。
 
 选择整图或指定面板，输入下列任一示例并点“解析并预览”。确认前逐图核对更改数和未匹配项。未识别的指令、重复设置或不明确的面板编号会中止本次操作。
 
@@ -74,6 +76,8 @@ Open **Project** or use **Ctrl+K**. Use **Figure templates** to assign panels to
 In **Chart format painter**, select the desired attributes and open **Reuse across projects**. Save the style and pick it as a reference in another project. Colour settings include explicit group names. Use **Target thumbnails** and review the before and after views before applying.
 
 In **Batch commands**, try `Font Arial, size 8 pt, protect B and D`, `Control blue, Treatment red` or `Grid 2x3, gap 8 pt`. Commands are parsed locally. Check the target list and preview before applying.
+
+Select a colour source and choose **Preview matching colours**. Use the checkboxes for this preview. Typed commands run separately. After a collection review, preview colours from another figure on the current canvas. Check that matching labels represent the same groups. Ambiguous source colours, locks and pending edits are skipped. Other projects are read-only.
 
 Use **Paper figures** to order local projects, review each at its own size and save separate SVG, PNG or TIFF files. Review findings grouped by panel and category, with warnings first. Check the number of included projects and any rejected files. Run the checks again after changing format. Matching uses named groups and identical embedded image sources. Review every flag manually. A clean report cannot establish image originality or journal acceptance.
 

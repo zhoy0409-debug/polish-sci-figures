@@ -36,7 +36,8 @@ def render_sizes(path, recipe, analysis, variants, allowed_sizes=None):
     order = recipe['order']
     from table_input import recipe_sheet
     frame = wb.read_table(source, recipe_sheet(recipe), text_columns=(recipe['group'], recipe['subject']))
-    _, data = wb.analyse(frame, recipe['group'], recipe['value'], order, recipe['design'], recipe['subject'])
+    _, data = wb.analyse(frame, recipe['group'], recipe['value'], order, recipe['design'], recipe['subject'],
+                         recipe.get('bootstrap_order'))
     colors = wb.resolve_palette(recipe.get('palette', 'zhoy_muted'), recipe.get('colors'), len(order))
     ylabel = recipe['value'] + (f" ({recipe['unit_label']})" if recipe.get('unit_label') else '')
     outputs = []

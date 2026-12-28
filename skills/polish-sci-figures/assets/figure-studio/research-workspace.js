@@ -730,7 +730,7 @@ function mount(host){
       host.assertReady(ids);
       return records.filter(r=>picked.has(r.id)).map(r=>{
         const a=host.report(r.id)||{};
-        const analysis={};for(const key of ['design','primary_test','primary_estimand','multiplicity','experimental_unit_column','group_n','group_order','scope'])if(a[key]!=null)analysis[key]=a[key];
+        const analysis={};for(const key of ['design','primary_test','primary_estimand','multiplicity','experimental_unit_column','group_n','group_order','pair_labels','contrast','bootstrap_order','scope'])if(a[key]!=null)analysis[key]=a[key];
         if(r.annotation)analysis.annotation=r.annotation;
         const p=base.project.panels.find(p=>p.id===r.id);
         const extra=excel?{notes:notes.get(r.id)||'',unit:p.recipe?.subject||'',replication:replication(r),measures:host.measures(p)}:{};

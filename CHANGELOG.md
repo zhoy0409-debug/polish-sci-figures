@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.18.0 — Figure Studio 0.14.0
+
+- Keep arrow-key edits in the style inspector, support direct sizes and hex colours, and protect mapped observations from movement. Flag and restore displaced points in existing projects.
+- Preserve real paired condition labels and contrast direction. Recover verified reference groups from older recipes and keep group order stable across chart choices.
+- Reconcile source rows by unique identifiers while preserving file-change checks and private-value defaults. Check binary coding consistently at intake.
+- Expand generated fluorescence titles after grid reflow. Show per-field scale length exceptions and preserve source calibration.
+
+[Release notes](docs/release-notes-v1.18.0.md)
+
 ## v1.17.0 — Figure Studio 0.13.0
 
 - Keep chart selection and contrast direction stable across previews, row reordering and project round trips. Distinguish the primary mean-difference interval from bootstrap sensitivity results.

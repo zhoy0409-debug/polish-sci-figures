@@ -326,6 +326,57 @@
     if(slot<cols)return name;
     return slot%cols===0?sample:'';
   }
+  // Compact titles only identify panels while the original field/channel
+  // matrix survives. Derive the presentation from the current snapshot so
+  // earlier projects, previews, standalone exports and undo all agree.
+  function titleLayout(owner,state,onlyPanel=null){
+    const result=new Map(),groups=new Map();
+    if(!owner?.fluorescence)return result;
+    const refs=new Map(owner.panels.map(p=>[p.id,p.analysis?.fluorescence]));
+    for(const [index,id] of state.order.entries()){
+      const ref=refs.get(id),batch=owner.fluorescence.batches[ref?.batch];
+      if(!ref||!batch)continue;
+      const p=state.panels[id],edit=p.edits?.[0]?.e2,offset=p.frameOffset;
+      const place=state.grid?.places?.[id]||{row:Math.floor(index/state.columns),col:index%state.columns,rs:1,cs:1};
+      const cols=batch.channels.length+Number(batch.merged);
+      const full=panelTitle(ref.sample,ref.channel,ref.slot,cols,false);
+      const original=panelTitle(ref.sample,ref.channel,ref.slot,cols,batch.columnLabels);
+      const manual=typeof edit?.text==='string'||!!edit?.['rich-text']||edit?.hidden==='true';
+      const text=edit?.hidden==='true'?'':edit?.text??edit?.['rich-text']?.text??original;
+      const sep=text.slice(ref.sample.length,text.length-(ref.channel||'Merge').length);
+      const complete=text===full||text.startsWith(ref.sample)&&text.endsWith(ref.channel||'Merge')&&/^[\s·/|:：.‐–—_-]+$/.test(sep);
+      const shifted=!!(offset?.x||offset?.y);
+      if(!groups.has(batch))groups.set(batch,[]);
+      groups.get(batch).push({ref,id,cols,place,original,full,manual,text,complete,shifted});
+    }
+    for(const [batch,items] of groups){
+      items.sort((a,b)=>a.ref.slot-b.ref.slot);
+      const {cols,place:start}=items[0];
+      const compact=!!batch.columnLabels&&!onlyPanel&&items.length===cols*batch.crops.length&&
+        items.every(({ref,place,shifted,original,text,complete},i)=>ref.slot===i&&!shifted&&
+          place.rs===1&&place.cs===1&&place.row===start.row+Math.floor(i/cols)&&place.col===start.col+i%cols&&
+          (!original||original===text||complete));
+      for(const {id,ref,full,original,manual,text,complete} of items){
+        const expanded=!!batch.columnLabels&&!compact;
+        result.set(id,{full,expanded,replace:expanded&&!manual&&original!==full,
+          review:manual&&!complete&&(!compact||text!==original),text,
+          batch:ref.batch,channel:ref.channel||'Merge'});
+      }
+    }
+    return result;
+  }
+  function renderTitle(svg,plan){
+    if(!plan?.replace)return;
+    const title=svg.querySelector('text[data-key="e2"]');if(!title)return;
+    title.textContent=plan.full;
+    // A compact label may have been much shorter. Fit the generated text
+    // within the original 360 pt panel, without modifying the source SVG.
+    const ctx=document.createElement('canvas').getContext('2d');
+    const size=parseFloat(title.style.fontSize||title.getAttribute('font-size'))||18;
+    ctx.font=(title.style.fontWeight||title.getAttribute('font-weight')||'bold')+' '+size+'px '+(title.style.fontFamily||title.getAttribute('font-family')||'Arial');
+    const width=ctx.measureText(plan.full).width;
+    if(width>348)title.style.fontSize=size*348/width+'px';
+  }
   function titlePlan(ref,sample,channel,p,caption=null){
     const text=p.edits?.[0]?.e2?.text;
     if(typeof text!=='string'||p.edits[0].e2.hidden==='true')return null;
@@ -611,9 +662,18 @@
       const mono=input(display,t('单通道用灰度，合并图保留伪彩','Grayscale single channels, colour merge'),'checkbox',false,'fluoMono');
       const columnLabels=input(display,t('精简标题 · 首行标通道，首列标视野','Compact labels · channels on top, fields in the first column'),'checkbox',false,'fluoColumnLabels');
       const clipping=input(display,t('仅预览 · 标出显示范围外的像素','Preview only · highlight out-of-range pixels'),'checkbox',false,'fluoClip');
-      const calibration=node('div',display,null,'fl-line');
-      const manual=input(calibration,t('补充标定（μm/像素）','Missing scale (μm/px)'),'number','','fluoPitch');
-      const bar=input(calibration,t('比例尺长度（μm）','Bar length (μm)'),'number','','fluoBar');
+      const calibration=node('div',display,null,'fl-calibration'),scaleLine=node('div',calibration,null,'fl-line');
+      const manual=input(scaleLine,t('补充标定（μm/像素）','Missing scale (μm/px)'),'number','','fluoPitch');
+      const bar=input(scaleLine,t('默认尺长（μm）','Default bar (μm)'),'number','','fluoBar');
+      const barScope=node('div',calibration,null,'fl-line','fluoBarScope');
+      const exceptions=node('small',barScope,null,null,'fluoBarExceptions');
+      exceptions.setAttribute('role','status');bar.setAttribute('aria-describedby',exceptions.id);
+      const unify=act(barScope,t('统一尺长','Unify length'),()=>{
+        if(!(bar.valueAsNumber>0)){bar.focus();return;}
+        for(const [name,key] of fields)if(inputs.some(r=>r.enabled&&r.sample===name))rowBars.delete(key);
+        clearTimeout(timer);changeBar=true;update();bar.focus();
+      },'fluoUnifyBars');
+      barScope.hidden=true;
       const reconfirm=input(display,t('已按采集记录重新核实替换来源的像素尺寸','I rechecked the replacement pixel size against acquisition records'),'checkbox',false,'fluoReconfirm');
       reconfirm.parentElement.hidden=true;
       manual.placeholder=t('仅已知时','If known');bar.placeholder=t('选填','Optional');
@@ -926,7 +986,19 @@
         const current=ids.map(id=>measures(base.panels[id]));
         const lengths=unique(current.map(v=>v.scale?.length??null));
         bar.value=lengths.length===1?(lengths[0]??''):'';
-        if(lengths.length>1)bar.placeholder=t('各图保留原尺长','Keep individual bars');
+        // Restore explicit row exceptions only if still backed by the live
+        // bars. A later edit on the canvas takes precedence over the batch.
+        if(existing&&Array.isArray(b.rowBars)&&b.rowBars.length&&b.rowBars.every(pair=>Array.isArray(pair)&&pair.length===2)){
+          const saved=new Map(b.rowBars);
+          if(current.every((v,i)=>{
+            const name=context.info(ids[i]).sample;
+            return (v.scale?.length??null)===(saved.has(name)?saved.get(name):b.bar);
+          })){
+            bar.value=b.bar??'';
+            for(const [name,length] of saved)if(fields.has(name))rowBars.set(fields.get(name),length);
+          }
+        }
+        if(lengths.length>1&&!rowBars.size)bar.placeholder=t('各图保留原尺长','Keep individual bars');
         if(existing){
           const unchanged=current.every((v,i)=>{
             const sample=context.info(ids[i]).sample,crop=crops.get(sample);
@@ -1246,6 +1318,7 @@
       }
       function update(){
         confirm.disabled=false;
+        barScope.hidden=true;exceptions.textContent='';
         plan=null;reuseReview=null;confirm.checked=false;preview.replaceChildren();refreshButton();
         const empty=!inputs.length;display.hidden=confirm.parentElement.hidden=jumps.hidden=empty;
         close.textContent=empty?t('关闭','Close'):t('关闭 · 会话暂存','Close · session draft');
@@ -1256,6 +1329,17 @@
           show(t('仅在本机处理 · 保留原始文件','Processed locally · originals retained'));return;
         }
         const m=settings();
+        const overrides=m.groups.filter(g=>g.ownBar);
+        const mixed=!changeBar&&m.revision&&m.revision.changes.some(c=>c.bar!==m.bar)&&!overrides.length;
+        if(overrides.length||mixed){
+          barScope.hidden=false;
+          const names=overrides.map(g=>g.sample);
+          exceptions.textContent=mixed?t('保留各图尺长，输入默认值可统一。','Individual lengths kept. Set a default to unify.'):
+            names.length+t(' 行单独设置 · ',' row overrides · ')+names.slice(0,2).join(' / ')+(names.length>2?' …':'');
+          exceptions.title=names.join(' / ');
+          unify.hidden=!!mixed;unify.disabled=!(bar.valueAsNumber>0);
+          unify.textContent=unify.disabled?t('先填默认尺长','Enter a length'):t('全部改为 ','Set all to ')+bar.valueAsNumber+' μm';
+        }
         changes(m);
         reconfirm.parentElement.hidden=!m.revision?.sourceCount||!m.manual&&!m.perField.size;
         if(m.revision){
@@ -1291,6 +1375,8 @@
           if(rowPitch.size)act(preview,t('撤销按行补充标定','Reset field overrides'),()=>{rowPitch.clear();pitchEdits.clear();reconfirm.checked=false;update();});
           show(t('请核对提示。当前工程没有改动。','Check the issues. Your project is unchanged.'),true);return;
         }
+        if(m.old&&m.columnLabels&&titleLayout(owner,base).get(m.old[0])?.expanded)
+          node('p',preview,t('画布已改变行列或标题，画布和导出将补全自动标题。恢复原行列与表头后可精简。','The layout or headings changed. Automatic titles expand on the canvas and in exports until the original grid and headings return.'),'fl-title-hint');
         reviewTitles(m);reviewPixels(m);
         const shared=m.groups.map(g=>g.sample);
         for(const row of channelList.querySelectorAll('.fl-channel')){
@@ -1551,5 +1637,5 @@
     }
     return {open};
   }
-  return {create,filename,parseRule,splitFields,extent,projectAxis,matrix,distribution,markClipped,displayPlane,merge,validate,verify,assemble,panelState,physicalFields,reeditPlan,remapInset,reusedPlanes,titlePlan,panelTitle,barError};
+  return {create,filename,parseRule,splitFields,extent,projectAxis,matrix,distribution,markClipped,displayPlane,merge,validate,verify,assemble,panelState,physicalFields,reeditPlan,remapInset,reusedPlanes,titlePlan,panelTitle,titleLayout,renderTitle,barError};
 });

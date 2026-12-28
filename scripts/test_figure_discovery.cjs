@@ -4,6 +4,12 @@ const assets=path.join(__dirname,'../skills/polish-sci-figures/assets/figure-stu
 const base={design:'independent',data_level:'raw',outcome_type:'continuous',unit_confirmed:true,technical_replicates:'no',nesting:'none'};
 const independent=[['unit','group','value'],['a','Control','1.1'],['b','Control','1.4'],['c','Control','1.3'],['d','Treatment','1.8'],['e','Treatment','2.1'],['f','Treatment','2.2']];
 const paired=[['unit','group','value'],...['a','b','c'].flatMap((u,i)=>[[u,'Before',String(1+i*.3)],[u,'After',String(2+i*.2)]])];
+for(const [source,design] of [[independent,'independent'],[paired,'paired']]){
+ const rows=source.map((row,i)=>i?[row[0],row[1],['0','1.0','1e0','0.0'][i%4]]:row);
+ const result=api.discover({rows,declarations:{...base,design,pair_order:['Before','After']}},registry);
+ assert.equal(result.candidates.length,0);
+ assert.ok(result.profile.confirmation_needed.includes('binary_continuous_conflict'));
+}
 {
  const sources=require(path.join(assets,'data-sources.js'));
  const declarations={...base,design:'paired',pair_order:['Before','After']};
@@ -57,6 +63,32 @@ const run=input=>api.discover(input,registry),ids=result=>result.candidates.map(
  assert.equal(refresh.discovery.trace.reference_group.value,'Treatment');
  assert.equal(refresh.discovery.declarations.reference_group,'Treatment');
  assert.throws(()=>sourceAPI.mapSource(panel,reversed.map(r=>r.map(v=>v==='Treatment'?'Renamed':v)),registry,api));
+ // v1.16 saved the direction in recipe.order but did not declare a reference.
+ const legacy={...panel,recipe:{design:'independent',group:'group',order:['Treatment','Control']},
+  analysis:{group_order:['Treatment','Control']},discovery:{...panel.discovery,declarations:base}};
+ const retained=sourceAPI.mapSource(legacy,reversed,registry,api);
+ assert.equal(retained.discovery.trace.reference_group.value,'Treatment');
+ assert.equal(retained.discovery.trace.reference_group.source,'saved_order');
+ assert.equal(retained.discovery.declarations.reference_group,'Treatment');
+ assert.equal(legacy.discovery.declarations.reference_group,undefined);
+ for(const label of ['Treatment','Control']){
+  const renamed=reversed.map(row=>row.map(v=>v===label?'Other':v));
+  assert.throws(()=>sourceAPI.mapSource(legacy,renamed,registry,api),/组别|comparison/);
+ }
+ for(const contrary of [{analysis:{group_order:['Control','Treatment']}},
+   {discovery:{...legacy.discovery,declarations:{...base,reference_group:'Control'}}}]){
+  assert.throws(()=>sourceAPI.mapSource({...legacy,...contrary},reversed,registry,api));
+  assert.throws(()=>sourceAPI.refreshRecipe({...legacy,...contrary}));
+ }
+ for(const rows of [independent,reversed]){
+  const selection=run({rows,goal:'effect',declarations:{...base,reference_group:'Treatment'}});
+  for(const item of selection.candidates){
+   const recipe=item.rendering.recipe;
+   assert.deepEqual(recipe.group_order||recipe.order,['Treatment','Control']);
+   assert.deepEqual(item.rendering.rows.slice(1).map(row=>row[1]),rows.slice(1).map(row=>row[0]));
+   if(item.chart_id==='estimation_graphic')assert.equal(recipe.bootstrap_order,'unit-id-v1');
+  }
+ }
  const source=[['group','unit','value'],...['Before','After'].flatMap((label,j)=>[3,5,2,6,4].map((v,i)=>[label,'P0'+(i+1),j?[2,0,3,'',2][i]:v]))];
  const order=['Before','After'],roles=api.profile(source).roles,pairs=api.pairedReview(source,roles,order);
  assert.equal(pairs.issues,1);assert.equal(pairs.pairs[3].cells[1][0].row,9);
@@ -73,6 +105,21 @@ const small=run(cases.independent);assert.ok(small.candidates.length>=3);assert.
 const question=run({rows:independent,declarations:{...base,research_question:'比较效应量差值'}});assert.equal(ids(question)[0],'estimation_graphic');assert.equal(question.profile.research_purpose.source,'inferred_unverified');assert.equal(run({rows:independent,declarations:{research_question:'同一患者前后差值'}}).profile.design.source,'unknown','question keywords never establish study design');
 const multiPurpose=independent.map((r,i)=>i?[...r,String(i),String(i*.4)]:[...r,'x','y']);assert.equal(run({rows:multiPurpose,declarations:{...base,research_question:'exposure response association'}}).candidates[0].kind,'relationship','purpose precedes an unrelated but feasible comparison');
 const pairedResult=run(cases.paired);assert.ok(ids(pairedResult).includes('compare_paired_change'));assert.ok(!ids(pairedResult).some(id=>/^compare_(strip|mean|box)/.test(id)));assert.deepEqual(pairedResult.candidates[0].rendering.rows[1],['a','1','2']);
+{
+ const pair_order=['Drug','Placebo'];
+ const rows=paired.map(r=>r.map(v=>v==='Before'?'Placebo':v==='After'?'Drug':v));
+ const result=run({rows,declarations:{...cases.paired.declarations,pair_order}});
+ assert.ok(result.candidates.length>=2);
+ for(const item of [...result.candidates,...result.other_eligible]){
+  assert.deepEqual(item.rendering.recipe.pair_labels,pair_order);
+  assert.deepEqual(item.trace.pair_order,pair_order);
+  assert.deepEqual(item.rendering.rows[1],['a','2','1']);
+ }
+ const wide=run({rows:[['unit','T0','T4'],['a','1','5'],['b','2','0'],['c','3','9']],
+  declarations:{...base,design:'paired',roles:{unit:'unit',before:'T4',after:'T0'}}});
+ assert.deepEqual(wide.candidates[0].rendering.recipe.pair_labels,['T4','T0']);
+ assert.deepEqual(wide.candidates[0].rendering.rows[2],['b','0','2']);
+}
 assert.equal(run({rows:paired,declarations:base}).candidates.length,0,'repeated units are not independent');
 assert.equal(run({rows:paired,declarations:{...base,design:'paired'}}).candidates.length,0,'contrast order cannot be guessed');
 assert.equal(run({rows:[['unit','v'],['a','1'],['b','2'],['c','3']],declarations:{...base,design:'paired',roles:{unit:'unit',before:'v',after:'v'}}}).candidates.length,0,'one column cannot masquerade as both before and after');

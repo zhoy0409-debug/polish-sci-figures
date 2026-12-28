@@ -124,6 +124,8 @@ def validate(data, view):
     for c in numeric:
         d[c]=pd.to_numeric(d[c],errors='raise')
         if not np.isfinite(d[c]).all(): raise ValueError('Numeric values must be finite')
+    if view in ('compare_mean_ci','compare_cleveland') and d['value'].isin([0,1]).all():
+        raise ValueError('Only 0/1 outcomes observed. Use a binary analysis instead of t-based mean intervals.')
     for c in set(fields)-set(numeric):
         d[c]=d[c].astype(str)
         if d[c].str.strip().eq('').any(): raise ValueError('Text values must be nonempty')
@@ -230,7 +232,7 @@ def render(data,view,colors=None,figsize=(4.8,3.6)):
     fig,ax=plt.subplots(figsize=figsize,layout='constrained')
     fig.get_layout_engine().set(w_pad=.055,h_pad=.055,wspace=.10,hspace=.10)
     rng=np.random.default_rng(41)
-    names=list(d.group.unique()) if 'group' in d else []
+    names=data.attrs.get('group_order') or (list(d.group.unique()) if 'group' in d else [])
     grouped=[d.loc[d.group==g,'value'].to_numpy() for g in names] if names and 'value' in d else []
     simple={'compare_bar_sd','compare_bar_points','compare_mean_sd','compare_mean_ci','compare_box','compare_box_points','compare_notched_box','compare_violin','compare_violin_box','compare_swarm','compare_strip_median','compare_raincloud','compare_log_points','compare_bracket_stars','compare_bracket_p','compare_control_symbols'}
     if view in simple:
@@ -302,8 +304,13 @@ def render(data,view,colors=None,figsize=(4.8,3.6)):
         for i,values in enumerate((d.before,d.after)):
             dots=ax.scatter(np.full(len(d),i),values,color=c[i],s=15,edgecolors='white',linewidth=.3)
             bind_records(dots,d,d)
-        _style(ax,y='Value');_categorical(ax,['Before','After']);ax.set_xlim(-.25,1.25);ax.margins(y=.14)
-        if view=='compare_paired_change':delta=d.after-d.before;_points(b,delta,0,c[1]);b.axhline(0,color='#ADB7C4',ls='--',lw=.8);b.plot([-.18,.18],[delta.mean()]*2,color='#33445A',lw=1.4);_style(b,y='After − before');_categorical(b,['Change']);b.set_xlim(-.4,.4);b.margins(y=.16)
+        labels=data.attrs.get('pair_labels',['Before','After'])
+        _style(ax,y='Value');_categorical(ax,labels);ax.set_xlim(-.25,1.25);ax.margins(y=.14)
+        if view=='compare_paired_change':
+            delta=d.after-d.before
+            dots=_points(b,delta,0,c[1]);bind_records(dots,d,d)
+            b.axhline(0,color='#ADB7C4',ls='--',lw=.8);b.plot([-.18,.18],[delta.mean()]*2,color='#33445A',lw=1.4)
+            _style(b,y=_wrap(labels[1]+' − '+labels[0],22));_categorical(b,['Change']);b.set_xlim(-.4,.4);b.margins(y=.16)
     elif view in {'compare_interaction','compare_facet_boxes'}:
         factors=list(d.factor.unique())
         if view=='compare_facet_boxes':fig.delaxes(ax);axes=fig.subplots(2 if len(factors)>2 else 1,2 if len(factors)>1 else 1,squeeze=False,sharey=True).ravel()
