@@ -196,7 +196,10 @@
     const scientificReview=node('label'),scientificConfirmed=node('input');scientificReview.className='quality-scientific-review';scientificReview.hidden=true;scientificConfirmed.type='checkbox';scientificReview.append(scientificConfirmed,localText(t('已核对研究设计、图例、数据绑定和展示重点；同意本次修改。','I verified the design, legend, data binding and display purpose and agree to these edits.')));previewBar.prepend(scientificReview);scientificConfirmed.onchange=()=>keep.disabled=!scientificConfirmed.checked;
     const workflow=node('div',null,'quality-delivery'),primary=node('div',null,'quality-delivery-actions');
     primary.append(scan);
-    section.append(heading,previewBar,workflow,primary,status,firstFigureActions,results,form,actions,handoff,note,layouts,collaboration);doc.body.append(section);
+    const advanced=node('details'),advancedTitle=node('summary',t('字号与线宽阈值','Text & stroke thresholds'));
+    advanced.id='qualityAdvanced';advanced.append(advancedTitle,form,note);
+    section.append(heading,previewBar,workflow,primary,status,firstFigureActions,results,advanced,actions,handoff,layouts,collaboration);doc.body.append(section);
+    const refreshPdf=mountPdfReview({host,node,t,advanced,activeSettings});
     const captions=host.captionPanels&&typeof StudioFigureCaption!=='undefined'?StudioFigureCaption.mount(host):null;
     if(captions)layouts.before(captions.element);
     if(host.planning){
@@ -579,7 +582,21 @@
         advice=node('p',null,'quality-delivery-advice'),save=node('button',t('预览并导出','Preview & export'),'primary');
       custom.id='qualityCustom';save.id='qualityExport';advice.id='qualityAdvice';advice.setAttribute('aria-live','polite');
       specs.append(dimensions,custom);workflow.append(specs,advice);primary.append(save);
-      let lastProject,lastKey='',draft=null;
+      let lastProject,lastKey='',draft=null,wasPending=false,opening=false;
+      function syncOutputState(){
+        const pending=!!host.pendingData?.();
+        save.disabled=pending||opening||!!previewSession;
+        save.textContent=pending?t('数据待同步','Pending data'):t('预览并导出','Preview & export');
+        if(pending&&!previewSession){
+          status.dataset.sync='pending';
+          say(t('数据尚未同步。完成更新或撤销后即可预览。','Data pending. Finish or undo your edits to preview.'));
+        }else if(wasPending&&!pending&&status.dataset.sync){
+          delete status.dataset.sync;
+          say(t('数据与画布已同步，可预览当前版本。','Data and figure in sync. Ready to preview.'));
+        }
+        wasPending=pending;
+      }
+      section.addEventListener('studio-data-status',()=>{if(!section.hidden)syncOutputState();});
       function describe(){
         const current=host.currentOutput(),profile=draft?draft.profile:host.keptProfile(),w=draft?.widthMm??current.widthMm,
           dpi=draft?.dpi??current.dpi,h=w*current.heightMm/current.widthMm;
@@ -594,7 +611,8 @@
       }
       syncDelivery=(force=false)=>{
         const disabled=!!previewSession;
-        for(const field of [journal,width,format,stage,custom,save])field.disabled=disabled;
+        for(const field of [journal,width,format,stage,custom])field.disabled=disabled;
+        syncOutputState();
         if(!disabled)draft=null;
         if(section.hidden||disabled)return;
         const profile=host.keptProfile(),out=host.currentOutput(),project=host.captionProject?.(),key=JSON.stringify([project,profile||null]);
@@ -635,9 +653,9 @@
       format.onchange=describe;
       custom.onclick=()=>doc.getElementById('openSubmissionProfiles')?.click();
       save.onclick=()=>attempt(async()=>{
-        if(previewSession)return;
-        save.disabled=true;
-        try{await host.openImage(format.value);}finally{save.disabled=!!previewSession;}
+        if(previewSession||opening||host.pendingData?.()){syncOutputState();return;}
+        opening=true;syncOutputState();
+        try{await host.openImage(format.value);}finally{opening=false;syncOutputState();}
       });
     }
     const resetReport=()=>{
@@ -907,7 +925,7 @@
       (previewSession?(keep.disabled?scientificConfirmed:keep):scan).focus();
     };
     const refreshLanguage=()=>{for(const item of labels){if(!item.value.isConnected){labels.delete(item);continue;}item.value.nodeValue=en()?item.pair[1]:item.pair[0];}triggerText();syncDelivery(true);section.setAttribute('aria-label',workspaceName());close.setAttribute('aria-label',t('关闭质检','Close review'));};
-    const languageField=doc.getElementById('language'),languageChange=()=>queueMicrotask(refreshLanguage);languageField?.addEventListener('change',languageChange);
+    const languageField=doc.getElementById('language'),languageChange=()=>queueMicrotask(()=>{refreshLanguage();refreshPdf();});languageField?.addEventListener('change',languageChange);
     // Attaching a preflight must never delay or trigger an export. A different
     // panel, geometry or revision is explicitly recorded as unchecked.
     function exportReview(out,panel,format,proof){
@@ -937,6 +955,66 @@
     }
     triggerText();
     return {element:section,close:closePanel,activeSettings,exportReview,refreshReview,previewIssue,open(){section.hidden=false;triggerText();syncDelivery(true);},showTextPlan(plan){section.hidden=false;triggerText();return attempt(()=>previewText(plan()));},showOperationPlan(plan){section.hidden=false;triggerText();previewOperationPlan(plan);keep.focus();},reviewProfile(profile){syncSettings();font.value=profile.minTextPt;line.value=profile.minLinePt;section.hidden=false;refreshLanguage();return scan.onclick();},dispose(){disposePreflight();closePanel();languageField?.removeEventListener('change',languageChange);labels.clear();section.remove();},refresh(){if(previewSession&&!previewSession.isCurrent())cancelPreview();}};
+  }
+  // A file review is independent of the open canvas. Never mark a project or
+  // export as checked on the basis of a separately chosen document.
+  function mountPdfReview({host,node,t,advanced,activeSettings}){
+    const box=node('details');box.id='qualityPdf';
+    box.append(node('summary',t('复检成品 PDF','Review a final PDF')));
+    advanced.before(box);
+    if(!host.reviewPdf){
+      box.append(node('p',t('请用桌面版或本机服务打开，PDF 只在本机检查。','Open the desktop app or local server for on-device PDF review.'),'quality-note'));
+      return ()=>{};
+    }
+    const input=node('input'),choose=node('button',t('选择 PDF 检查','Choose PDF to review'));
+    input.type='file';input.accept='application/pdf,.pdf';input.hidden=true;input.id='qualityPdfFile';
+    const save=node('button',t('保存 PDF 检查报告','Save PDF review')),clear=node('button',t('清除结果','Clear results'));
+    const line=node('p',null,'quality-note'),result=node('div'),controls=node('div',null,'quality-actions');
+    line.setAttribute('role','status');line.id='qualityPdfStatus';result.id='qualityPdfPages';
+    for(const button of [choose,save,clear])button.type='button';
+    controls.append(choose,save,clear);save.hidden=clear.hidden=true;
+    box.append(node('p',t('仅在本机读取 · 最多 20 MB、60 页 · 不更改工程','On-device only · Up to 20 MB and 60 pages · Project unchanged'),'quality-note'),input,controls,line,result);
+    let report=null,name='';
+    function paint(){
+      if(!report)return;
+      result.replaceChildren();
+      const pages=report.pages,total=pages.reduce((n,p)=>n+p.candidates.length,0);
+      line.textContent=name+' · '+pages.length+t(' 页 · 字号阈值 ',' pages · Text threshold ')+report.min_pt+' pt · '+total+t(' 处待复核',' findings');
+      const labels={'small-text':t('字号偏小','Small text'),'page-clipping':t('超出页面','Outside page'),'text-overlap':t('文字可能重叠','Text overlap'),'text-stroke':t('线条可能穿字','Line across text')};
+      for(const page of pages){
+        const counts={};
+        for(const item of page.candidates)counts[item.code]=(counts[item.code]||0)+1;
+        const row=node('p',null,'quality-note'),parts=[t('第 ','Page ')+page.page+t(' 页',' ')];
+        if(page.smallest_pt!=null)parts.push(t('最小可测字号 ','Smallest measured text ')+page.smallest_pt+' pt');
+        for(const [code,count] of Object.entries(counts))parts.push((labels[code]||code)+' × '+count);
+        if(page.coverage==='unavailable')parts.push(t('无可测文字，请目视复核','No measurable text. Check visually.'));
+        else if(page.coverage==='partial')parts.push(t('仅部分可测','Partial coverage'));
+        else if(!page.candidates.length)parts.push(t('可测范围内未发现问题','No findings in measured content'));
+        row.textContent=parts.join(' · ');result.append(row);
+      }
+      result.append(node('p',t('请对照原文件检查图片、转曲或旋转文字、字体、内部裁切、嵌套对象及自定义页面缩放。每页最多列出 500 处。','Check images, outlined or rotated text, fonts, internal clipping, nested objects and custom page scaling visually. Up to 500 findings per page.'),'quality-note'));
+    }
+    function reset(){
+      report=null;name='';input.value='';line.textContent='';result.replaceChildren();save.hidden=clear.hidden=true;
+    }
+    choose.onclick=()=>input.click();
+    clear.onclick=()=>{reset();choose.focus();};
+    save.onclick=()=>{if(report)host.download({...report,author:'a',createdAt:new Date().toISOString()},'figure-pdf-review.json');};
+    input.onchange=async()=>{
+      const file=input.files[0];if(!file||choose.disabled)return;
+      reset();
+      if(!file.size||file.size>20000000){line.textContent=t('请选择不超过 20 MB 的非空 PDF。','Choose a nonempty PDF up to 20 MB.');return;}
+      choose.disabled=true;
+      try{
+        const minPt=activeSettings().minTextPt;
+        line.textContent=t('正在本机检查 PDF…','Reviewing PDF locally…');
+        report=await host.reviewPdf(file,minPt);
+        name=file.name;paint();save.hidden=clear.hidden=false;
+      }catch(error){
+        reset();line.textContent=t('检查未完成。','Review incomplete. ')+error.message;
+      }finally{choose.disabled=false;}
+    };
+    return paint;
   }
   return {mount,issueMessage,labelsByCode,basisText,reviewBasis,matchesOutput,reviewSummary,reviewText,attachReview,manualChecks};
 });

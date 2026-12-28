@@ -15,10 +15,14 @@ The question, sample type and assay fields stay local. In the separate literatur
 From the source suite with Python 3.10–3.14, normal requirements and Node.js 18+:
 
 ```sh
-python sci_figures.py discover measurements.csv --json
-python sci_figures.py discover measurements.xlsx --sheet 0 --context research-context.json --out discovery-results --json
+python sci_figures.py discover measurements.csv
+python sci_figures.py discover measurements.xlsx --sheet 0 --context research-context.json --out discovery-results
 python sci_figures.py studio-serve discovery-results/figure-discovery.html --port 8767
 ```
+
+直接运行可查看待确认的信息、候选图和预览文件位置。自动化脚本请加 `--json`，保留完整输出。完整报告可能含原始数据，请留在本地。
+
+The default summary lists pending decisions, candidate views and available previews. Use `--json` for the complete machine-readable report. It can include source rows.
 
 The second command writes `discovery.json` and, when at least one candidate renders, `figure-discovery.html`. Choose a new output directory each time. No statistical calculation is represented as executed until the existing renderer/workbench actually runs. CLI does not currently initiate literature searches; use the explicit Studio action.
 
@@ -31,6 +35,7 @@ Example `research-context.json` for two independent continuous groups:
   "assay": "cell viability assay",
   "data_level": "raw",
   "design": "independent",
+  "reference_group": "Control",
   "outcome_type": "continuous",
   "unit_confirmed": true,
   "technical_replicates": "no",
@@ -38,6 +43,8 @@ Example `research-context.json` for two independent continuous groups:
   "roles": {"unit": "sample_id", "group": "condition", "value": "viability"}
 }
 ```
+
+For two independent groups, replace `Control` with the exact verified reference label from the table. The effect is the comparison mean minus the reference mean. A suggested label still needs confirmation. Keep this direction when reordering the table.
 
 Use `design: "paired"` and `pair_order: ["Before", "After"]` for genuine paired long tables, or map `unit`, `before`, `after` for wide data. Use `design: "technical"`, `technical_replicates: "yes"`, `nesting: "experiment"` and map `experiment` for descriptive SuperPlots. This does not treat nine technical measurements as nine independent experiments. Use `design: "repeated"` and map `time` for longitudinal observations. Summary-only inputs declare `data_level: "summary"` and map `group`, `mean`, `sd`, `n`. SD is displayed as SD, not CI. Supplied differential results declare `data_level: "results"` and `effect_threshold` / `p_threshold`; raw expression matrices cannot enter this route. ROC uses `outcome_type: "binary"` plus `positive_class` and one score per confirmed independent unit.
 

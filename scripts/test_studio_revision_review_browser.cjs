@@ -66,7 +66,8 @@ function project(){
     assert.match(revisedReply,/意见　Fig\. 2A: review legend/);
     assert.match(revisedReply,/Fig\. 2A → Fig\. 2B/);
     assert(!revisedReply.includes('Local note'));
-    await $('#figureCaption summary').first().click();await $('.quality-thresholds input').first().fill('36');
+    await $('#qualityAdvanced summary').click();
+    await $('#figureCaption summary').first().click();await $('#qualityAdvanced input[type=number]').first().fill('36');
     await click('qualityScan');await $('#qualityOverview').waitFor();
     const single=JSON.parse(await download(()=>$('#qualityWorkspace').getByRole('button',{name:'保存检查报告'}).click()));
     assert(single.review.automatic>0);assert.equal(single.reviewBasis.minTextPt,36);

@@ -3,9 +3,29 @@ import csv, io, json, sys, tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'skills/polish-sci-figures/scripts'))
-from studio_server import regenerate
+from studio_server import Handler, regenerate
+from unittest.mock import Mock
+
+def check_cancelled_responses():
+    for failure in (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+        for stage in ('headers', 'body'):
+            handler=Mock(close_connection=False)
+            target=handler.end_headers if stage=='headers' else handler.wfile.write
+            target.side_effect=failure()
+            Handler.send_json(handler,200,{'ok':True})
+            assert handler.close_connection is True
+            handler.send_response.assert_called_once_with(200)
+    handler=Mock()
+    handler.wfile.write.side_effect=OSError('unexpected write failure')
+    try: Handler.send_json(handler,200,{'ok':True})
+    except OSError as exc: assert 'unexpected write' in str(exc)
+    else: raise AssertionError('non-disconnect I/O error suppressed')
+    try: Handler.send_json(handler,200,{'bad':float('nan')})
+    except ValueError: pass
+    else: raise AssertionError('invalid JSON accepted')
 
 def main():
+    check_cancelled_responses()
     source=ROOT/'demo/workbench/figure_recipe.json'
     recipe=json.loads(source.read_text(encoding='utf-8'))
     rows=list(csv.reader((ROOT/'skills/make-sci-data-figures/examples/synthetic_group_comparison.csv').open(encoding='utf-8-sig')))

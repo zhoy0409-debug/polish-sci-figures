@@ -52,7 +52,9 @@ async function main(){
   assert.ok(bytes.length>500,'nonempty '+extension+' export');if(extension==='svg')assert.match(bytes.toString(),/<svg[\s>]/);else assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
   fs.writeFileSync(path.join(out,'actual-data-export.'+extension),bytes);
  }
- await openDiscovery(page);await page.locator('#discoveryData').fill(fs.readFileSync(process.env.STUDIO_DISCOVERY_TABLE||path.join(ROOT,'scripts/fixtures/discovery/independent.csv'),'utf8'));await page.locator('#discoveryRead').click();await page.locator('#discoverySummary').getByText(/6 rows/).waitFor();await confirmIndependent();await page.locator('#discoveryRun').click();await page.waitForFunction(()=>/Generated/.test(document.getElementById('discoveryStatus').textContent),{},{timeout:90000});
+ await openDiscovery(page);
+ if(!await page.locator('#discoveryData').isVisible())await page.locator('#discoveryChangeSource').click();
+ await page.locator('#discoveryData').fill(fs.readFileSync(process.env.STUDIO_DISCOVERY_TABLE||path.join(ROOT,'scripts/fixtures/discovery/independent.csv'),'utf8'));await page.locator('#discoveryRead').click();await page.locator('#discoverySummary').getByText(/6 rows/).waitFor();await confirmIndependent();await page.locator('#discoveryRun').click();await page.waitForFunction(()=>/Generated/.test(document.getElementById('discoveryStatus').textContent),{},{timeout:90000});
  await page.locator('#discovery-design').selectOption('paired');assert.equal(await page.locator('.discovery-card').count(),0,'design edits invalidate all previews immediately');
  await page.locator('#discoveryRun').click();assert.match(await page.locator('#discoveryStatus').textContent(),/No eligible/);
  await page.locator('#figureDiscoveryDialog .dialog-head button').click();
@@ -61,7 +63,12 @@ async function main(){
  await page.locator('#discoveryFile').setInputFiles(path.join(ROOT,'scripts/fixtures/discovery/paired.csv'));
  await page.locator('#discoverySummary').getByText(/6 行/).waitFor();
  for(const [key,value]of Object.entries({data_level:'raw',design:'paired',outcome_type:'continuous',technical_replicates:'no',nesting:'none'}))await page.locator('#discovery-'+key).selectOption(value);
- await page.locator('#discovery-pair_before').fill('Before');await page.locator('#discovery-pair_after').fill('After');await page.locator('#discovery-unit_confirmed').check();await page.locator('#discoveryRun').click();
+ if(await page.locator('#sheetPairBefore').isVisible()){
+  assert.equal(await page.locator('#sheetPairBefore').inputValue(),'Before');assert.equal(await page.locator('#sheetPairAfter').inputValue(),'After');
+ }else{
+  await page.locator('#discovery-pair_before').fill('Before');await page.locator('#discovery-pair_after').fill('After');
+ }
+ await page.locator('#discovery-unit_confirmed').check();await page.locator('#discoveryRun').click();
  await page.waitForFunction(()=>/已生成 [1-6] 个真实数据方案/.test(document.getElementById('discoveryStatus').textContent),{},{timeout:90000});
  assert.equal(await page.locator('.discovery-card').count(),2,'paired semantic alternatives are not padded');
  await page.locator('#discoveryCards').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(out,'paired-zh.png')});

@@ -473,6 +473,7 @@ const StudioExperienceTools=(()=>{
         host.say(el?.title||t('请先选择适用的小图或数据表。','Select a compatible panel or table first.'));
       };
       const dedicated=[
+        ['match-image-width','layout','图片同宽 · 等比缩小到最窄一张','Match image widths to the narrowest','同宽 等宽 一样宽 图片一样宽 两张图一样宽 宽度一致 统一图片宽度 equal width same width match widths',()=>host.imageArrangement?.('width')],
         ['print-figure','export','打印或存为 PDF','Print or save as PDF','保存成pdf 打印 pdf print as pdf',()=>host.printFigure?.()],
         ['focus-canvas','project','专注画布','Focus canvas','只看画布 隐藏工具 专注模式 focus canvas',()=>activate('drawerImmersive')],
         ['save-picture','export','保存为图片','Save as image','保存图片 导出图片 图片另存为 导出成图片 save picture save as image export image',()=>host.savePicture?host.savePicture():openExportMenu()],
@@ -550,6 +551,7 @@ const StudioExperienceTools=(()=>{
           if(/(?:比例尺|标尺|scalebar)/.test(value)&&!/(?:拉直|矫正|校正|旋转|straighten)/.test(value))return 'scale-bar';
           if(/(?:对齐|等距分布|分布均匀|均匀分布|alignobjects)/.test(value)&&!/(?:坐标|段落|文字|文本|轴)/.test(value))return 'object-align';
           if(/(?:列|行).{0,3}(?:等宽|等高|一样宽|一样高|间距)|(?:两|三|四|[2-6])列排/.test(value))return 'layout';
+          if(/(?:同宽|等宽|一样宽|宽度(?:统一|相同|一致|一样)|统一.{0,6}宽度|(?:same|equal|match)(?:image)?widths?)/.test(value))return 'match-image-width';
           if(/(?:字|字号|字体|文字).{0,5}(?:大点|小点|太小|太大|加大|放大|调大|调小|变大|变小|增大|缩小|大一|小一)|(?:放大|增大|缩小|调大|调小).{0,3}(?:字号|字|字体)|(?:larger|smaller)text/.test(value))return 'fonts';
           if(/(?:去掉|删|移除|隐藏|取消).{0,5}(?:星号|显著性|显著标|p值)/.test(value))return 'stat-annotation';
           if(/p值.*(?:来|源|算)|(?:统计|检验)方法/.test(value))return 'statistics';
@@ -590,6 +592,7 @@ const StudioExperienceTools=(()=>{
               }
             }
             const tip=(a.id==='scale-bar'&&!context.image)?t('先选原图或放大图，再设置标定和尺长','Select a source image or inset to calibrate it.'):
+              a.id==='match-image-width'?t('按住 Shift 选中两张或更多图片。仅改排版，可撤销。','Shift-click two or more images. Only the layout changes.'):
               a.id==='object-align'&&context.selectionCount<2?t('按住 Shift 再选一个对象，即可对齐','Shift-click a second object to align.'):
               a.id==='fonts'?t('调整所选文字或当前小图的字号','Change the size of the selection or panel text.'):
               a.id==='export'&&destination==='submission-profile'?t('按期刊和图件类型选择宽度，再预检','Choose the journal and figure type before checking.'):null;
@@ -658,7 +661,7 @@ const StudioExperienceTools=(()=>{
     }
     doc.addEventListener('keydown',event=>{if(!event.defaultPrevented&&!event.isComposing&&event.keyCode!==229&&(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'&&!doc.querySelector('dialog[open]')){event.preventDefault();openCommands();}});
     const drawers=host.drawerWorkspace||(typeof StudioDrawerWorkspace!=='undefined'?StudioDrawerWorkspace:null);
-    if(hierarchy&&drawers)workbench=drawers.create({document:doc,language:host.language,hierarchy,actions,categories,legacyNavigation:nav,launch,savePicture:host.savePicture,drawInset:host.inset,syncPane:host.syncPane,captureViewAnchor:host.captureViewAnchor,restoreViewAnchor:host.restoreViewAnchor,onGuide:openGuide});
+    if(hierarchy&&drawers)workbench=drawers.create({document:doc,language:host.language,hierarchy,actions,categories,legacyNavigation:nav,launch,savePicture:host.savePicture,drawInset:host.inset,imageArrangement:host.imageArrangement,syncPane:host.syncPane,captureViewAnchor:host.captureViewAnchor,restoreViewAnchor:host.restoreViewAnchor,onGuide:openGuide});
     refresh();return {refresh,openImages,openCommands,openGuide,journeyEvent,guidingImport,actions,nav,workbench};
   }
   return {create,workspaceHierarchy};

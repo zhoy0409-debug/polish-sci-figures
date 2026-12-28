@@ -3,12 +3,37 @@ from pathlib import Path
 import base64, io, json, subprocess, sys, tempfile, unittest
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'skills/make-sci-data-figures/scripts'),str(ROOT/'skills/polish-sci-figures/scripts'),str(ROOT/'scripts')]
-from figure_discovery import discover
+from figure_discovery import discover, summary
 from studio_server import regenerate
 from studio_discovery import import_table
 from build_discovery_registry import build
 
 class DiscoveryTests(unittest.TestCase):
+    def test_cli_summary_without_cell_values(self):
+        proc = subprocess.run([sys.executable, str(ROOT/'sci_figures.py'), 'discover',
+                               str(ROOT/'docs/media/demo-observations.csv')], text=True, encoding='utf-8',
+                              capture_output=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn('24 observations', proc.stdout)
+        self.assertIn('data_level', proc.stdout)
+        self.assertIn('--context', proc.stdout)
+        self.assertNotIn('C01', proc.stdout)
+        self.assertLess(len(proc.stdout.splitlines()), 6)
+
+    def test_summary_respects_declared_direction_after_reorder(self):
+        import csv
+        with (ROOT/'docs/media/demo-observations.csv').open(encoding='utf-8-sig', newline='') as data:
+            header, *body = csv.reader(data)
+        context = dict(data_level='raw', design='independent', unit_confirmed=True,
+                       outcome_type='continuous', reference_group='Control',
+                       technical_replicates='no', nesting='none',
+                       roles={'unit':'unit','group':'group','value':'value'})
+        result = discover([header, *reversed(body)], context, 'effect')
+        text = '\n'.join(summary(result))
+        self.assertIn('Mean difference', text)
+        self.assertIn("Confirmed: 'Treatment' minus 'Control'", text)
+        self.assertNotIn('C01', text)
+
     def test_preserve_ids_and_reject_duplicate_headers(self):
         sys.path.insert(0,str(ROOT));from sci_figures import read_table
         with tempfile.TemporaryDirectory() as tmp:
@@ -56,6 +81,7 @@ class DiscoveryTests(unittest.TestCase):
             proc=subprocess.run([sys.executable,str(ROOT/'sci_figures.py'),'discover',str(ROOT/'scripts/fixtures/discovery/summary.csv'),'--context',str(ROOT/'scripts/fixtures/discovery/summary.json'),'--out',str(target),'--json'],capture_output=True,text=True,encoding='utf-8')
             self.assertEqual(proc.returncode,0,proc.stderr)
             result=json.loads(proc.stdout);self.assertEqual(result['candidates'][0]['renderer_status'],'rendered')
+            self.assertIn(str(target/'figure-discovery.html'), '\n'.join(summary(result, target)))
             html=(target/'figure-discovery.html').read_text(encoding='utf-8')
             self.assertIn('ResearchDiscovery',html);self.assertIn('figureDiscoveryDialog',html);self.assertNotIn('__STUDIO_KNOWLEDGE__',html)
 

@@ -437,6 +437,14 @@ def analyse(df: pd.DataFrame, group: str, value: str, order: list[str], design: 
     return result, work
 
 
+def display_estimate(value: float) -> str:
+    """Stabilize last-bit summation noise at display ties, without changing the analysis."""
+    # A 2.475 difference can land a few ulps either side of the 3-digit
+    # rounding boundary when input rows are reordered. Keep guard digits
+    # here only; stored estimates, intervals and tests retain full precision.
+    return format(float(format(value, ".14g")), ".3g")
+
+
 def add_stat_line(fig, analysis: dict) -> None:
     primary = analysis.get("primary_test") or {}
     p = primary.get("p_value", float("nan"))
@@ -444,7 +452,8 @@ def add_stat_line(fig, analysis: dict) -> None:
     if "estimate" in estimand and "ci95" in estimand:
         low, high = estimand["ci95"]
         label = "Paired mean difference" if analysis.get("design") == "paired" else "Mean difference"
-        line = f"{label} = {estimand['estimate']:.3g} (95% CI {low:.3g} to {high:.3g})"
+        line = (f"{label} = {display_estimate(estimand['estimate'])} "
+                f"(95% CI {display_estimate(low)} to {display_estimate(high)})")
     else:
         if not analysis.get("display_p_value"):
             return

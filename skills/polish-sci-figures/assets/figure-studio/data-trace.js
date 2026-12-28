@@ -148,6 +148,104 @@ const StudioDataTrace=(()=>{
   }
   const hint=()=>t('点行号定位图形。也可按 Alt 单击图中数据点或汇总标记。','Select a row number or Alt-click a point or an aggregate on the chart.');
   const unavailable=()=>t('没有可靠的记录对应关系，可在数据关系中核对来源。','No verified row mapping for this mark. Check Data relationships.');
+  // These views live outside the SVG so that sample metadata never becomes
+  // part of the exported artwork. Resolve only actual hit-tested glyphs.
+  let tip,chooser,hoverTimer,press;
+  const hideTip=()=>{clearTimeout(hoverTimer);if(tip)tip.hidden=true;};
+  function closeChoices(){chooser?.remove();chooser=null;}
+  function caption(asset,mark){
+   if(mark.summary)return t('汇总标记','Summary')+' · '+mark.indexes.length+' '+t('条记录','records');
+   const i=mark.indexes[0],rows=asset.table.rows,r=asset.recipe;
+   const cell=(...fields)=>{
+    for(const key of fields){
+     const j=rows[0].indexOf(r[key]);if(j>=0&&rows[i]?.[j]!=null&&String(rows[i][j]).trim()!=='')return String(rows[i][j]);
+    }
+    return '';
+   };
+   return [cell('group'),cell('subject','sample','unit')||t('记录 ','Record ')+i,cell('value','y')].filter(Boolean).join('  ·  ');
+  }
+  function place(item,x,y){
+   item.hidden=false;
+   const r=item.getBoundingClientRect(),win=doc.defaultView;
+   item.style.left=Math.max(6,Math.min(win.innerWidth-r.width-8,x+12))+'px';
+   item.style.top=Math.max(6,y+r.height+18>win.innerHeight?y-r.height-10:y+12)+'px';
+  }
+  const candidates=(svg,x,y)=>{
+   const index=lookup(svg),hits=[],seen=new Set();
+   if(!index)return hits;
+   for(const node of doc.elementsFromPoint?.(x,y)||[]){
+    if(!svg.contains(node))continue;
+    const m=index.find(node);if(!m||seen.has(m))continue;
+    seen.add(m);hits.push(m);
+   }
+   return hits;
+  };
+  const chartFor=n=>n?.closest?.('svg[data-panel]');
+  art.addEventListener('pointerover',e=>{
+   hideTip();
+   if(e.buttons||e.pointerType==='touch'||armed||chooser||api.original()||!api.allowAltTrace())return;
+   const svg=chartFor(e.target),id=svg?.dataset.panel;
+   if(!id||!api.asset(id)?.table||!e.target.closest?.('use,path,circle'))return;
+   const x=e.clientX,y=e.clientY,owner=api.state();
+   hoverTimer=setTimeout(()=>{
+    if(owner!==api.state()||!svg.isConnected||api.draft(id)||api.original())return;
+    const hits=candidates(svg,x,y);if(!hits.length)return;
+    const m=hits.find(h=>!h.summary)||hits[0];
+    if(!tip){tip=el(doc.body,'div','','traceTooltip');tip.setAttribute('role','tooltip');}
+    const second=hits.find(h=>h!==m);
+    tip.textContent=caption(api.asset(id),m)+(second?'  /  '+caption(api.asset(id),second)+t('　·　点击选择',' · Click to choose'):'');
+    place(tip,x,y);
+   },150);
+  });
+  art.addEventListener('pointerout',hideTip);
+  doc.addEventListener('pointerdown',e=>{
+   hideTip();press=null;
+   if(chooser?.contains(e.target))return;
+   closeChoices();
+   if(!art.contains(e.target)||armed||!api.pickMark||api.original()||!api.allowAltTrace()||e.button||e.shiftKey||e.altKey||e.ctrlKey||e.metaKey)return;
+   const svg=chartFor(e.target),id=svg?.dataset.panel;
+   if(!id||!api.asset(id)?.table||api.draft(id))return;
+   press={id,x:e.clientX,y:e.clientY,pointer:e.pointerId,state:api.state(),asset:api.asset(id)};
+  },true);
+  doc.addEventListener('pointercancel',()=>{press=null;},true);
+  doc.addEventListener('pointerup',e=>{
+   const start=press;press=null;
+   if(!start||start.pointer!==e.pointerId||Math.hypot(start.x-e.clientX,start.y-e.clientY)>3)return;
+   const {id,x,y,asset}=start;
+   const valid=()=>!api.original()&&start.state===api.state()&&id===api.selected()&&asset===api.asset(id)&&!api.draft(id);
+   doc.defaultView.requestAnimationFrame(()=>{
+    const svg=frame(id);if(!svg||!valid())return;
+    const hits=candidates(svg,x,y);
+    if(hits.length<2||!hits.some(m=>!m.summary))return;
+    closeChoices();chooser=el(doc.body,'div',undefined,'traceChoices');chooser.setAttribute('role','group');
+    el(chooser,'strong',t('选择重叠对象','Choose object'));
+    for(const m of hits.sort((a,b)=>Number(a.summary)-Number(b.summary))){
+     const b=el(chooser,'button',caption(asset,m));
+     b.onclick=()=>{
+      closeChoices();if(!valid())return;
+      const key=m.node.dataset.key||m.node.querySelector('[data-key]')?.dataset.key;
+      if(key)api.pickMark(id,key);else select(id,m.indexes,m.summary,true);
+     };
+    }
+    const cancel=el(chooser,'button',t('关闭','Close'));cancel.onclick=closeChoices;
+    place(chooser,x,y);
+    chooser.querySelector('button')?.focus({preventScroll:true});
+   });
+  },true);
+  doc.addEventListener('keydown',e=>{
+   hideTip();
+   if(!chooser)return;
+   if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();closeChoices();return;}
+   if(!chooser.contains(e.target)||e.altKey||e.ctrlKey||e.metaKey)return;
+   const delta=({ArrowDown:1,ArrowRight:1,ArrowUp:-1,ArrowLeft:-1})[e.key];
+   if(!delta)return;
+   e.preventDefault();e.stopImmediatePropagation();
+   const list=Array.from(chooser.querySelectorAll('button')).slice(0,-1);
+   const i=Math.max(0,list.indexOf(e.target));
+   list[(i+delta+list.length)%list.length]?.focus();
+  },true);
+  doc.defaultView?.addEventListener('blur',()=>{hideTip();closeChoices();});
+  doc.addEventListener('scroll',e=>{hideTip();if(!chooser?.contains(e.target))closeChoices();},true);
   function sync(){
    pick.textContent=armed?t('等待选点 · Esc 退出','Pick a mark · Esc to exit'):t('在图中选点','Pick on chart');
    pick.setAttribute('aria-pressed',String(armed));clear.textContent=t('清除定位','Clear highlight');

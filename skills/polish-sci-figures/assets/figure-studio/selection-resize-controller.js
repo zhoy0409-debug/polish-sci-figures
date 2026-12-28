@@ -174,7 +174,27 @@ const StudioSelectionResize=(()=>{
     const cancelEvent=e=>{if(gesture&&e.pointerId===gesture.pointerId){e.stopImmediatePropagation();cancel();}};
     for(const [event,handler]of [['pointerdown',start],['pointermove',move],['pointerup',finish],['pointercancel',cancelEvent],['lostpointercapture',cancelEvent]])svg.addEventListener(event,handler,true);
     function fitContent(){const items=selected();if(items.length!==1||items[0].kind!=='content')return false;const b=bounds(items),pos=l.positions.find(p=>p.id===items[0].id),box=pos.renderBox||pos;if(!b||b.width<=0||b.height<=0)return false;const pad=Math.min(10,box.width*.04,box.height*.04),scale=Math.min((box.width-pad*2)/b.width,(box.height-pad*2)/b.height),action=[scale,0,0,scale,box.x+box.width/2-(b.x+b.width/2)*scale,box.y+box.height/2-(b.y+b.height/2)*scale],g={base:config.state(),items:capture(items)};try{const next=persistAction(g,action);config.validate?.(next);return config.commit(next,t('已缩放整张小图'));}catch(error){config.onError?.(error);return false;}}
-    return {refresh,cancel,fitContent,isActive:()=>!!gesture,dispose(){cancel();disposed=true;layer.remove();for(const [event,handler]of [['pointerdown',start],['pointermove',move],['pointerup',finish],['pointercancel',cancelEvent],['lostpointercapture',cancelEvent]])svg.removeEventListener(event,handler,true);}};
+    // Match the displayed bounds, never the decoded pixel dimensions. Shrink
+    // around each top centre so all images stay inside their previous bounds.
+    function matchImageWidths(items,label){
+      if(gesture||disposed||!config.enabled()||items.length<2)return false;
+      const boxes=items.map(item=>screenBox(item.el));
+      if(boxes.some(b=>!Object.values(b).every(Number.isFinite)||b.width<=0||b.height<=0))return false;
+      const target=Math.min(...boxes.map(b=>b.width));
+      let next=config.state(),changed=false;
+      for(const [i,item] of capture(items).entries()){
+        const b=boxes[i],k=target/b.width;
+        if(1-k<1e-8)continue;
+        const action=[k,0,0,k,(b.x+b.width/2)*(1-k),b.y*(1-k)];
+        next=persistAction({base:next,items:[item]},action);
+        changed=true;
+      }
+      if(!changed)return null;
+      config.validate?.(next);
+      // A command has no painted drag preview. Recompose from the committed state.
+      return config.commit(next,label,true);
+    }
+    return {refresh,cancel,fitContent,matchImageWidths,isActive:()=>!!gesture,dispose(){cancel();disposed=true;layer.remove();for(const [event,handler]of [['pointerdown',start],['pointermove',move],['pointerup',finish],['pointercancel',cancelEvent],['lostpointercapture',cancelEvent]])svg.removeEventListener(event,handler,true);}};
   }
   return {create};
 })();

@@ -32,8 +32,12 @@ def build():
                 priority=100-i*5,renderer={'family':'gallery'},supported_views=[view],
                 source_contract=f'skills/make-sci-data-figures/scripts/{gallery.OWNERS[view].__name__}.py',last_review_version='1.0.0'))
     effect=dict(entries[0]);effect.update(chart_id='estimation_graphic',names={'zh-CN':'组间差值与不确定性','en':'Group difference and uncertainty'},semantic_view='effect_difference',goals=['effect','uncertainty'],priority=98,
-        question={'zh-CN':'同时展示独立样本观测和组间均值差及 Bootstrap 95% CI。','en':'Show independent observations and the mean difference with a bootstrap 95% CI.'},
-        limitation={'zh-CN':'调用已有独立组工作台；分析记录包含探索性检验，不自动添加显著性标注。','en':'Uses the existing independent-group workbench; exploratory tests are recorded without automatic significance labels.'},renderer={'family':'group-comparison','recipe':{'design':'independent','group':'group','value':'value','subject':'unit','scope':'exploratory','show_p_value':False}})
+        synonyms=['Mean difference','Estimation graphic','均值差'],
+        estimand={'zh-CN':'均值差（比较组 − 参照组）','en':'Mean difference (comparison − reference)'},
+        question={'zh-CN':'比较两组原始观测与均值差，主区间为 Welch–Satterthwaite 95% CI。','en':'Show observations and the mean difference with a Welch–Satterthwaite 95% CI.'},
+        limitation={'zh-CN':'Bootstrap 用于显示差值分布和敏感性分析。','en':'Bootstrap resampling shows the distribution of differences and supports sensitivity analysis.'},
+        renderer={'family':'group-comparison','recipe':{'design':'independent','group':'group','value':'value','subject':'unit','scope':'exploratory','show_p_value':False,'studio_view':'estimation_graphic'}},
+        supported_views=['estimation_graphic'],source_contract='skills/make-sci-data-figures/scripts/figure_workbench.py')
     entries.insert(1,effect)
     for view,kind,fields,numerics,level,designs,zh,en,params in [
         ('volcano','omics','feature log2fc adjusted_p','log2fc adjusted_p','results',[],'火山图','Volcano plot',{'feature':'feature','effect':'log2fc','adjusted_p':'adjusted_p'}),

@@ -143,9 +143,34 @@ const StudioPaperTools=(()=>{
     }
     return result;
   }
+  // Compare only unambiguous modes at final physical size. No document text,
+  // sample identifiers or drawing content is needed in this fingerprint.
+  function typography(items){
+    const mode=(list,digits)=>{
+      const counts=new Map();
+      for(let v of list){
+        if(digits!==undefined){
+          if(!Number.isFinite(v)||v<=0)continue;
+          v=Number(v.toFixed(digits));
+        }else if(!v)continue;
+        counts.set(v,(counts.get(v)||0)+1);
+      }
+      const sorted=[...counts].sort((a,b)=>b[1]-a[1]);
+      return sorted[0]?.[1]>=2&&sorted[0][1]>(sorted[1]?.[1]||0)?sorted[0][0]:null;
+    };
+    const text=items.filter(i=>i.kind==='text'&&!i.clipped);
+    return {family:mode(text.map(i=>i.family)),sizePt:mode(text.map(i=>i.sizePt),1),strokePt:mode(items.filter(i=>i.kind==='line').map(i=>i.strokePt),2)};
+  }
   function compare(records){
-    const groups=new Map(),seen=new Map(),mismatches=[];
-    for(const {label,colors,images}of records){
+    const groups=new Map(),seen=new Map(),mismatches=[],styles=new Map();
+    for(const {label,colors,images,typography:style}of records){
+      if(style)for(const [key,limit] of [['family',0],['sizePt',.25],['strokePt',.05]]){
+        const value=style[key];if(value==null)continue;
+        const first=styles.get(key);
+        if(!first)styles.set(key,{label,value});
+        else if(first.label!==label&&(key==='family'?String(first.value).toLowerCase()!==String(value).toLowerCase():Math.abs(first.value-value)>limit+1e-6))
+          mismatches.push({kind:'style',name:key,a:first.label,b:label,from:first.value,to:value});
+      }
       for(const [name,colour,panel]of colors){
         const prev=groups.get(name),here=label+' '+panel;
         if(prev&&prev.label!==label&&prev.colour!==colour)mismatches.push({kind:'colour',name,a:prev.here,b:here,from:prev.colour,to:colour});
@@ -559,6 +584,7 @@ const StudioPaperTools=(()=>{
                 const {quality,proof,blob,colors,images,output,blocked}=result;
                 r.filename=r.label+(format.value==='svg'?'':'-'+output.dpi+'dpi')+'.'+format.value;
                 const entry={label:r.label,filename:r.filename,title:r.title,output,colors,images,proof,issues:quality.issues,summary:quality.summary,coverage:quality.coverage,submission:quality.submission,blocked};
+                entry.typography=result.typography;
                 entry.manualReview=quality.manualReview;
                 entry.reviewBasis=quality.reviewBasis;
                 Object.defineProperty(entry,'review',{enumerable:true,get:()=>quality.review});
@@ -600,8 +626,13 @@ const StudioPaperTools=(()=>{
             audit.append(overview,el('h3',report.overview.checked<2?
               t('跨图比对至少需要两张可检查的图。','Cross-figure checks require two reviewed figures.'):
               t('跨图待核 ','Cross-figure findings ')+differences.length));
-            for(const item of differences)audit.append(el('p',item.a+' ↔ '+item.b+' · '+(item.kind==='colour'?item.name+' '+item.from+' / '+item.to:t('内嵌源图相同，核对是否有意复用。','Identical source image. Check intended reuse.'))));
-            audit.append(el('p',t('仅比对可识别组名与相同的图片文件。未筛查旋转、裁剪、调色后的近似图片。','Only named groups and identical embedded images. Rotated, cropped or recoloured copies are outside this check.')));
+            const styleNames={family:t('常用字体','Typical font'),sizePt:t('常用字号 (pt)','Typical text size (pt)'),strokePt:t('常用线宽 (pt)','Typical line width (pt)')};
+            for(const item of differences){
+              const message=item.kind==='image'?t('内嵌源图相同，核对是否有意复用。','Identical source image. Check intended reuse.'):
+                (item.kind==='style'?styleNames[item.name]:item.name)+' · '+item.from+' / '+item.to;
+              audit.append(el('p',item.a+' ↔ '+item.b+' · '+message));
+            }
+            audit.append(el('p',t('按最终尺寸比较最常用的字体、字号和线宽。并列或只有一次时跳过。差异供核对，保留有意设计。另比对同名组颜色与相同源图，不识别变形后的近似图。','Compares modal font, size and stroke at final size. Ties and singletons are skipped. Review differences, including intended ones. Group colours and identical images are checked, not transformed near-duplicates.')));
             main.prepend(audit);
             const failed=results.filter(x=>x.error).length;
             if(failed)showError(t('未完成检查 ','Could not review ')+failed+' / '+selected.length+t(' 张。请查看各图提示。',' figures. See the individual messages.'));
@@ -640,6 +671,6 @@ const StudioPaperTools=(()=>{
       if(button)button.onclick=()=>open(mode);
     }
   }
-  return {catalog,slots,layout,template,parse,compare,collectionSummary,mount};
+  return {catalog,slots,layout,template,parse,typography,compare,collectionSummary,mount};
 })();
 if(typeof module!=='undefined')module.exports=StudioPaperTools;

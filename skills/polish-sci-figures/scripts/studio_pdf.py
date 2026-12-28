@@ -620,3 +620,229 @@ def import_pdf_page(data: bytes, page_index: int = 0) -> dict:
             result = _page_appearance(page, info) if reason else _Converter(doc, page, info).convert()
             result.update(pageIndex=page_index, pageCount=len(doc), widthPt=info['widthPt'], heightPt=info['heightPt'])
             return result
+
+
+def strokes(obj):
+    """Flatten one bounded PDF path in page coordinates, respecting move-to."""
+    _, raw = _engine()
+    mode, stroke = C.c_int(), C.c_int()
+    if not raw.FPDFPath_GetDrawMode(obj, mode, stroke) or not stroke.value:
+        return
+    matrix = obj.get_matrix()
+    n = raw.FPDFPath_CountSegments(obj)
+    if not 0 <= n <= 5000:
+        raise ValueError("path length")
+    last = start = None
+    controls = []
+    for i in range(n):
+        item = raw.FPDFPath_GetPathSegment(obj, i)
+        x, y = C.c_float(), C.c_float()
+        if not raw.FPDFPathSegment_GetPoint(item, x, y):
+            raise ValueError("unreadable point")
+        point = matrix.on_point(x.value, y.value)
+        kind = raw.FPDFPathSegment_GetType(item)
+        if kind == raw.FPDF_SEGMENT_MOVETO:
+            last = start = point
+            controls = []
+        elif last and kind == raw.FPDF_SEGMENT_LINETO:
+            yield last, point
+            last = point
+        elif last and kind == raw.FPDF_SEGMENT_BEZIERTO:
+            controls.append(point)
+            if len(controls) < 3:
+                continue
+            a, b, c, d = last, *controls
+            for j in range(1, 33):
+                t = j / 32
+                u = 1 - t
+                pt = tuple(u**3*a[k]+3*u*u*t*b[k]+3*u*t*t*c[k]+t**3*d[k] for k in (0, 1))
+                yield last, pt
+                last = pt
+            controls = []
+        else:
+            raise ValueError("unknown segment")
+        if start and raw.FPDFPathSegment_GetClose(item):
+            yield last, start
+            last = start
+
+
+def intersects(line, rect):
+    (x, y), (u, v) = line
+    left, bottom, right, top = rect
+    first, last = 0., 1.
+    for pos, delta, low, high in [(x, u-x, left, right), (y, v-y, bottom, top)]:
+        pad = (high-low)*.16
+        low, high = low+pad, high-pad
+        if abs(delta) < 1e-8:
+            if not low < pos < high:
+                return False
+            continue
+        limits = sorted(((low-pos)/delta, (high-pos)/delta))
+        first, last = max(first, limits[0]), min(last, limits[1])
+        if last <= first:
+            return False
+    return (last-first)*((u-x)**2+(v-y)**2)**.5 > .25
+
+
+def overlap(a, b):
+    """Ignore touching glyph boxes and minor kerning intersections."""
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    smaller = min((x[2]-x[0]) * (x[3]-x[1]) for x in (a, b))
+    return min(w, h) > .25 and smaller > 0 and w*h > smaller*.2
+
+
+def text_findings(texts, page_bounds, min_pt):
+    left, bottom, right, top = page_bounds
+    for i, box, size in texts:
+        if size is not None and size < min_pt-.005:
+            yield dict(code="small-text", text_object=i, bounds_pt=list(box),
+                       size_pt=round(size, 4), min_pt=min_pt)
+        if (box[0] < left-.25 or box[1] < bottom-.25 or
+                box[2] > right+.25 or box[3] > top+.25):
+            yield dict(code="page-clipping", text_object=i, bounds_pt=list(box))
+    # Sort by left edge to avoid comparing every label with every other one.
+    ordered = sorted(texts, key=lambda t: t[1][0])
+    comparisons = 0
+    for k, (i, a, _) in enumerate(ordered):
+        for pos in range(k+1, len(ordered)):
+            j, b, _ = ordered[pos]
+            if b[0] >= a[2]:
+                break
+            comparisons += 1
+            if comparisons > 500000:
+                raise OverflowError("text comparison budget")
+            if overlap(a, b):
+                yield dict(code="text-overlap", text_object=i, other_text_object=j,
+                           bounds_pt=[min(a[0], b[0]), min(a[1], b[1]),
+                                      max(a[2], b[2]), max(a[3], b[3])])
+
+
+def mark_preview(page, image, issues):
+    """Draw only on a separate raster copy. PDFium handles page crop and rotation."""
+    from PIL import ImageDraw
+    _, raw = _engine()
+    marked = image.convert("RGB")
+    draw = ImageDraw.Draw(marked)
+
+    def pixel(x, y):
+        px, py = C.c_int(), C.c_int()
+        if not raw.FPDF_PageToDevice(page, 0, 0, marked.width, marked.height, 0,
+                                     x, y, px, py):
+            raise ValueError("Could not map PDF coordinates")
+        return px.value, py.value
+
+    for issue in issues:
+        x, y, u, v = issue["bounds_pt"]
+        a, b = pixel(x, y)
+        c, d = pixel(u, v)
+        pad = 6 if issue["code"] == "small-text" else 2
+        rect = (max(0, min(a, c)-pad), max(0, min(b, d)-pad),
+                min(marked.width-1, max(a, c)+pad), min(marked.height-1, max(b, d)+pad))
+        if rect[0] < rect[2] and rect[1] < rect[3]:
+            draw.rectangle(rect, outline="#005bc4" if pad == 6 else "#ca301a", width=2)
+    return marked
+
+
+def inspect_final_page(page, number, preview=None, min_pt=5.):
+    """Inspect visible native text and line geometry without extracting text content."""
+    pdf, raw = _engine()
+    texts, paths, issues = [], [], []
+    skipped = bitmaps = segments = comparisons = 0
+    for i, obj in enumerate(page.get_objects(max_depth=1)):
+        if i >= 30000 or segments > 80000:
+            skipped += 1
+            break
+        try:
+            if obj.type == raw.FPDF_PAGEOBJ_TEXT:
+                if raw.FPDFTextObj_GetTextRenderMode(obj) in (3, 7):
+                    skipped += 1
+                    continue
+                bounds = obj.get_bounds()
+                if not all(math.isfinite(x) for x in bounds):
+                    skipped += 1
+                    continue
+                # The second basis vector is the transformed type height.
+                matrix, em = obj.get_matrix(), C.c_float()
+                size = None
+                if raw.FPDFTextObj_GetFontSize(obj, em):
+                    pts = em.value * math.hypot(matrix.c, matrix.d)
+                    if math.isfinite(pts) and pts > 0:
+                        size = pts
+                if size is None:
+                    skipped += 1
+                texts.append((i, bounds, size))
+            elif obj.type == raw.FPDF_PAGEOBJ_PATH:
+                lines = list(strokes(obj))
+                if lines:
+                    paths.append((i, lines))
+                    segments += len(lines)
+            elif obj.type == raw.FPDF_PAGEOBJ_IMAGE:
+                bitmaps += 1
+            else:
+                skipped += 1
+        except (ValueError, pdf.PdfiumError):
+            skipped += 1
+    for i, bounds, _ in texts:
+        for j, lines in paths:
+            comparisons += len(lines)
+            if comparisons > 2000000:
+                break
+            if any(intersects(line, bounds) for line in lines):
+                issues.append(dict(code="text-stroke", text_object=i, path_object=j, bounds_pt=list(bounds)))
+                if len(issues) >= 500:
+                    break
+        if comparisons > 2000000 or len(issues) >= 500:
+            skipped += 1
+            break
+    try:
+        for issue in text_findings(texts, page.get_bbox(), min_pt):
+            if len(issues) >= 500:
+                skipped += 1
+                break
+            issues.append(issue)
+    except OverflowError:
+        skipped += 1
+    diagnostic = None
+    if preview:
+        target = preview / f"page-{number:03d}.png"
+        size = max(page.get_size())
+        if 0 < size <= 20000:
+            bitmap = page.render(scale=min(3., 2400/size))
+            try:
+                image = bitmap.to_pil()
+                with target.open('xb') as f:
+                    image.save(f, format="PNG")
+                if issues:
+                    diagnostic = f"page-{number:03d}-review.png"
+                    with (preview / diagnostic).open('xb') as f:
+                        mark_preview(page, image, issues).save(f, format="PNG")
+            finally:
+                bitmap.close()
+    smallest = min((pt for _, _, pt in texts if pt is not None), default=None)
+    return dict(page=number, native_text=len(texts), stroked_paths=len(paths),
+                smallest_pt=round(smallest, 4) if smallest is not None else None,
+                images=bitmaps, skipped=skipped, candidates=issues, diagnostic=diagnostic,
+                coverage="unavailable" if not texts else "partial" if skipped or bitmaps else "native",
+                result="review" if issues else "manual" if skipped or bitmaps or not texts else "no_candidate")
+
+
+def review_pdf(data: bytes, min_pt: float) -> dict:
+    """Read only the submitted file, returning measurements without text or images."""
+    if type(min_pt) not in (int, float) or not 4 <= min_pt <= 36:
+        raise ValueError('Set a minimum text size between 4 and 36 pt.')
+    pdf, _ = _engine()
+    with _LOCK, _open(data) as doc:
+        if len(doc) > 60:
+            raise ValueError('Review up to 60 PDF pages at a time.')
+        pages = []
+        for n in range(len(doc)):
+            try:
+                with closing(doc[n]) as page:
+                    info = _page_info(page, n)
+                    report = inspect_final_page(page, n + 1, min_pt=min_pt)
+                    report.update(width_pt=info['widthPt'], height_pt=info['heightPt'])
+                    pages.append(report)
+            except pdf.PdfiumError as exc:
+                raise ValueError('Could not review this PDF page.') from exc
+    return dict(schema='figure-studio-pdf-review/1', min_pt=min_pt, pages=pages)

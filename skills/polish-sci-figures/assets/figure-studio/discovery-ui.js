@@ -4,7 +4,7 @@ const FigureDiscoveryUI=(()=>{
  // Language changes remount the inspector. Keep the File only in memory and
  // never include the workbook or unused sheet names in serialized snapshots.
  const workbookDrafts=new WeakMap();
- const messages={design:['实验设计','Study design'],data_level:['数据层级','Data level'],unit_confirmed:['确认实验单位和字段','Confirm experimental unit and fields'],outcome_type:['结局类型','Outcome type'],technical_replicates:['是否有技术重复','Technical replicates'],nesting:['嵌套关系','Nesting'],columns:['缺少字段','Missing fields'],numeric:['数值字段须为有限数值','Numeric fields must be finite'],missing_values:['必需字段有缺失值；请先处理','Required values are missing; resolve first'],duplicate_cells:['同一对象有重复记录','Duplicate observation keys'],repeated_units:['对象 ID 重复，不能当独立样本','Repeated IDs cannot be treated as independent'],sample_size:['观测数或变化不足','Insufficient observations or variation'],constant_values:['组内数值变化不足','Insufficient within-group variation'],group_count:['组数超出图型范围','Group count outside supported range'],pair_order:['确认前后对比顺序','Confirm before/after contrast order'],pair_cells:['配对字段或组别不完整','Incomplete pairing fields'],incomplete_pairs:['存在不完整配对；请处理后重试','Incomplete pairs; resolve before plotting'],time_points:['每个对象至少两个时间点','At least two time points per unit'],unit_changes_group:['同一对象不能跨组','A unit cannot change groups'],common_baseline:['需要共同基线时间','Common baseline required'],summary_values:['SD ≥ 0，n 为至少 2 的整数','SD ≥ 0; integer n ≥ 2'],adjusted_p:['校正 P 值须在 (0, 1]','Adjusted P values must be in (0, 1]'],positive_class:['确认阳性类别','Confirm positive class'],binary_labels:['需两类真实标签','Two observed classes required'],constant_scores:['预测分数没有变化','Prediction scores are constant'],thresholds:['确认效应量和校正 P 值阈值','Confirm effect and adjusted-P thresholds']};
+ const messages={reference_group:['请重新确认参照组','Review the reference group'],design:['实验设计','Study design'],data_level:['数据层级','Data level'],unit_confirmed:['确认实验单位和字段','Confirm experimental unit and fields'],outcome_type:['结局类型','Outcome type'],technical_replicates:['是否有技术重复','Technical replicates'],nesting:['嵌套关系','Nesting'],columns:['缺少字段','Missing fields'],numeric:['数值字段须为有限数值','Numeric fields must be finite'],missing_values:['必需字段有缺失值；请先处理','Required values are missing; resolve first'],duplicate_cells:['同一对象有重复记录','Duplicate observation keys'],repeated_units:['对象 ID 重复，不能当独立样本','Repeated IDs cannot be treated as independent'],sample_size:['观测数或变化不足','Insufficient observations or variation'],constant_values:['组内数值变化不足','Insufficient within-group variation'],group_count:['组数超出图型范围','Group count outside supported range'],pair_order:['确认前后对比顺序','Confirm before/after contrast order'],pair_cells:['配对字段或组别不完整','Incomplete pairing fields'],incomplete_pairs:['存在不完整配对；请处理后重试','Incomplete pairs; resolve before plotting'],time_points:['每个对象至少两个时间点','At least two time points per unit'],unit_changes_group:['同一对象不能跨组','A unit cannot change groups'],common_baseline:['需要共同基线时间','Common baseline required'],summary_values:['SD ≥ 0，n 为至少 2 的整数','SD ≥ 0; integer n ≥ 2'],adjusted_p:['校正 P 值须在 (0, 1]','Adjusted P values must be in (0, 1]'],positive_class:['确认阳性类别','Confirm positive class'],binary_labels:['需两类真实标签','Two observed classes required'],constant_scores:['预测分数没有变化','Prediction scores are constant'],thresholds:['确认效应量和校正 P 值阈值','Confirm effect and adjusted-P thresholds']};
  function mount(host,api){
   const doc=host.ownerDocument,lang=()=>api.language()==='en'?'en':'zh-CN',t=(zh,en)=>lang()==='en'?en:zh;
   const copy=value=>value==null?value:JSON.parse(JSON.stringify(value));
@@ -35,7 +35,25 @@ const FigureDiscoveryUI=(()=>{
   showFile();
   const paste=el('textarea');paste.rows=4;paste.id='discoveryData';paste.setAttribute('aria-label',t('粘贴带列名的数据表','Paste a table with column headers'));paste.placeholder=t('拖入数据，或在这里粘贴带列名的 CSV / TSV','Drop data or paste CSV / TSV with headers');
   const use=btn('读取数据','Read data',()=>readText());use.id='discoveryRead';
-  const current=btn('使用当前数据工作台','Use current workbench',()=>{const c=api.context();if(c.rows){clearSource('workbench');privateFilename='';rows=copy(c.rows);origin=c.key;upload.value='';paste.value='';updateFields();}else status.textContent=t('当前没有数据表','No current data table');});
+  const current=btn('使用当前数据工作台','Use current workbench',()=>{
+   const c=api.context();
+   if(!c.rows){status.textContent=t('当前没有数据表','No current data table');return;}
+   clearSource('workbench');privateFilename='';upload.value='';paste.value='';loadWorkbench(c);
+  });
+  function loadWorkbench(c){
+   sourceKind='workbench';rows=copy(c.rows);origin=c.key;updateFields();
+   const d=c.declarations||{};
+   for(const [k,v] of Object.entries(d)){
+    if(!Object.hasOwn(fields,k))continue;
+    if(fields[k].type==='checkbox')fields[k].checked=v===true;else fields[k].value=v;
+   }
+   for(const [key,column] of Object.entries(d.roles||{}))if(Object.hasOwn(roles,key)&&rows[0].includes(column))roles[key].value=column;
+   syncContrast();
+   const saved=d.reference_group??c.reference;
+   if(groupNames.includes(saved))reference.value=saved;
+   if(d.design==='paired'&&Array.isArray(d.pair_order)&&d.pair_order.length===2)[before.value,after.value]=d.pair_order;
+   syncVisibility();profile=ResearchDiscovery.profile(rows,declarations());updateSummary(profile);
+  }
   let workbook=null,sourceRevision=0,descriptor=null,approve=null;
   const controlId=id=>api.chooser?id.replace(/^discovery/,'source'):id;
   const workbookPanel=el('div',undefined,'discovery-workbook'),sheet=el('select'),headerRow=el('input');
@@ -50,6 +68,11 @@ const FigureDiscoveryUI=(()=>{
   sheetLabel.append(sheet);headerLabel.append(headerRow);
   workbookPanel.append(sheetLabel,blockLabel,headerLabel,workbookStatus,sample,reviewBox);
   const inputs=el('div',undefined,'discovery-inputs');inputs.append(fileBox,workbookPanel,paste,use,current);host.append(inputs);
+  const changeInput=btn('更换数据','Change data',()=>{
+   inputs.classList.toggle('source-collapsed');
+   changeInput.textContent=inputs.classList.contains('source-collapsed')?t('更换数据','Change data'):t('收起导入','Hide import');
+  });
+  changeInput.id='discoveryChangeSource';changeInput.hidden=true;host.insertBefore(changeInput,inputs);
   const form=el('div',undefined,'discovery-form'),fields={},roles={},roleSection=el('details'),roleHeading=el('summary',t('核对字段映射（自动识别仅为推断）','Review column roles (automatic matches are unverified)'));roleSection.append(roleHeading);
   function input(key,zh,en,choices){const label=el('label',t(zh,en)),node=el(choices?'select':'input');node.id='discovery-'+key;if(choices)for(const [value,zhText,enText]of choices){const option=el('option',t(zhText,enText));option.value=value;node.append(option);}else node.maxLength=120;label.append(node);form.append(label);fields[key]=node;node.oninput=invalidate;return node;}
   input('research_question','研究目的（留在本机）','Research question (local only)');input('sample_type','样本类型','Sample type');input('assay','实验方法','Assay');
@@ -59,7 +82,39 @@ const FigureDiscoveryUI=(()=>{
   input('outcome_type','测量或结局类型','Outcome type',[['','待确认','Unknown'],['continuous','连续数值','Continuous'],['binary','真实二分类标签','Binary observed labels'],['count','计数（不自动套用连续模型）','Counts (no automatic continuous model)']]);
   input('technical_replicates','有技术重复吗？','Are there technical replicates?',[['','待确认','Unknown'],['no','没有','No'],['yes','有，同一实验内重复测量','Yes, repeated within experiments']]);
   input('nesting','其他嵌套或批次关系','Other nesting or batch structure',[['','待确认','Unknown'],['none','无','None'],['experiment','按独立实验分层','Within independent experiments'],['other','其他层级（需专门模型）','Other hierarchy (specialist model)']]);
-  input('pair_before','前测组标签（长表）','Before label (long table)');input('pair_after','后测组标签（长表）','After label (long table)');
+  const before=input('pair_before','前测','Before'),after=input('pair_after','后测','After');
+  const pairList=el('datalist');pairList.id='discoveryPairNames';form.append(pairList);
+  for(const field of [before,after]){field.maxLength=1000;field.setAttribute('list',pairList.id);}
+  const reference=input('reference_group','参照组','Reference group',[]);
+  const direction=el('strong',undefined,'discovery-direction');direction.id='discoveryDirection';form.append(direction);
+  let pairFilter=false,pairPage=0,pairSource=null,groupNames=[],review=null,comparison=null;
+  function syncContrast(){
+   const assigned=Object.fromEntries(Object.entries(roles).map(([k,n])=>[k,n.value]));
+   const raw=fields.data_level.value==='raw',paired=raw&&fields.design.value==='paired';
+   const wide=!!(assigned.before&&assigned.after);
+   const index=rows?.[0].indexOf(assigned.group)??-1;
+   const names=index<0?[]:[...new Set(rows.slice(1).map(r=>String(r[index]??'')).filter(v=>v.trim()))].sort();
+   if(names.length!==groupNames.length||names.some((v,i)=>v!==groupNames[i])){
+    const old=reference.value;groupNames=names;
+    const option=value=>{const o=el('option',value);o.value=value;return o;};
+    pairList.replaceChildren(...(names.length===2?names.map(option):[]));
+    reference.replaceChildren(...(names.length===2?names.map(option):[]));
+    reference.value=names.includes(old)?old:ResearchDiscovery.comparisonOrder(names)[0]||'';
+    if(names.length===2){
+     const start=names.find(v=>/^(before|pre|baseline|前测|术前|治疗前|干预前|基线)$/i.test(v.trim()));
+     const end=names.find(v=>/^(after|post|后测|术后|治疗后|干预后)$/i.test(v.trim()));
+     if(start&&end&&!before.value&&!after.value){before.value=start;after.value=end;}
+    }
+   }
+   review=paired&&rows?ResearchDiscovery.pairedReview(rows,assigned,[before.value,after.value]):null;
+   const independent=raw&&fields.design.value==='independent'&&names.length===2&&!!assigned.value&&fields.outcome_type.value!=='binary';
+   const order=independent?ResearchDiscovery.comparisonOrder(names,reference.value):review?.order;
+   direction.textContent=order?.length===2?t('差值 = ','Difference = ')+order[1]+' − '+order[0]:'';
+   direction.hidden=!direction.textContent;
+   reference.parentElement.hidden=!independent;
+   for(const field of [before,after])field.parentElement.hidden=!paired||wide||!!sheetPreview;
+   return {independent,paired,wide,order};
+  }
   input('positive_class','ROC 阳性类别','ROC positive class');input('effect_threshold','火山图 |log₂FC| 阈值','Volcano |log₂FC| threshold');input('p_threshold','火山图校正 P 值阈值','Volcano adjusted P threshold');
   const confirmed=input('unit_confirmed','已核对：实验单位与字段映射正确','Reviewed: experimental unit and column roles are correct');confirmed.type='checkbox';
   const goal=input('goal','重点呈现什么？','What should the figure emphasize?',[['auto','依据研究目的（可修改）','From my question (editable)'],['overview','主要结果','Main finding'],['distribution','完整分布','Distribution'],['effect','效应量','Effect'],['uncertainty','不确定性','Uncertainty']]);
@@ -73,9 +128,9 @@ const FigureDiscoveryUI=(()=>{
   const filter=el('select');filter.id='discoveryFilter';filter.setAttribute('aria-label',t('按科学家族筛选方案','Filter views by scientific family'));for(const [v,zh,en]of [['','全部科学家族','All scientific families'],['independent','独立组','Independent groups'],['paired','配对','Paired'],['technical','技术重复','Technical replicates'],['longitudinal','纵向','Longitudinal'],['relationship','关联','Association'],['omics','组学','Omics'],['roc','分类评估','Classification'],['summary','汇总','Summary']]){const o=el('option',t(zh,en));o.value=v;filter.append(o);}filter.onchange=()=>{for(const card of cards.children)card.hidden=!!filter.value&&card.dataset.kind!==filter.value;};
   const cards=el('div',undefined,'discovery-cards');cards.id='discoveryCards';const rejected=el('details'),rejectedTitle=el('summary',t('暂不适合的图型：查看原因','Unavailable views: see why'));rejected.append(rejectedTitle);
   const evidence=el('div');evidence.id='discoveryEvidence';
-  const footer=el('div',undefined,'discovery-preview-actions'),previewStatus=el('p',undefined,'discovery-preview-status'),cancel=btn('取消画布对照','Cancel canvas preview',()=>cancelPreview('user-cancelled')),keep=btn('应用当前方案','Apply current view',()=>applyCandidate(selectedChartId));
+  const footer=el('div',undefined,'discovery-preview-actions'),previewStatus=el('p',undefined,'discovery-preview-status'),cancel=btn('取消画布对照','Cancel canvas preview',()=>{cancelPreview('user-cancelled');if(profile&&result)showOverview(profile);}),keep=btn('应用当前方案','Apply current view',()=>applyCandidate(selectedChartId));
   previewStatus.id='discoveryPreviewStatus';previewStatus.setAttribute('role','status');previewStatus.setAttribute('aria-live','polite');cancel.id='discoveryCancelPreview';keep.id='discoveryApplyPreview';keep.className='primary';footer.append(previewStatus,cancel,keep);host.append(overview,status,recommend,filter,cards,rejected,evidence);intro.after(footer);
-  function syncVisibility(){const raw=fields.data_level.value==='raw',paired=raw&&fields.design.value==='paired';for(const key of ['design','outcome_type','technical_replicates','nesting','unit_confirmed'])fields[key].parentElement.hidden=!raw;for(const key of ['pair_before','pair_after'])fields[key].parentElement.hidden=!paired;fields.positive_class.parentElement.hidden=!raw||fields.outcome_type.value!=='binary';for(const key of ['effect_threshold','p_threshold'])fields[key].parentElement.hidden=fields.data_level.value!=='results';}
+  function syncVisibility(){const raw=fields.data_level.value==='raw';for(const key of ['design','outcome_type','technical_replicates','nesting','unit_confirmed'])fields[key].parentElement.hidden=!raw;fields.positive_class.parentElement.hidden=!raw||fields.outcome_type.value!=='binary';for(const key of ['effect_threshold','p_threshold'])fields[key].parentElement.hidden=fields.data_level.value!=='results';syncContrast();}
   function paintPreviewState(){
    footer.hidden=previewPhase==='idle'&&!committing;
    if(previewPhase!=='idle'||committing)hideSheet();
@@ -91,20 +146,127 @@ const FigureDiscoveryUI=(()=>{
   function cancelPreview(reason='cancelled'){
    previewRevision++;previewAbort?.abort();previewAbort=null;resumePreview=null;activeChartId=null;previewPhase='idle';previewFailed=false;api.cancelPreview?.(reason);paintPreviewState();
   }
-  function invalidate(){cancelPreview('data-or-design-changed');serial++;controller?.abort();controller=null;result=null;decoratedCache=null;assets.clear();entries.clear();cards.replaceChildren();literature?.destroy();literature=null;if(fields.p_threshold)syncVisibility();status.textContent=t('数据或设计已更改，请重新推荐。','Data or design changed. Recompute recommendations.');}
+  function invalidate(){
+   cancelPreview('data-or-design-changed');serial++;controller?.abort();controller=null;result=null;decoratedCache=null;comparison=null;assets.clear();entries.clear();cards.replaceChildren();literature?.destroy();literature=null;
+   if(fields.p_threshold)syncVisibility();
+   status.textContent=t('数据或设计已更改，请重新推荐。','Data or design changed. Recompute recommendations.');
+   if(sheetPreview)queueMicrotask(()=>sheetPreview?.refresh?.());
+  }
   function clearSource(kind,keepBook=false){
    descriptor=null;if(approve)approve.disabled=true;
    sourceRevision++;runContext='';rows=null;origin=null;profile=null;sourceKind=kind;confirmed.checked=false;
-   hideSheet();
+   inputs.classList.remove('source-collapsed');changeInput.hidden=true;
+   hideSheet();before.value='';after.value='';groupNames=[];reference.replaceChildren();pairFilter=false;pairPage=0;pairSource=null;
    showFile();sample.replaceChildren();reviewBox.replaceChildren();workbookStatus.textContent='';
    if(!keepBook){workbook=null;workbookPanel.hidden=true;sheet.replaceChildren();headerRow.value='1';blockLabel.hidden=true;blockSelect.replaceChildren();}
    summary.replaceChildren(el('p',t('请读取数据后查看概况。','Read a data table to view its overview.')));fillRoles(null);rejected.replaceChildren(rejectedTitle);invalidate();
   }
-  function declarations(){const d=Object.fromEntries(Object.entries(fields).filter(([k])=>k!=='goal').map(([k,v])=>[k,v.type==='checkbox'?v.checked:v.value]));d.roles=Object.fromEntries(Object.entries(roles).filter(([,v])=>v.value).map(([k,v])=>[k,v.value]));if(d.pair_before&&d.pair_after)d.pair_order=[d.pair_before,d.pair_after];return d;}
+  function declarations(){
+   const d=Object.fromEntries(Object.entries(fields).filter(([k])=>k!=='goal').map(([k,v])=>[k,v.type==='checkbox'?v.checked:v.value]));
+   d.roles=Object.fromEntries(Object.entries(roles).filter(([,v])=>v.value).map(([k,v])=>[k,v.value]));
+   if(d.design==='paired'&&d.pair_before&&d.pair_after&&!review?.wide)d.pair_order=[d.pair_before,d.pair_after];
+   else{delete d.pair_before;delete d.pair_after;}
+   if(d.design!=='independent'||reference.parentElement.hidden)delete d.reference_group;
+   return d;
+  }
   // Keep the original editor and the preview separate. This surface never
   // enters the SVG, project history, exports or the clipboard.
   let sheetPreview;
-  function hideSheet(){sheetPreview?.remove();sheetPreview=null;}
+  function hideSheet(){sheetPreview?.remove();sheetPreview=null;host.classList.remove('discovery-reviewing');if(rows)syncContrast();}
+  function pairPreview(container,refresh){
+   const controls=el('div',undefined,'pair-controls');
+   function swap(){const previous=before.value;before.value=after.value;after.value=previous;changed();}
+   function changed(){confirmed.checked=false;pairPage=0;pairSource=null;invalidate();refresh();}
+   if(!review.wide&&review.groups?.length===2){
+    const side=(field,other,id,label)=>{
+     const box=el('label',label),select=el('select');select.id=id;
+     const empty=el('option',t('请选择','Choose'));empty.value='';select.append(empty);
+     for(const group of review.groups){const option=el('option',group);option.value=group;select.append(option);}
+     select.value=review.groups.includes(field.value)?field.value:'';
+     select.onchange=()=>{
+      field.value=select.value;other.value=select.value?review.groups.find(g=>g!==select.value):'';
+      changed();doc.getElementById(id)?.focus({preventScroll:true});
+     };
+     box.append(select);return box;
+    };
+    controls.append(side(before,after,'sheetPairBefore',t('前测','Before')),side(after,before,'sheetPairAfter',t('后测','After')));
+    if(review.order)controls.append(btn('交换方向','Swap direction',swap));
+   }
+   container.append(controls);
+   if(!review.pairs){
+    const message=review.error==='columns'?t('在字段映射中指定对象、组别和测量值，或指定前后两列。','Map a unit, group and value, or map two measurement columns.'):
+     review.error==='pair_order'?t('从表中选择前测标签，再确认比较方向。','Choose the before label and check the direction.'):
+     t('配对长表需要两个不同的组别。核对组别列或选择其他设计。','Paired long tables need two groups. Check the group field or design.');
+    container.append(el('p',message));return;
+   }
+   const {pairs,issues,order}=review;
+   if(!issues)pairFilter=false;
+   const filtered=pairFilter?pairs.filter(pair=>pair.issue):pairs;
+   const pageSize=30;pairPage=Math.min(pairPage,Math.max(0,Math.ceil(filtered.length/pageSize)-1));
+   const counts=el('div',undefined,'pair-totals');
+   counts.append(el('strong',t(`${pairs.length-issues} 对完整 · ${issues} 对待核对`,`${pairs.length-issues} complete · ${issues} to review`)),el('span',direction.textContent));
+   if(issues){
+    const toggle=btn(pairFilter?'显示全部':'只看待核对',pairFilter?'Show all':'Needs review',()=>{pairFilter=!pairFilter;pairPage=0;pairSource=null;refresh();});
+    toggle.setAttribute('aria-pressed',String(pairFilter));counts.append(toggle);
+   }
+   const wrap=el('div',undefined,'sheet-preview-table pair-table'),table=el('table'),tr=el('tr');
+   for(const s of [t('对象','Unit'),...order,t('差值','Difference')])tr.append(el('th',s));
+   table.append(tr);
+   for(const pair of filtered.slice(pairPage*pageSize,(pairPage+1)*pageSize)){
+    const tr=el('tr');if(pair.issue)tr.className='pair-warning';
+    const id=el('td',pair.id||t('缺少编号','Missing ID'));id.title=pair.id;tr.append(id);
+    const locate=side=>{pairSource={pair,side};refresh();doc.getElementById('sheetSourceRecord')?.focus({preventScroll:false});};
+    for(const [side,cell]of pair.cells.entries()){
+     const td=el('td'),issue=pair.status[side];
+     if(issue){
+      const label=issue==='incomplete_pairs'?t('缺失','Missing'):issue==='duplicate_cells'?t('重复','Duplicate'):t('非数值','Invalid');
+      const b=btn(label,label,()=>locate(side));b.setAttribute('aria-label',[pair.id,order[side],label].join(' '));td.append(b);
+     }else{td.textContent=String(cell[0].value);td.title=td.textContent;}
+     tr.append(td);
+    }
+    const delta=el('td','—');
+    if(!pair.issue)delta.textContent=Number.isFinite(pair.delta)?(pair.delta>0?'+':'')+Number(pair.delta.toPrecision(12)):'—';
+    else if(pair.unknown||!pair.id)delta.replaceChildren(btn('核对','Review',()=>locate(null)));
+    tr.append(delta);table.append(tr);
+   }
+   wrap.append(table);container.append(counts,wrap);
+   if(filtered.length>pageSize){
+    const prev=btn('上一页','Previous',()=>{pairPage--;refresh();}),next=btn('下一页','Next',()=>{pairPage++;refresh();});
+    prev.disabled=pairPage===0;next.disabled=(pairPage+1)*pageSize>=filtered.length;
+    container.append(prev,el('span',(pairPage+1)+' / '+Math.ceil(filtered.length/pageSize)),next);
+   }
+   if(pairSource){
+    const {pair,side}=pairSource,source=el('div',undefined,'pair-record');source.id='sheetSourceRecord';source.tabIndex=-1;
+    const indices=side===null?[pair.unknown||pair.row]:pair.cells[side].map(cell=>cell.row);
+    const column=side===null?(pair.id?roles.group.value:roles.unit.value):review.wide?order[side]:roles.value.value;
+    source.append(el('strong',[pair.id,order[side],column].filter(Boolean).join(' · ')));
+    if(!indices.length)source.append(el('p',t('表中未找到对应记录。请核对原表。','No matching record. Check the source table.')));
+    for(const i of indices.slice(0,10)){
+     const value=rows[i][rows[0].indexOf(column)];
+     source.append(el('p',t(`记录 ${i} · 导入表第 ${i+1} 行（含表头）`,`Record ${i} · imported row ${i+1} (including header)`)+ ' · '+column+' = '+(String(value??'').trim()||t('空白','blank'))));
+    }
+    if(indices.length>10)source.append(el('small',t('仅显示前 10 条','First 10 records only')));
+    source.append(btn('核对原表','Review original',()=>{if(inputs.classList.contains('source-collapsed'))changeInput.click();(sourceKind==='paste'?paste:pick).focus();}));
+    container.append(source);
+   }
+   if(issues)container.append(el('small',t('保留全部原始记录。请核对缺失、无效值或同一时点的重复记录后重新读取。','All records retained. Review missing, invalid or duplicate measurements and reload.')));
+  }
+  function compareViews(choices,ready,refresh){
+   const panel=el('div',undefined,'sheet-comparison');
+   for(const slot of [0,1]){
+    const card=el('article'),select=el('select');
+    select.setAttribute('aria-label',t('候选图 ','View ')+(slot+1));
+    for(const c of ready){
+     const option=el('option',name(c.chart_id));option.value=c.chart_id;option.disabled=comparison[1-slot]===c.chart_id;select.append(option);
+    }
+    const id=comparison[slot],asset=assets.get(id);
+    select.value=id;select.onchange=()=>{comparison[slot]=select.value;refresh();};
+    const open=btn('在画布预览','Preview on canvas',()=>previewCandidate(id));
+    card.append(select,api.preview(asset.variants[asset.initialVariant].svg),el('p',candidate(id).reason[lang()]),open);
+    panel.append(card);
+   }
+   choices.append(panel,btn('返回候选图','Back to views',()=>{comparison=null;refresh();}));
+  }
   function showOverview(p){
    if(api.chooser||!rows?.length||!doc.body.classList.contains('studio-drawers')||previewPhase!=='idle')return;
    const area=doc.getElementById('viewport')?.parentElement;if(!area)return;
@@ -114,34 +276,53 @@ const FigureDiscoveryUI=(()=>{
    const top=el('div',undefined,'sheet-preview-header'),heading=el('div');
    heading.append(el('h2',t('核对数据','Review data')),el('span',p.rows+t(' 行 · ',' rows · ')+Object.keys(p.columns).length+t(' 列',' columns')));
    top.append(heading,btn('返回画布','Show canvas',hideSheet));content.append(top);
-   const groups=Object.entries(p.sample_size_by_group.value);
-   if(groups.length)content.append(el('p',groups.slice(0,6).map(([n,c])=>n+'  '+c.valid).join('    ·    ')+(groups.length>6?' …':'')+t('  条有效观察','  valid observations')));
-   const table=el('table'),wrap=el('div',undefined,'sheet-preview-table');
-   for(const [i,row]of rows.slice(0,7).entries()){
-    const tr=el('tr');tr.append(el('th',i||'#'));
-    for(const cell of row.slice(0,8)){
-      const value=String(cell??''),n=el(i?'td':'th',value.length>64?value.slice(0,63)+'…':value||'—');
-      if(!value)n.className='sheet-missing';tr.append(n);
-    }
-    table.append(tr);
-   }
-   wrap.append(table);content.append(wrap);
-   const missing=Object.values(p.missingness.value).reduce((a,b)=>a+b,0);
-   content.append(el('small',t('仅预览前几行 · 缺失值 ','Sample rows only · Missing cells ')+missing+t(' · 重复 ID ',' · Repeated IDs ')+p.duplicate_id_count.value));
-   const choices=el('div',undefined,'sheet-decisions');
+   const data=el('div'),choices=el('div',undefined,'sheet-decisions');content.append(data);host.classList.add('discovery-reviewing');
    function refresh(){
-    choices.replaceChildren();
-    if(!sheetPreview)return;
-    const ready=(result?.candidates||[]).filter(c=>assets.has(c.chart_id));
+    if(sheetPreview!==canvas)return;
+    choices.replaceChildren();data.replaceChildren();
+    const contrast=syncContrast(),ready=(result?.candidates||[]).filter(c=>assets.has(c.chart_id));
+    if((review||contrast.independent)&&!workbook&&changeInput.hidden){changeInput.hidden=false;inputs.classList.add('source-collapsed');changeInput.textContent=t('更换数据','Change data');}
+    heading.firstChild.textContent=ready.length?t('比较图形','Compare views'):review?t('核对配对','Check pairs'):t('核对数据','Review data');
+    if(contrast.independent){
+     const line=el('div',undefined,'pair-controls');
+     const flip=btn('交换参照组','Swap reference',()=>{
+      reference.value=contrast.order[1];confirmed.checked=false;invalidate();refresh();
+     });
+     line.append(el('strong',direction.textContent),flip);data.append(line);
+    }
     if(ready.length){
-      choices.append(el('strong',t('选择图形，对照后再应用','Choose a view to preview')));
-      const tiles=el('div',undefined,'sheet-tiles');
-      for(const c of ready.slice(0,3)){
-        const a=assets.get(c.chart_id),v=a.variants.find(x=>x.name===c.chart_id)||a.variants[a.initialVariant||0];
-        const tile=btn(name(c.chart_id),name(c.chart_id),()=>previewCandidate(c.chart_id));
-        tile.prepend(api.preview(v.svg));tiles.append(tile);
+     if(review)data.append(el('strong',direction.textContent));
+     if(comparison&&comparison.every(id=>assets.has(id))){compareViews(choices,ready,refresh);return;}
+     if(controller)data.append(el('small',t('正在生成其他候选图…','Rendering more views…')));
+     const actionRow=el('div',undefined,'candidate-actions');
+     actionRow.append(el('strong',t('选择图形，对照后再应用','Choose a view to preview')));
+     if(ready.length>=2)actionRow.append(btn('并排比较','Compare side by side',()=>{comparison=ready.slice(0,2).map(c=>c.chart_id);refresh();}));
+     choices.append(actionRow);
+     const tiles=el('div',undefined,'sheet-tiles');
+     for(const c of ready){
+       const a=assets.get(c.chart_id),v=a.variants[a.initialVariant];
+       const tile=btn(name(c.chart_id),name(c.chart_id),()=>previewCandidate(c.chart_id));tile.dataset.chartId=c.chart_id;
+       tile.prepend(api.preview(v.svg));tiles.append(tile);
+     }
+     choices.append(tiles);
+     return;
+    }
+    if(review)pairPreview(data,refresh);
+    else{
+     const groups=Object.entries(p.sample_size_by_group.value);
+     if(groups.length&&roles.value?.value)data.append(el('p',groups.slice(0,6).map(([n,c])=>n+'  '+c.valid).join('    ·    ')+(groups.length>6?' …':'')+t('  条有效观察','  valid observations')));
+     const table=el('table'),wrap=el('div',undefined,'sheet-preview-table');
+     for(const [i,row]of rows.slice(0,7).entries()){
+      const tr=el('tr');tr.append(el('th',i||'#'));
+      for(const cell of row.slice(0,8)){
+        const value=String(cell??''),n=el(i?'td':'th',value.length>64?value.slice(0,63)+'…':value||'—');
+        if(!value)n.className='sheet-missing';tr.append(n);
       }
-      choices.append(tiles);return;
+      table.append(tr);
+     }
+     wrap.append(table);data.append(wrap);
+     const missing=Object.values(p.missingness.value).reduce((a,b)=>a+b,0);
+     data.append(el('small',t('仅预览前几行 · 缺失值 ','Sample rows only · Missing cells ')+missing+(fields.design.value==='independent'?t(' · 重复 ID ',' · Repeated IDs ')+p.duplicate_id_count.value:'')));
     }
     const field=!fields.data_level.value?fields.data_level:fields.data_level.value==='raw'?
      [fields.design,fields.outcome_type,fields.technical_replicates,fields.nesting].find(f=>!f.value):null;
@@ -149,28 +330,43 @@ const FigureDiscoveryUI=(()=>{
       choices.append(el('strong',field.parentElement.firstChild.textContent));
       const buttons=el('div',undefined,'sheet-options');
       for(const opt of field.options)if(opt.value){
-        const b=btn(opt.textContent,opt.textContent,()=>{field.value=opt.value;field.dispatchEvent(new Event('change',{bubbles:true}));refresh();});
+        const b=btn(opt.textContent,opt.textContent,()=>{field.value=opt.value;field.dispatchEvent(new doc.defaultView.Event('input',{bubbles:true}));field.dispatchEvent(new doc.defaultView.Event('change',{bubbles:true}));refresh();});
         buttons.append(b);
       }
       choices.append(buttons);
+    }else if(review?.error){
+      if(review.error==='columns')choices.append(btn('核对字段','Review fields',()=>{roleSection.open=true;roleHeading.focus();}));
+      if(review.issues)choices.append(btn('定位待核对记录','Locate a record',()=>{
+       const pair=review.pairs.find(r=>r.issue),index=pair.status.findIndex(Boolean);
+       pairSource={pair,side:index<0?null:index};refresh();doc.getElementById('sheetSourceRecord')?.focus();
+      }));
     }else if(fields.data_level.value==='raw'&&!confirmed.checked){
-      const summary=Object.entries(roles).filter(([,v])=>v.value).map(([k,v])=>k+' → '+v.value).join(' · ');
+      const labels={unit:t('对象','Unit'),group:t('组别','Group'),value:t('测量值','Value'),before:t('前测','Before'),after:t('后测','After')};
+      const summary=Object.entries(roles).filter(([,v])=>v.value).map(([k,v])=>(labels[k]||k)+' → '+v.value).join(' · ');
       choices.append(el('p',summary));
       const b=btn('核对字段和实验单位','Review fields & units',()=>{roleSection.open=true;roleSection.scrollIntoView({block:'start'});roleHeading.focus({preventScroll:true});});
-      choices.append(b,btn('映射和实验单位已核对','I verified the roles and units',()=>{confirmed.click();refresh();}));
+      const action=btn('映射和实验单位已核对','I verified the roles and units',()=>{confirmed.click();refresh();});
+      action.className='primary';action.id='sheetConfirmRoles';choices.append(b,action);
     }else{
-      const b=btn('用这张表预览图形','Preview charts',()=>recommend.click());b.className='primary';b.disabled=!!controller;choices.append(b);
+      const b=btn('用这张表预览图形','Preview charts',()=>recommend.click());b.className='primary';b.id='sheetRecommend';b.disabled=!!controller;choices.append(b);
     }
-    if(result&&!result.candidates?.length)choices.append(el('p',status.textContent));
+    if(controller)choices.append(el('p',t('正在本机绘制预览…','Rendering locally…')));
+    else if(result&&!ready.length)choices.append(el('p',status.textContent));
    }
    content.append(choices);canvas.append(content);area.append(canvas);
    canvas.refresh=refresh;refresh();
   }
+  form.addEventListener('input',event=>{
+   if([fields.data_level,fields.design,fields.outcome_type,fields.technical_replicates,fields.nesting,reference,before,after].includes(event.target)){
+    confirmed.checked=false;pairSource=null;
+   }
+  },true);
   form.addEventListener('change',()=>queueMicrotask(()=>sheetPreview?.refresh?.()));
   roleSection.addEventListener('change',()=>queueMicrotask(()=>sheetPreview?.refresh?.()));
   function updateSummary(p){
+   if(!api.chooser&&rows&&!workbook&&fields.design.value==='paired'){changeInput.hidden=false;inputs.classList.add('source-collapsed');changeInput.textContent=t('更换数据','Change data');}
    summary.replaceChildren(el('strong',t('数据概况 · 观察到的信息','Data overview · observed')));
-   summary.append(el('p',`${p.rows} ${t('行','rows')} · ${Object.keys(p.columns).length} ${t('列','columns')} · ${t('重复 ID 记录','Repeated ID records')}: ${p.duplicate_id_count.value}`));
+   summary.append(el('p',p.rows+t(' 行 · ',' rows · ')+Object.keys(p.columns).length+t(' 列',' columns')));
    for(const [g,c]of Object.entries(p.sample_size_by_group.value))summary.append(el('span',`${g}: ${t('有效观察','valid observations')} ${c.valid}, ${t('不同 ID','distinct IDs')} ${c.distinct_ids}  `));
    summary.append(el('p',t('这里的行数及不同 ID 数不自动等于生物学样本量。','Row counts and distinct IDs are not automatically biological sample sizes.')));
    summary.append(el('p',`${t('设计','Design')}: ${p.design.value||t('待确认','unknown')} · ${p.design.source} | ${t('结局','Outcome')}: ${p.outcome_type.value||t('待确认','unknown')} · ${p.outcome_type.source}`));
@@ -183,7 +379,7 @@ const FigureDiscoveryUI=(()=>{
    if(p.confirmation_needed.length)summary.append(el('p',t('等待确认：','Awaiting confirmation: ')+p.confirmation_needed.map(k=>(messages[k]||[k,k])[lang()==='en'?1:0]).join(' · ')));
    if(!api.chooser&&rows)showOverview(p);
   }
-  function fillRoles(known,values={}){roleSection.replaceChildren(roleHeading);for(const key of Object.keys(roles))delete roles[key];if(!rows)return;for(const [role,value]of Object.entries(known||{})){const label=el('label',role),select=el('select'),none=el('option','—');none.value='';select.append(none);for(const name of rows[0]){const o=el('option',name);o.value=name;select.append(o);}select.value=Object.prototype.hasOwnProperty.call(values,role)?values[role]:value||'';select.onchange=()=>{confirmed.checked=false;invalidate();};roles[role]=select;label.append(select);roleSection.append(label);}}
+  function fillRoles(known,values={}){roleSection.replaceChildren(roleHeading);for(const key of Object.keys(roles))delete roles[key];if(!rows)return;for(const [role,value]of Object.entries(known||{})){const label=el('label',role),select=el('select'),none=el('option','—');none.value='';select.append(none);for(const name of rows[0]){const o=el('option',name);o.value=name;select.append(o);}select.value=Object.prototype.hasOwnProperty.call(values,role)?values[role]:value||'';select.onchange=()=>{confirmed.checked=false;pairSource=null;pairPage=0;pairFilter=false;invalidate();};roles[role]=select;label.append(select);roleSection.append(label);}}
   function updateFields(observed=ResearchDiscovery.profile(rows)){invalidate();confirmed.checked=false;profile=observed;fillRoles(profile.roles);updateSummary(profile);status.textContent=t('请确认影响适用性的实验设计。','Confirm the design details that determine suitability.');}
   function readText(){clearSource('paste');try{const parsed=api.parse(paste.value),observed=ResearchDiscovery.profile(parsed);rows=parsed;origin=null;upload.value='';privateFilename='';updateFields(observed);}catch{status.textContent=t('无法读取，请粘贴带唯一列名的 CSV / TSV。','Cannot read data. Paste CSV / TSV with unique headers.');}}
   function showBlocks(prior){
@@ -374,6 +570,19 @@ const FigureDiscoveryUI=(()=>{
   paste.oninput=()=>clearSource('paste');host.ondragover=e=>e.preventDefault();host.ondrop=e=>{e.preventDefault();if(e.dataTransfer.files.length){upload.files=e.dataTransfer.files;upload.onchange();}};
   function name(id){return api.registry.charts.find(c=>c.chart_id===id)?.names[lang()]||id;}
   function candidate(id){return result?.candidates.find(c=>c.chart_id===id);}
+  function chooseVariant(asset,c){
+   const id=c.chart_id;
+   const exact=asset.variants.findIndex(v=>v.name===id&&(!v.size||v.size==='original'));
+   const index=exact>=0?exact:asset.variants.findIndex(v=>v.name===id);
+   if(index<0)throw Error('Requested view was not rendered');
+   if(id==='estimation_graphic'){
+    const actual=asset.analysis?.group_order||asset.recipe?.order;
+    if(actual&&JSON.stringify(actual)!==JSON.stringify(c.rendering.recipe.order))throw Error('Contrast changed');
+    const method=asset.analysis?.primary_estimand?.ci_method;
+    if(method&&method!=='Welch-Satterthwaite')throw Error('Unexpected interval method');
+   }
+   return {...asset,initialVariant:index,recipe:{...asset.recipe,studio_view:id}};
+  }
   function decoratedAsset(id){
    const asset=assets.get(id),c=candidate(id);if(!asset||!c)return null;
    const declared=declarations(),signature=JSON.stringify(declared);
@@ -406,7 +615,7 @@ const FigureDiscoveryUI=(()=>{
     const art=el('div',undefined,'discovery-art'),label=el('small',t('用户真实数据预览','Your actual data preview')),detail=el('p',c.limitation[lang()]);
     const show=btn('在画布对照','Compare on canvas',()=>previewCandidate(c.chart_id));show.className='discovery-preview';const apply=btn('应用到编辑器','Apply to editor',()=>applyCandidate(c.chart_id));apply.className='primary discovery-apply';
     card.append(label,art,detail,show,apply);cards.append(card);entries.set(c.chart_id,{card,art,show,apply});const asset=assets.get(c.chart_id);
-    if(asset){const variant=asset.variants.find(v=>v.name===c.chart_id)||asset.variants[asset.initialVariant||0];art.append(api.preview(variant.svg));}else if(c.renderer_status==='contract_rejected')art.textContent=t('当前数据未通过绘图合同，或本地绘图服务不可用。','The renderer rejected this table, or the local engine is unavailable.');else art.textContent=controller?t('等待本地绘图结果…','Waiting for the local renderer…'):t('该方案尚未完成绘图；可重新推荐。','This view did not finish rendering. Recompute recommendations.');
+    if(asset){const variant=asset.variants[asset.initialVariant];art.append(api.preview(variant.svg));}else if(c.renderer_status==='contract_rejected')art.textContent=t('当前数据未通过绘图合同，或本地绘图服务不可用。','The renderer rejected this table, or the local engine is unavailable.');else art.textContent=controller?t('等待本地绘图结果…','Waiting for the local renderer…'):t('该方案尚未完成绘图；可重新推荐。','This view did not finish rendering. Recompute recommendations.');
    }
    filter.onchange();paintPreviewState();
   }
@@ -425,11 +634,21 @@ const FigureDiscoveryUI=(()=>{
      if(ticket!==serial||destroyed)return;
      descriptor=snapshot;
     }
-    for(const c of result.candidates){try{const asset=await api.render(c,controller.signal);if(ticket!==serial||destroyed)return;assets.set(c.chart_id,asset);c.renderer_status='rendered';const entry=entries.get(c.chart_id),variant=asset.variants.find(v=>v.name===c.chart_id)||asset.variants[asset.initialVariant||0];entry.art.replaceChildren(api.preview(variant.svg));paintPreviewState();}catch{if(ticket!==serial||destroyed)return;c.renderer_status='contract_rejected';entries.get(c.chart_id).art.textContent=t('当前数据未通过绘图合同，或本地绘图服务不可用。','The renderer rejected this table, or the local engine is unavailable.');}}
+    for(const c of result.candidates){
+     try{
+      const raw=await api.render(c,controller.signal);if(ticket!==serial||destroyed)return;
+      const asset=chooseVariant(raw,c),entry=entries.get(c.chart_id);
+      entry.art.replaceChildren(api.preview(asset.variants[asset.initialVariant].svg));
+      assets.set(c.chart_id,asset);c.renderer_status='rendered';paintPreviewState();sheetPreview?.refresh?.();
+     }catch{
+      if(ticket!==serial||destroyed)return;c.renderer_status='contract_rejected';
+      entries.get(c.chart_id).art.textContent=t('无法生成此图，请核对数据与本机绘图服务。','Unable to render this view. Check data and the local renderer.');
+     }
+    }
     if(ticket!==serial||destroyed)return;controller=null;filter.onchange();const usable=result.candidates.filter(c=>assets.has(c.chart_id));status.textContent=t(`已生成 ${usable.length} 个真实数据方案；可先在画布对照，再应用。`,`Generated ${usable.length} actual-data views. Compare on canvas, then apply.`);mountLiterature();
     sheetPreview?.refresh?.();
    }catch{if(ticket===serial&&!destroyed)status.textContent=t('无法推荐，请检查数据及设计。','Cannot recommend. Check the data and design.');}
-   finally{if(ticket===serial&&!destroyed){controller=null;paintPreviewState();}}
+    finally{if(ticket===serial&&!destroyed){controller=null;paintPreviewState();sheetPreview?.refresh?.();}}
   }
   function snapshot(){
    const saved=copy({version:1,contextKey:api.context().key,rows,paste:paste.value,privateFilename,origin,runContext,sourceKind,declarations:declarations(),goal:goal.value,filter:filter.value,profile,result,assets:[...assets],selectedChartId,activeChartId,previewPhase,previewFailed,roleOpen:roleSection.open,backgroundOpen:background.open,overviewOpen:overview.open,rejectedOpen:rejected.open,literature:literatureDraft(),scrollTop:host.scrollTop});
@@ -447,7 +666,7 @@ const FigureDiscoveryUI=(()=>{
     if(rows||book.issue)showSample(rows||book.preview||[],book.issue);
     else if(book.selected)readSheet(book.choices);
    }
-   for(const [key,value]of Object.entries(saved.declarations||{}))if(fields[key])fields[key].type==='checkbox'?fields[key].checked=!!value:fields[key].value=value;goal.value=saved.goal||'auto';filter.value=saved.filter||'';fillRoles(profile?.roles||saved.declarations?.roles,saved.declarations?.roles);if(profile)updateSummary(profile);else summary.replaceChildren(el('p',t('请读取数据后查看概况。','Read a data table to view its overview.')));
+   for(const [key,value]of Object.entries(saved.declarations||{}))if(fields[key])fields[key].type==='checkbox'?fields[key].checked=!!value:fields[key].value=value;goal.value=saved.goal||'auto';filter.value=saved.filter||'';fillRoles(profile?.roles||saved.declarations?.roles,saved.declarations?.roles);syncContrast();if(groupNames.includes(saved.declarations?.reference_group))reference.value=saved.declarations.reference_group;if(profile)updateSummary(profile);else summary.replaceChildren(el('p',t('请读取数据后查看概况。','Read a data table to view its overview.')));
    result=same?copy(saved.result):null;assets=new Map(same?copy(saved.assets||[]):[]);runContext=same&&result?api.context().key:'';selectedChartId=same?saved.selectedChartId:null;activeChartId=null;previewFailed=!!(same&&(saved.previewFailed||saved.previewPhase==='error'));previewPhase=previewFailed?'error':'idle';resumePreview=same&&['previewing','error'].includes(saved.previewPhase)&&assets.has(saved.activeChartId)?{chartId:saved.activeChartId,failedFor:previewFailed?(saved.selectedChartId||saved.activeChartId):null}:null;roleSection.open=!!saved.roleOpen;background.open=!!saved.backgroundOpen;overview.open=saved.overviewOpen!==false;rejected.open=!!saved.rejectedOpen;drawCards();mountLiterature(saved.literature);host.scrollTop=Number(saved.scrollTop)||0;status.textContent=same?t('已保留本机数据、设计与已完成方案；尚未应用。','Local data, design and completed views retained; not applied.'):t('目标已变化；已保留输入，请重新推荐。','The destination changed. Inputs retained; recompute recommendations.');syncVisibility();restored=true;return true;
   }
   function onClose(){hideSheet();decoratedCache=null;serial++;controller?.abort();controller=null;cancelPreview('closed');literature?.destroy();literature=null;if(lastFocus?.isConnected)lastFocus.focus({preventScroll:true});lastFocus=null;}
@@ -485,7 +704,7 @@ const FigureDiscoveryUI=(()=>{
    },
    destroy(){if(destroyed)return;onClose();destroyed=true;host.removeEventListener('close',onClose);host.removeEventListener('keydown',onKeyDown);host.removeEventListener('keyup',onKeyUp);host.ondragover=host.ondrop=null;host.replaceChildren();},
    cancel:cancelPreview,
-   open(){if(destroyed)return false;upload.value='';if(!restored&&runContext&&runContext!==api.context().key){runContext='';clearSource(sourceKind||'workbench');}if((!opened||!rows&&!result)&&!restored&&!sourceKind){origin=null;runContext='';const c=api.context();if(c.rows&&!['synthetic-template','blank-canvas','user-import'].includes(c.provenance)){sourceKind='workbench';rows=copy(c.rows);origin=c.key;updateFields();if(c.declarations){for(const [k,v]of Object.entries(c.declarations))if(fields[k])fields[k].type==='checkbox'?fields[k].checked=v:fields[k].value=v;for(const [role,column]of Object.entries(c.declarations.roles||{}))if(roles[role]&&rows[0].includes(column))roles[role].value=column;}profile=ResearchDiscovery.profile(rows,declarations());updateSummary(profile);}}else if(result){drawCards();if(!literature)mountLiterature();status.textContent=t(`本机保留 ${assets.size} 个已完成方案；尚未应用。`,`Retained ${assets.size} completed local views; not applied.`);}opened=true;restored=false;syncVisibility();lastFocus=doc.activeElement;if(!host.open)host.show();api.reveal?.();const resume=resumePreview;resumePreview=null;if(resume)previewCandidate(resume.chartId,{failedFor:resume.failedFor});return true;},
+   open(){if(destroyed)return false;upload.value='';if(!restored&&runContext&&runContext!==api.context().key){runContext='';clearSource(sourceKind||'workbench');}if((!opened||!rows&&!result)&&!restored&&!sourceKind){origin=null;runContext='';const c=api.context();if(c.rows&&!['synthetic-template','blank-canvas','user-import'].includes(c.provenance)){loadWorkbench(c);}}else if(result){if(profile)showOverview(profile);drawCards();if(!literature)mountLiterature();status.textContent=t(`本机保留 ${assets.size} 个已完成方案；尚未应用。`,`Retained ${assets.size} completed local views; not applied.`);}opened=true;restored=false;syncVisibility();lastFocus=doc.activeElement;if(!host.open)host.show();api.reveal?.();const resume=resumePreview;resumePreview=null;if(resume)previewCandidate(resume.chartId,{failedFor:resume.failedFor});return true;},
    refresh(){if(committing){paintPreviewState();return;}if(host.open&&(origin&&api.context().key!==origin||runContext&&api.context().key!==runContext)){runContext='';clearSource(sourceKind||'workbench');}else if(host.open)paintPreviewState();}
   };
  }

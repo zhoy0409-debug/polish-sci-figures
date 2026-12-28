@@ -30,6 +30,44 @@ const summary=[['group','mean','sd','n'],['Control','1.4','.3','3'],['Treatment'
 const roc=[['unit','outcome','score'],['a','0','.1'],['b','0','.4'],['c','0','.6'],['d','1','.5'],['e','1','.8'],['f','1','.9']];
 const cases={independent:{rows:independent,declarations:base},paired:{rows:paired,declarations:{...base,design:'paired',pair_order:['Before','After']}},technical:{rows:technical,declarations:{...base,design:'technical',technical_replicates:'yes',nesting:'experiment'}},longitudinal:{rows:longitudinal,declarations:{...base,design:'repeated'}},omics:{rows:omics,declarations:{data_level:'results',effect_threshold:1,p_threshold:.05}},summary:{rows:summary,declarations:{data_level:'summary'}},roc:{rows:roc,declarations:{...base,outcome_type:'binary',positive_class:'1'}}};
 const run=input=>api.discover(input,registry),ids=result=>result.candidates.map(c=>c.chart_id);
+{
+ const effect=(rows,reference_group)=>run({rows,goal:'effect',declarations:{...base,reference_group}}).candidates.find(c=>c.chart_id==='estimation_graphic');
+ const reversed=[independent[0],...independent.slice(1).reverse()];
+ for(const rows of [independent,reversed]){
+  const c=effect(rows);
+  assert.deepEqual(c.rendering.recipe.order,['Control','Treatment']);
+  assert.equal(c.rendering.recipe.studio_view,c.chart_id);
+  assert.equal(c.trace.reference_group.source,'inferred_unverified');
+  assert.match(c.estimand.en,/Mean difference/);
+  assert.match(c.reason.en,/Welch–Satterthwaite/);
+  assert.match(c.limitation.en,/Bootstrap/);
+  const swapped=effect(rows,'Treatment');
+  assert.deepEqual(swapped.rendering.recipe.order,['Treatment','Control']);
+  assert.equal(swapped.trace.reference_group.source,'declared');
+  assert.equal(effect(rows,'absent'),undefined);
+ }
+ assert.deepEqual(api.comparisonOrder(['Active','Control']),['Control','Active']);
+ assert.deepEqual(api.comparisonOrder(['Z','B']),api.comparisonOrder(['B','Z']));
+ const anonymous=effect(independent.map(([u,g,v],i)=>[u,i?g==='Control'?'Z':'B':g,v]));
+ assert.equal(anonymous.trace.reference_group.source,'inferred_unverified');
+ const sourceAPI=require(path.join(assets,'data-sources.js')),selected=effect(independent,'Treatment');
+ const panel={table:{sha256:'fixture',rows:selected.rendering.rows},discovery:{chartId:selected.chart_id,goal:'effect',
+  tableKey:'fixture',sourceRows:independent,declarations:{...base,reference_group:'Treatment'}}};
+ const refresh=sourceAPI.mapSource(panel,reversed,registry,api);
+ assert.equal(refresh.discovery.trace.reference_group.value,'Treatment');
+ assert.equal(refresh.discovery.declarations.reference_group,'Treatment');
+ assert.throws(()=>sourceAPI.mapSource(panel,reversed.map(r=>r.map(v=>v==='Treatment'?'Renamed':v)),registry,api));
+ const source=[['group','unit','value'],...['Before','After'].flatMap((label,j)=>[3,5,2,6,4].map((v,i)=>[label,'P0'+(i+1),j?[2,0,3,'',2][i]:v]))];
+ const order=['Before','After'],roles=api.profile(source).roles,pairs=api.pairedReview(source,roles,order);
+ assert.equal(pairs.issues,1);assert.equal(pairs.pairs[3].cells[1][0].row,9);
+ assert.equal(pairs.pairs[1].delta,-5);assert.equal(pairs.pairs[3].delta,undefined);
+ assert.equal(api.pairedReview(source,roles,[...order].reverse()).pairs[1].delta,5);
+ assert.equal(api.pairedReview([...source,source[1]],roles,order).pairs[0].issue,'duplicate_cells');
+ assert.equal(api.pairedReview(source.slice(0,-1),roles,order).issues,2);
+ assert.equal(run({rows:source,declarations:cases.paired.declarations}).candidates.length,0);
+ source[9][2]=1;
+ assert.equal(run({rows:source,declarations:cases.paired.declarations}).candidates[0].rendering.rows[2][2],'0');
+}
 const unknown=run({rows:independent});assert.equal(unknown.candidates.length,0);assert.equal(unknown.profile.unit_id.source,'inferred_unverified');assert.equal(unknown.profile.design.source,'unknown');
 const small=run(cases.independent);assert.ok(small.candidates.length>=3);assert.equal(ids(small)[0],'compare_strip_median');assert.ok(ids(small).includes('estimation_graphic'));assert.ok(!ids(small).some(id=>/violin|raincloud|density/.test(id)));assert.equal(small.profile.sample_size_by_group.value.Control.valid,3);
 const question=run({rows:independent,declarations:{...base,research_question:'比较效应量差值'}});assert.equal(ids(question)[0],'estimation_graphic');assert.equal(question.profile.research_purpose.source,'inferred_unverified');assert.equal(run({rows:independent,declarations:{research_question:'同一患者前后差值'}}).profile.design.source,'unknown','question keywords never establish study design');
