@@ -1249,7 +1249,10 @@ const StudioI18n = (() => {
     '校正后 ':'Adjusted '
   });
   Object.assign(en,{'保存科研规划':'Save figure plan'});
-  Object.assign(en,{'此图需要连续测量值，当前列只有 0/1。请核对列或改用二分类分析。':'Only 0/1 values. Check the column or use a binary analysis.'});
+  Object.assign(en,{
+    '此图需要连续测量值，当前列只有 0/1。请核对列或改用二分类分析。':'Only 0/1 values. Check the column or use a binary analysis.',
+    '无法核对已保存的比较方向，请用完整编辑器打开。':'Open the full editor to verify the saved contrast direction.'
+  });
   Object.assign(en,{
     '按住 Shift 点选需要调整的图片。':'Hold Shift and click the images to adjust.',
     '按住 Shift 再选一张图片。':'Hold Shift and select one more image.',
