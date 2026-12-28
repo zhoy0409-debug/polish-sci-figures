@@ -10,6 +10,43 @@ def discover(rows,declarations=None,goal='auto'):
     if result.returncode:raise ValueError('Invalid discovery input; inspect the local table and declarations.')
     return json.loads(result.stdout)
 
+
+def summary(result, destination=None):
+    """Expose the next decision without echoing data rows or the full trace."""
+    profile = result['profile']
+    candidates = result['candidates']
+    yield f"[{result['status'].upper()}] {profile['rows']} observations, {len(candidates)} candidate views."
+    for warning in result.get('workbook_warnings', []):
+        yield f"[WORKBOOK REVIEW] {warning}"
+    pending = list(profile['confirmation_needed'])
+    reasons = [reason for item in result['excluded'] for reason in item['reasons']]
+    if 'reference_group' in reasons and 'reference_group' not in pending:
+        pending.append('reference_group')
+    if pending:
+        yield "Confirm in --context research-context.json: " + ", ".join(pending)
+    if not candidates:
+        if not pending:
+            yield "Review column roles and design in --context. Use --json for the exclusions by view."
+        yield "No preview created. See docs/figure-discovery.md for context examples."
+    else:
+        for item in candidates:
+            status = f" [{item['renderer_status']}]" if destination else ""
+            yield f"- {item['estimand']['en']} ({item['chart_id']}){status}"
+            ref = item.get('trace', {}).get('reference_group')
+            if ref:
+                order = item['rendering']['recipe']['order']
+                label = "Confirmed" if ref['source'] == 'declared' else "Suggested, confirm reference_group"
+                yield f"  {label}: {order[1]!r} minus {order[0]!r}"
+        if not destination:
+            yield "Add --out NEW_DIRECTORY to render editable previews."
+        elif any(c['renderer_status'] == 'rendered' for c in candidates):
+            yield f"Open: {Path(destination) / 'figure-discovery.html'}"
+        else:
+            yield "No preview rendered. Review the table and renderer requirements."
+    if destination:
+        yield f"Report: {Path(destination) / 'discovery.json'}"
+
+
 def command(args):
     sys.path.insert(0,str(ROOT));from sci_figures import read_table, excel_warnings
     frame=read_table(Path(args.input),args.sheet,preserve_text=True,excel_options_file=getattr(args,'excel_options',None)).fillna('')
@@ -40,4 +77,8 @@ def command(args):
             project={'schema':'figure-studio/1','id':digest(json.dumps(rows).encode())[:20],'title':'Figure Discovery','panels':panels,'initialState':{'order':[p['id'] for p in panels],'columns':min(2,len(panels)),'gap':12,'panels':{p['id']:{'variant':p['initialVariant'],'edits':{}} for p in panels}}}
             write_html(project,dest/'figure-discovery.html')
         (dest/'discovery.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
-    print(json.dumps(result,ensure_ascii=False,indent=2));return 0
+    if args.json:
+        print(json.dumps(result,ensure_ascii=False,indent=2))
+    else:
+        print(*summary(result, args.out), sep='\n')
+    return 0

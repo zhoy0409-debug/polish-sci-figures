@@ -7,6 +7,17 @@ assert.equal(r.dx,15);assert.equal(r.dy,25);assert.equal(r.guides.length,2);
 r=h.alignmentSnap(bounds,[{axis:'x',position:44.5},{axis:'x',position:47,manual:true}],13,0,5);assert.equal(r.dx,17,'manual guide has priority');
 r=h.alignmentSnap(bounds,[{axis:'x',position:44}],13,0,5,true);assert.equal(r.dx,13);assert.equal(r.guides.length,0,'Alt bypass is exact');
 assert.equal(h.alignmentSnap(bounds,[{axis:'x',position:100}],3,4,5).dx,3);
+{
+ const moving={left:0,right:20,top:0,bottom:20},box=left=>({...moving,left,right:left+20});
+ const targets=Object.assign([],{images:[box(10),box(90)]});
+ const result=h.alignmentSnap(moving,targets,48,0,5);
+ assert.equal(result.dx,50);assert.deepEqual(result.guides[0].segments,[[30,50],[70,90]]);
+ assert.equal(h.alignmentSnap(moving,targets,173,0,5).dx,170);
+ assert.equal(h.alignmentSnap(moving,targets,48,200,5).dx,48);
+ assert.equal(h.alignmentSnap(moving,targets,48,0,5,true).dx,48);
+ targets.push({axis:'x',position:47,manual:true});
+ assert.equal(h.alignmentSnap(moving,targets,48,0,5).dx,47);
+}
 const many=Array.from({length:1200},(_,i)=>({id:'guide-'+i,axis:i%2?'x':'y',position:i*2}));assert.equal(h.validateAlignmentGuides(many).length,1200,'no arbitrary guide-count limit');
 for(const bad of [[{id:'guide-1',axis:'z',position:0}],[{id:'guide-1',axis:'x',position:NaN}],[{id:'guide-1',axis:'x',position:-1}],[many[0],many[0]]])assert.throws(()=>h.validateAlignmentGuides(bad));
 const buttons=Object.fromEntries(['addHorizontalGuide','addVerticalGuide','deleteAlignmentGuide','clearAlignmentGuides','alignmentGuideStatus'].map(id=>[id,{}]));let current={alignmentGuides:[]},commits=0,drawn=null;

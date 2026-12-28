@@ -5,7 +5,7 @@ const {fs,path,assert}=H;
 const file=process.argv[2],out=process.argv[3];
 const fixture=fs.readFileSync(path.join(__dirname,'fixtures/feedback-five-image.png')).toString('base64');
 const svg='<svg xmlns="http://www.w3.org/2000/svg" width="500pt" height="300pt" viewBox="0 0 500 300">'+
-  [0,165,330].map(x=>'<image x="'+x+'" width="160" height="80" href="data:image/png;base64,'+fixture+'"/>').join('')+
+  [0,165,330].map((x,i)=>'<image x="'+x+'" width="'+(160-i*20)+'" height="80" href="data:image/png;base64,'+fixture+'"/>').join('')+
   '<text x="30" y="180" font-family="Arial" font-size="20">Reference</text></svg>';
 (async()=>{
   const browser=await chromium.launch({headless:true,channel:process.env.STUDIO_TIFF_BROWSER||'chrome'});
@@ -30,6 +30,25 @@ const svg='<svg xmlns="http://www.w3.org/2000/svg" width="500pt" height="300pt" 
     await back();
     await H.clickSvg(page,images.nth(1),{modifiers:['Shift']});
     await action('color').waitFor();
+    const sizes=()=>images.evaluateAll(ns=>ns.map(n=>{const b=n.getBoundingClientRect();return [b.width,b.height,b.x];}));
+    const originalSizes=await sizes();
+    const assertMatched=async()=>{
+      const after=await sizes();
+      assert.ok(Math.abs(after[0][0]-after[1][0])<.05);
+      assert.ok(Math.abs(after[0][1]/after[0][0]-originalSizes[0][1]/originalSizes[0][0])<.001);
+      assert.deepEqual(after[2],originalSizes[2]);
+      await page.locator('#undo').click();
+      assert.deepEqual((await H.save(page)).state,initial.state);
+      await H.clickSvg(page,images.first());await H.clickSvg(page,images.nth(1),{modifiers:['Shift']});
+      await action('image-width').waitFor();
+    };
+    await action('image-width').click();await assertMatched();
+    for(const q of ['同宽','等宽','两张图一样宽','match widths']){
+      await page.keyboard.press('Control+k');await page.locator('#commandQuery').fill(q);
+      const first=page.locator('.command-results button').first();
+      assert.equal(await first.getAttribute('id'),'command-match-image-width');
+      if(q==='两张图一样宽'){await first.click();await assertMatched();}else await page.locator('#commandDialog').getByRole('button',{name:'关闭',exact:true}).click();
+    }
     assert.equal(await action('color').textContent(),'批量调色');
     await action('color').click();
     const targets=page.locator('#imageColorDialog [data-color=targets]');
@@ -46,6 +65,21 @@ const svg='<svg xmlns="http://www.w3.org/2000/svg" width="500pt" height="300pt" 
     await page.locator('#undo').click();
     assert.deepEqual((await H.save(page)).state,initial.state);
     await back();
+    await H.clickSvg(page,images.first());await H.clickSvg(page,images.nth(1),{modifiers:['Shift']});
+    await H.clickSvg(page,images.nth(2),{modifiers:['Shift']});
+    await action('image-space').click();
+    const [a,b,c]=await sizes();
+    assert.ok(Math.abs(b[2]-a[2]-a[0]-(c[2]-b[2]-b[0]))<.05);
+    await page.locator('#undo').click();assert.deepEqual((await H.save(page)).state,initial.state);
+    // Drag the last image near the same gap as the first pair. Guides are
+    // transient and measured in physical output units, independent of zoom.
+    const third=await images.nth(2).boundingBox(),dragX=third.x+third.width*.5,dragY=third.y+third.height*.5;
+    const delta=originalSizes[1][2]+originalSizes[1][0]+originalSizes[1][2]-originalSizes[0][2]-originalSizes[0][0]-originalSizes[2][2];
+    await page.mouse.move(dragX,dragY);await page.mouse.down();await page.mouse.move(dragX+delta+1,dragY,{steps:5});
+    const guide=page.locator('#artboard [data-editor-snap] text');
+    await guide.waitFor();assert.match(await guide.textContent(),/mm$/);await shot('equal-gap');
+    await page.mouse.up();await guide.waitFor({state:'detached'});
+    await page.locator('#undo').click();assert.deepEqual((await H.save(page)).state,initial.state);
     await H.clickSvg(page,page.locator('#artboard text[data-key]').filter({hasText:'Reference'}).first());
     await action('fonts').waitFor();
     await page.locator('#language').selectOption('en');

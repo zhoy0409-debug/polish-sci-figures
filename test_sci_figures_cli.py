@@ -18,7 +18,34 @@ def run_argv(argv):
         command=[*command,"--font","DejaVu Sans"]
     return subprocess.run(command,cwd=ROOT,text=True,encoding="utf-8",errors="replace",stdout=subprocess.PIPE,stderr=subprocess.PIPE)
 
+def check_group_outcomes():
+    import contextlib, io
+    with TemporaryDirectory() as folder:
+        path = Path(folder) / "codes.csv"
+        def probe(values, outcome=None):
+            pd.DataFrame({"unit": list("abcdefgh"), "group": ["A"]*4+["B"]*4, "value": values}).to_csv(path, index=False)
+            options = ["--outcome-type", outcome] if outcome else []
+            args = sf.parser().parse_args(["route", str(path), "--structure", "group-comparison",
+                                          "--order", "A,B", "--design", "independent", "--json", *options])
+            stream = io.StringIO()
+            with contextlib.redirect_stdout(stream):
+                sf.route(args)
+            return json.loads(stream.getvalue())
+        events = [0,0,1,0,1,0,1,1]
+        for values in [events, [1,2]*4, [0,1,2,3,4,2,3,2], [0,1,None,0,1,0,1,1]]:
+            pending = probe(values)
+            assert pending["argv"] is None and "outcome_type" in pending["missing_declarations"], pending
+        for outcome in ["binary", "count", "ordinal"]:
+            answer = probe(events, outcome)
+            assert answer["argv"] is None and answer["results"][0]["code"] == "SPECIALIST_OUTCOME_REQUIRED"
+        conflict = probe(events, "continuous")
+        assert conflict["argv"] is None and conflict["summary"]["exit_code"] == 2
+        assert probe([1,2,3,5,2,3,4,5], "continuous")["argv"]
+        assert probe([1.2,2.1,3.1,5,2,3,4,5])["argv"]
+
+
 def main():
+    check_group_outcomes()
     for args in (("--help",),("doctor","--help"),("inspect","--help"),("route","--help"),("qa","--help")):
         assert "usage:" in run(*args).stdout.lower()
     doctor=json.loads(run("doctor","--font","DejaVu Sans","--json").stdout)

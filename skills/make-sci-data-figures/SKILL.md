@@ -28,6 +28,12 @@ python sci_figures.py discover data.csv --json
 python sci_figures.py discover data.xlsx --sheet 0 --context research-context.json --out discovery-results --json
 ```
 
+For a person running the CLI, omit `--json` to see only the next decisions, eligible views and preview path. Keep `--json` for automation. The full trace may contain source rows. Keep it local.
+
+For two independent groups, confirm the contrast once. Put the reference label in `reference_group` for discovery and first in `--order` for `route`. Check that the estimate reads comparison minus reference. A suggested reference is unverified. Preserve the confirmed direction when rows move.
+
+For group comparisons, use `--outcome-type continuous` only for verified measurements. If codes or possible counts trigger review, check what was measured. Never relabel binary, ordinal or count outcomes to obtain a continuous recipe. Use suitable analysis results instead. Treat a null `argv` as a stop even when the review returns exit code 0.
+
 Read [the discovery contract and context examples](../../docs/figure-discovery.md). The CLI adapter requires Node.js 18+ in addition to the verified Python environment. CSV/TSV/XLSX are read locally. The `ResearchDiscovery` browser module is the sole scientific recommendation implementation; do not invent a second rule list in the prompt. Inspect `profile.confirmation_needed` and `excluded` before asking the few relevant design questions. Record only actual user declarations: column-name matches remain `inferred_unverified`. Never infer independence, pairing, biological replication, nesting or completed differential analysis from a keyword. Counts are observations or distinct IDs until experimental units are confirmed.
 
 Use a local JSON context to declare column roles, raw/summary/results level, design, outcome type, technical replicates and nesting. Paired long tables require an explicit `pair_order`. ROC requires observed labels/scores and a positive class; volcano requires supplied adjusted P values and explicitly confirmed display thresholds. `--out` runs the existing workbenches, validates each real-data candidate and produces an editable Studio HTML plus a trace JSON. Check `renderer_status`: rule eligibility does not itself certify successful rendering. Existing specialist workbenches and the full manual template library remain available outside the initial curated discovery subset.

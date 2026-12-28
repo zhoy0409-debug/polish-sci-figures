@@ -156,9 +156,9 @@
       const item={id:panel.id,target:{panel:panel.id}},bound=panel.bound&&!panel.stale;
       const conflict=bound&&panel.binding?.unitProblem;
       if(conflict){
-        const lines=[conflict.first,conflict.row].filter(Boolean).map(n=>n+1).join(' / ');
-        issue('unit-review',item,'实验单位或测量值需复核，绘图表第 '+lines+' 行等共 '+conflict.count+' 处。请确认重复编号、配对与缺失值。样本量未核实。',
-          'Check units or values at plotted table row(s) '+lines+' ('+conflict.count+' issues). Verify repeats, pairing and missing values. Counts unverified.',{cell:conflict});
+        const records=[conflict.first,conflict.row].filter(Boolean),lines=records.map(n=>n+1).join(' / ');
+        issue('unit-review',item,'请核对数据记录 '+records.join(' / ')+'（绘图表第 '+lines+' 行，含表头），共 '+conflict.count+' 处。请确认重复编号、配对与缺失值。样本量未核实。',
+          'Check record(s) '+records.join(' / ')+' (plotted table row(s) '+lines+', including header). '+conflict.count+' issues. Verify repeats, pairing and missing values. Counts unverified.',{cell:conflict});
       }
       if(panel.reflowPending)issue('pending-layout',item,'排版更新尚未完成，请在图形重排后再次检查。','Layout is still updating. Review again after reflow.');
       if(panel.draft)issue('data-draft',item,'数据表有未应用的修改。本次检查使用画布上已确认的数据，请先应用或撤销草稿。','The table has pending edits. This review uses committed data. Apply or discard the draft.');

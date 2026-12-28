@@ -32,6 +32,8 @@ fs.mkdirSync(folder,{recursive:true});
  await click('#undo');
  assert.deepEqual((await H.save(p)).state,initial.state);
  await $(dot).click();
+ await click('#focusInspector [data-scope=panel]');
+ await p.waitForFunction(()=>document.querySelector('#focusInspector [data-scope=panel]')?.getAttribute('aria-pressed')==='true');
  await $('#focus-pointScale').press('ArrowRight');
  await p.waitForTimeout(200);const sized=await H.save(p);
  assert(sized.state.panels['panel-0'].markStyle.pointScale>1);

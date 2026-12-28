@@ -42,7 +42,8 @@ assert(url&&dest);const out=path.resolve(dest);assert(!fs.existsSync(out));fs.mk
     await page.waitForFunction(()=>document.querySelectorAll('#visionDialog section div')[1].scrollTop===100);
     await page.keyboard.press('Escape');await $('#visionDialog').waitFor({state:'detached'});
     console.log('PASS original, grayscale and three vision simulations, pixels, linked zoom and disposal');
-    const threshold=$('.quality-thresholds input').first(),initial=await threshold.inputValue();
+    await $('#qualityAdvanced summary').click();
+    const threshold=$('#qualityAdvanced input[type=number]').first(),initial=await threshold.inputValue();
     await threshold.fill('19');await $('#qualityScan').click();await $('#qualityMap').click();
     const geometry=$('#qualityGeometry');await geometry.waitFor();
     await geometry.locator('img').evaluate(img=>img.decode());

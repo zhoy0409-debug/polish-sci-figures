@@ -46,6 +46,23 @@
 #fluorescenceDialog .fl-tiles{display:grid;grid-template-columns:repeat(var(--fl-cols),minmax(82px,1fr));overflow-x:auto;gap:6px;margin-top:8px}
 #fluorescenceDialog .fl-tile{text-align:center;font-size:12px;overflow-wrap:anywhere}
 #fluorescenceDialog .fl-surface{position:relative;touch-action:none;cursor:crosshair;margin-top:6px}
+#fluorescenceDialog .fl-probe{position:absolute;z-index:1;transform:translate(-50%,-50%);width:11px;height:11px;border-radius:50%;border:1.5px solid white;box-shadow:0 0 0 1px #0009,inset 0 0 0 1px #0009;pointer-events:none}
+#fluorescenceDialog .fl-pan .fl-surface{cursor:grab}
+#fluorescenceDialog .fl-group .fl-meta{justify-content:flex-start;gap:5px}
+#fluorescenceDialog .fl-meta>strong{overflow-wrap:anywhere;font-size:14px;margin-right:4px}
+#fluorescenceDialog .fl-meta .fl-rename-field{margin-left:auto}
+#fluorescenceDialog .fl-meta button{border-color:transparent;background:var(--fs-surface-0);color:var(--fs-accent-text)}
+#fluorescenceDialog .fl-meta button:hover{border-color:var(--fs-stroke-default)}
+#fluorescenceDialog .fl-compare-badge{display:none}
+#fluorescenceDialog .fl-native .fl-compare-badge{display:block;position:absolute;left:5px;top:4px;background:#10161fc9;color:white;padding:3px 5px;border-radius:4px;pointer-events:none}
+#fluorescenceDialog .fl-panning .fl-surface{cursor:grabbing}
+#fluorescenceDialog .fl-panning :is(.fl-inset-roi,.fl-counts,.fl-histogram,.fl-clipped){visibility:hidden}
+#fluorescenceDialog .fl-group button[aria-pressed=true]{border-color:var(--fs-accent);color:var(--fs-accent-text)}
+#fluorescenceDialog .fl-group .fl-label-muted{font-weight:400;color:var(--fs-text-muted)}
+#fluorescenceDialog .fl-pitch-edit{justify-content:flex-start;align-items:end;padding-block:5px}
+#fluorescenceDialog .fl-pitch-edit label{max-width:160px}
+#fluorescenceDialog .fl-pitch-edit button{min-height:32px}
+#fluorescenceDialog .fl-crop-scope{display:block;white-space:nowrap;overflow-x:auto;line-height:1.8}
 #fluorescenceDialog canvas{display:block;width:100%;height:auto}
 #fluorescenceDialog .fl-bar{position:absolute;right:4%;width:100%;bottom:3%;display:flex;justify-content:flex-end;font:600 clamp(9px,1vw,14px) Arial;white-space:nowrap;line-height:1.4;text-shadow:0 1px 2px black;pointer-events:none}
 #fluorescenceDialog .fl-bar-left{right:auto;left:4%;justify-content:flex-start}

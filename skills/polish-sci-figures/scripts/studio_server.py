@@ -22,16 +22,23 @@ class LoopbackHTTPServer(ThreadingHTTPServer):
 
 def import_pdf(payload):
     """Read a bounded local PDF; no paths, remote URLs or submitted code."""
-    if not isinstance(payload,dict) or set(payload)-{'data','action','page'} or not {'data','action'}<=set(payload):
+    if not isinstance(payload,dict) or not {'data','action'}<=set(payload):
         raise ValueError('PDF import requires data and action, with an optional page')
     action=payload['action']
-    if action not in ('inspect','page'):raise ValueError('Unknown PDF import action')
+    if action not in ('inspect','page','review'):raise ValueError('Unknown PDF import action')
+    if action == 'review':
+        if set(payload) != {'data','action','minPt'}:raise ValueError('PDF review requires a file and minimum text size.')
+    elif set(payload)-{'data','action','page'}:
+        raise ValueError('PDF import requires data and action, with an optional page')
     encoded=payload['data']
     if not isinstance(encoded,str) or not 0<len(encoded)<=26666668:raise ValueError('PDF file limit: 20 MB')
     try:raw=base64.b64decode(encoded,validate=True)
     except (ValueError,binascii.Error):raise ValueError('Invalid PDF data') from None
     if len(raw)>20000000:raise ValueError('PDF file limit: 20 MB')
     if not raw.lstrip().startswith(b'%PDF-'):raise ValueError('The file does not contain a PDF document')
+    if action == 'review':
+        from studio_pdf import review_pdf
+        return review_pdf(raw,payload['minPt'])
     page=payload.get('page',0)
     if isinstance(page,bool) or not isinstance(page,int) or page<0:raise ValueError('Invalid PDF page number')
     from studio_pdf import inspect_pdf,import_pdf_page
@@ -181,6 +188,8 @@ def regenerate(recipe,rows,statistics=None,axes=None):
                     panel['variants'].append({**inspect_svg_bytes(raw,name),'size':size,'preserveAspect':True})
             requested=r.get('studio_view')
             if isinstance(requested,str):
+                if requested=='estimation_graphic' and not any(v['name']==requested for v in panel['variants']):
+                    raise ValueError('The requested mean difference requires two groups. Review the comparison before replacing the figure.')
                 panel['initialVariant']=next((i for i,v in enumerate(panel['variants']) if v['name']==requested),panel['initialVariant'])
                 panel['recipe']['studio_view']=requested
             # Gallery dimensions are newly rendered axes, not affine-stretched artwork.
@@ -202,7 +211,18 @@ def regenerate(recipe,rows,statistics=None,axes=None):
 
 class Handler(BaseHTTPRequestHandler):
     def send_json(self,status,value):
-        raw=json.dumps(value,ensure_ascii=False,allow_nan=False).encode();self.send_response(status);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(raw)));self.end_headers();self.wfile.write(raw)
+        raw=json.dumps(value,ensure_ascii=False,allow_nan=False).encode()
+        self.send_response(status)
+        self.send_header('Content-Type','application/json; charset=utf-8')
+        self.send_header('Cache-Control','no-store')
+        self.send_header('Content-Length',str(len(raw)))
+        try:
+            self.end_headers()
+            self.wfile.write(raw)
+        except (BrokenPipeError,ConnectionAbortedError,ConnectionResetError):
+            # Selecting an early preview cancels outstanding browser requests.
+            # A disconnected client cannot receive a second error response.
+            self.close_connection=True
     def do_GET(self):
         if self.headers.get('Host')!=self.server.address:return self.send_json(403,{'error':'Invalid host'})
         if urlsplit(self.path).path!='/':return self.send_json(404,{'error':'Not found'})

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.17.0 — Figure Studio 0.13.0
+
+- Keep chart selection and contrast direction stable across previews, row reordering and project round trips. Distinguish the primary mean-difference interval from bootstrap sensitivity results.
+- Review paired measurements together, trace missing records and confirm ambiguous outcome codes before analysis. Show source values in command-line replay only on request.
+- Select overlapping points, inspect samples, and scope color and size to a group or panel. Align multiple panels and compare calibrated fluorescence channels by field.
+- Follow recalculation through export, check typography across figures, and review a rendered PDF locally on desktop. Older projects retain their stored views and should be checked for comparison direction and interval labels.
+
+[Release notes](docs/release-notes-v1.17.0.md)
+
 ## v1.16.0 — Figure Studio 0.12.0
 
 - Inspect a selected chart mark alongside its source and result. Review a pasted table on the canvas, find commands by intent and save a panel proposal directly.

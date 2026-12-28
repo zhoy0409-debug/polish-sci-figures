@@ -99,6 +99,19 @@ q 0.5 0 0 0.5 30 30 cm BT /F1 6 Tf 0 0 Td (Small) Tj ET Q
             writer.write(str(path))
             original = path.read_bytes()
             report = audit_rendered_pdf.audit(path, preview)['pages'][0]
+            from studio_server import import_pdf
+            payload = {"action":"review", "minPt":5, "data":base64.b64encode(original).decode("ascii")}
+            local = import_pdf(payload)['pages'][0]
+            self.assertEqual(local['candidates'], report['candidates'])
+            self.assertEqual(local['smallest_pt'], 3)
+            self.assertNotIn('Overlap', str(local))
+            self.assertNotIn('Clipped', str(local))
+            self.assertIsNone(local['diagnostic'])
+            for invalid in [dict(payload, minPt=0), dict(payload, minPt=True), dict(payload, minPt=40),
+                            dict(payload, minPt=float('nan')), dict(payload, path='other.pdf'),
+                            dict(payload, page=0), dict(payload, action='page')]:
+                with self.assertRaises(ValueError):
+                    import_pdf(invalid)
             issues = report['candidates']
             self.assertEqual({i['code'] for i in issues},
                              {'text-stroke', 'page-clipping', 'text-overlap', 'small-text'})
@@ -110,6 +123,19 @@ q 0.5 0 0 0.5 30 30 cm BT /F1 6 Tf 0 0 Td (Small) Tj ET Q
             self.assertFalse(any(i['code']=='small-text' for i in lowered['candidates']))
             with self.assertRaises(ValueError):
                 audit_rendered_pdf.audit(path, min_pt=float('nan'))
+
+    def test_read_only_review_marks_unmeasurable_pages(self):
+        report = studio_pdf.review_pdf(paint_pdf(), 8)['pages'][0]
+        self.assertEqual(report['coverage'], 'unavailable')
+        self.assertEqual(report['result'], 'manual')
+        self.assertIsNone(report['smallest_pt'])
+        pages = PdfWriter()
+        for _ in range(61):
+            pages.add_blank_page(100, 100)
+        data = io.BytesIO()
+        pages.write(data)
+        with self.assertRaisesRegex(ValueError, '60 PDF pages'):
+            studio_pdf.review_pdf(data.getvalue(), 8)
 
 
 class PdfImportTests(unittest.TestCase):

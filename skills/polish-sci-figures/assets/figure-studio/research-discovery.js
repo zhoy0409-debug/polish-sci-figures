@@ -53,14 +53,53 @@ const ResearchDiscovery=(()=>{
    time_or_dose:field(roles.time,sources.time),technical_replicates:answer('technical_replicates'),nesting:answer('nesting'),declared_methods:answer('declared_methods'),
    columns:Object.fromEntries(Object.entries(columns)),roles,role_sources:sources,rows:body.length,duplicate_id_count:field(unitValues.length-new Set(unitValues).size,'observed'),missingness:field(Object.fromEntries(Object.entries(columns).map(([k,v])=>[k,v.missing])),'observed'),confirmation_needed:confirmations};
  }
+ // Use a deterministic proposal without changing the order or identity of the observations.
+ // Only the researcher can declare a reference. Sorting must never reverse a saved contrast.
+ function comparisonOrder(groups,reference){
+  const names=[...new Set(groups.map(String))].sort();
+  if(names.length!==2)return [];
+  const controls=names.filter(name=>/^(?:control|ctrl|vehicle|placebo|对照|对照组|安慰剂组?)$/i.test(name.trim()));
+  const first=empty(reference)?(controls.length===1?controls[0]:names[0]):String(reference);
+  return names.includes(first)?[first,names.find(n=>n!==first)]:[];
+ }
+ function pairedReview(rows,roles,order){
+  const wide=!!(roles.before&&roles.after);
+  const keys=wide?['unit','before','after']:['unit','group','value'];
+  const columns=keys.map(k=>rows[0].indexOf(roles[k]));
+  if(columns.includes(-1)||new Set(columns).size!==columns.length)return {error:'columns'};
+  const groups=wide?[roles.before,roles.after]:[...new Set(rows.slice(1).map(r=>r[columns[1]]).filter(v=>!empty(v)).map(String))].sort();
+  if(!wide&&groups.length!==2)return {groups,error:'pair_cells'};
+  if(wide)order=groups;
+  else if(!Array.isArray(order)||order.length!==2||order[0]===order[1]||!order.every(g=>groups.includes(g)))return {groups,error:'pair_order'};
+  const entries=new Map();
+  for(let i=1;i<rows.length;i++){
+   const row=rows[i],id=row[columns[0]],key=empty(id)?i:String(id);
+   if(!entries.has(key))entries.set(key,{id:empty(id)?'':String(id),cells:[[],[]],row:i});
+   const pair=entries.get(key);
+   if(wide){
+    for(const side of [0,1])pair.cells[side].push({row:i,value:row[columns[side+1]]});
+   }else{
+    const side=order.indexOf(String(row[columns[1]]??''));
+    if(side<0)pair.unknown=i;else pair.cells[side].push({row:i,value:row[columns[2]]});
+   }
+  }
+  let issues=0,error=null;
+  const pairs=[...entries.values()];
+  for(const pair of pairs){
+   pair.status=pair.cells.map(c=>c.length>1?'duplicate_cells':missingNumber(c[0]?.value)?'incomplete_pairs':!numeric(c[0].value)?'numeric':null);
+   pair.issue=!pair.id||pair.unknown?'pair_cells':pair.status.find(Boolean);
+   if(pair.issue){issues++;error||=pair.issue;}
+   else pair.delta=Number(pair.cells[1][0].value)-Number(pair.cells[0][0].value);
+  }
+  return {groups,order,pairs,issues,error,wide};
+ }
  function prepare(rows,p,entry,d){
   let fields=entry.required,body=rows.slice(1);const h=rows[0],get=(r,k)=>r[h.indexOf(p.roles[k])];
   // Paired long input is pivoted by the explicitly confirmed unit and contrast order.
   if(entry.kind==='paired'&&(!p.roles.before||!p.roles.after)&&p.roles.group&&p.roles.value&&p.roles.unit){
-   const order=d.pair_order;if(!Array.isArray(order)||order.length!==2||order[0]===order[1])return {error:'pair_order'};
-   const pairs=new Map();for(const r of body){const id=get(r,'unit'),g=String(get(r,'group'));if(empty(id)||!order.includes(g))return {error:'pair_cells'};if(!pairs.has(id))pairs.set(id,Object.create(null));const pair=pairs.get(id);if(Object.hasOwn(pair,g))return {error:'duplicate_cells'};pair[g]=get(r,'value');}
-   if([...pairs.values()].some(v=>order.some(g=>empty(v[g]))))return {error:'incomplete_pairs'};
-   return {rows:[fields,...[...pairs].map(([id,v])=>fields.map(k=>String(k==='unit'?id:k==='before'?v[order[0]]:v[order[1]])))]};
+   const review=pairedReview(rows,p.roles,d.pair_order);
+   if(review.error)return {error:review.error};
+   return {rows:[fields,...review.pairs.map(({id,cells})=>fields.map(k=>k==='unit'?id:String(cells[k==='before'?0:1][0].value)))]};
   }
   if(fields.some(k=>!p.roles[k]))return {error:'columns',missing:fields.filter(k=>!p.roles[k])};
   return {rows:[fields,...body.map(r=>fields.map(k=>String(get(r,k)??'')))]};
@@ -95,7 +134,10 @@ const ResearchDiscovery=(()=>{
     if(entry.kind==='independent'){
      need(new Set(col('unit')).size===b.length,'repeated_units');
      const groups=[...new Set(col('group'))];need(groups.length>=2&&groups.length<=6,'group_count');
-     if(entry.chart_id==='estimation_graphic')need(groups.length===2,'two_groups');
+     if(entry.chart_id==='estimation_graphic'){
+      need(groups.length===2,'two_groups');
+      if(groups.length===2)need(comparisonOrder(groups,d.reference_group).length===2,'reference_group');
+     }
      for(const g of groups.slice(0,6)){const vals=b.filter(r=>r[h.indexOf('group')]===g).map(r=>Number(r[h.indexOf('value')]));need(vals.length>=entry.minimum_n,'sample_size');if(entry.density)need(new Set(vals).size>=3,'constant_values');}
     }
     if(entry.kind==='paired')need(b.length>=3&&b.length<=36,'sample_size');
@@ -116,9 +158,14 @@ const ResearchDiscovery=(()=>{
    if(reasons.length){excluded.push({chart_id:entry.chart_id,status:'prerequisites_unmet',reasons:[...new Set(reasons)],missing:data.missing||[]});continue;}
    const score=entry.priority+(entry.goals.includes(effectiveGoal)?12:0);
    const params={...(entry.renderer.parameters||{view:entry.chart_id})};if(entry.kind==='roc')params.positive=String(d.positive_class);if(entry.kind==='omics'){params.effect_threshold=+d.effect_threshold;params.p_threshold=+d.p_threshold;}
-   const recipe={family:entry.renderer.family,font:'Arial',...entry.renderer.recipe,parameters:params};if(recipe.design==='independent')recipe.order=[...new Set(data.rows.slice(1).map(r=>r[data.rows[0].indexOf('group')]))];
+   const recipe={family:entry.renderer.family,font:'Arial',...entry.renderer.recipe,parameters:params};
+   const contrast={};
+   if(recipe.design==='independent'){
+    recipe.order=comparisonOrder(Object.keys(p.sample_size_by_group.value),d.reference_group);
+    contrast.reference_group=field(recipe.order[0],empty(d.reference_group)?'inferred_unverified':'declared');
+   }
    candidates.push({chart_id:entry.chart_id,kind:entry.kind,semantic_view:entry.semantic_view,score,reason:entry.question,limitation:entry.limitation,estimand:entry.estimand,renderer_status:'local_contract_ready',required_confirmations:[],
-    rendering:{recipe,rows:data.rows},trace:{registry_version:registry.version,rules_version:VERSION,gates:'passed',research_purpose:p.research_purpose,role_sources:p.role_sources}});
+    rendering:{recipe,rows:data.rows},trace:{registry_version:registry.version,rules_version:VERSION,gates:'passed',research_purpose:p.research_purpose,role_sources:p.role_sources,...contrast}});
   }
   candidates.sort((a,b)=>b.score-a.score||a.chart_id.localeCompare(b.chart_id));const seen=new Set();
   const shortlist=candidates.filter(c=>{if(seen.has(c.semantic_view))return false;seen.add(c.semantic_view);return true;}).slice(0,Math.max(1,Math.min(6,Number(limit)||6)));
@@ -130,6 +177,6 @@ const ResearchDiscovery=(()=>{
   const terms=[...privateLabels,...rows.flat()].filter(v=>!empty(v)).map(v=>String(v).normalize('NFKC').toLowerCase());
   return !terms.some(value=>{if(/[\u3400-\u9fff]/.test(value)&&value.length>=2)return normalized.includes(value);if(value.length<3&&!numeric(value))return false;const escaped=value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return new RegExp('(?:^|[^\\p{L}\\p{N}_])'+escaped+'(?:$|[^\\p{L}\\p{N}_])','u').test(normalized);});
  }
- return {VERSION,profile,discover,validateInput,publicQueryAllowed};
+ return {VERSION,profile,discover,validateInput,publicQueryAllowed,comparisonOrder,pairedReview};
 })();
 if(typeof module!=='undefined')module.exports=ResearchDiscovery;

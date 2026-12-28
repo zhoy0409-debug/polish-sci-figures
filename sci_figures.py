@@ -177,7 +177,7 @@ def candidates_for_routes(c):
     return sorted(out,key=lambda x:(-x["confidence"],x["structure"]))
 
 ROUTE_QUESTIONS = {
-    "group-comparison": ["Confirm the biological experimental-unit column and outcome meaning.", "Declare independent, paired, repeated, nested, or technical-replicate design.", "Confirm group order and reference group."],
+    "group-comparison": ["Confirm the experimental unit and whether the outcome is continuous, binary, a count or ordinal.", "Declare independent, paired, repeated, nested, or technical-replicate design.", "Confirm group order and reference group."],
     "relationship": ["Confirm the scientific meaning of x and y and the experimental-unit column.", "Confirm whether units have repeated observations.", "Declare association or prediction intent; do not imply causation from association."],
     "timecourse": ["Confirm the experimental-unit column and repeated-measures structure.", "Confirm the time unit, ordering, and any missing time points."],
     "composition": ["Confirm the sample and category columns.", "Declare whether values are counts, fractions, or percentages and whether within-sample normalization is required."],
@@ -262,13 +262,46 @@ def route_argv(structure, path, fields, outdir):
     for name in REQUIRED[structure]:
         argv.extend(["--" + name, fields[name]])
     if structure == "group-comparison":
-        argv.extend(["--order", fields["order"], "--outcome-type", "continuous"])
+        argv.extend(["--order", fields["order"], "--outcome-type", fields["outcome_type"]])
     if structure == "roc-pr":
         argv.extend(["--positive", fields["positive"]])
     return argv + ["--outdir", outdir]
 
 
-def preflight_groups(frame, fields):
+def group_outcome(values, fields):
+    """Withhold continuous recipes when the measurement scale needs review."""
+    from pandas.api.types import is_integer_dtype
+    declared = fields.get("outcome_type")
+    if declared and declared != "continuous":
+        return [finding("NEEDS_CONFIRMATION", "SPECIALIST_OUTCOME_REQUIRED", "Group outcome",
+                        f"The continuous comparison cannot analyse {declared} outcomes. "
+                        "Use a model for that outcome and supply its estimates and intervals.")]
+    levels = values.dropna().unique()
+    binary_codes = len(levels) > 0 and all(v in (0, 1) for v in levels)
+    if binary_codes and declared:
+        return [finding("FAIL", "ROUTE_BINARY_CONTINUOUS_CONFLICT", "Group outcome",
+                        "Only 0/1 codes were observed. Check the outcome column and coding "
+                        "before fitting a continuous model.")]
+    if declared:
+        return []
+    if binary_codes:
+        reason = "Only 0/1 codes were observed. Check for a binary outcome."
+    elif len(levels) <= 2:
+        reason = "At most two observed levels. Check for category codes."
+    elif (min(levels) >= 0 and all(float(x).is_integer() for x in levels)
+          and (is_integer_dtype(values.dtype) or 0 in levels or re.search(
+              r"(?i)(?:^|[ _.-])(?:counts?|events?|frequency)(?:$|[ _.-])|计数|次数", fields["value"]))):
+        reason = "Nonnegative whole numbers may represent counts."
+    else:
+        # Preserve the established command for ordinary continuous measurements.
+        fields["outcome_type"] = "continuous"
+        return []
+    hint = ("Use --outcome-type binary for events or select the measured continuous column."
+            if binary_codes else "Set --outcome-type to continuous, binary, count or ordinal after checking the measurement.")
+    return [finding("NEEDS_CONFIRMATION", "ROUTE_OUTCOME_TYPE_REQUIRED", "Group outcome", reason + " " + hint)]
+
+
+def preflight_groups(frame, fields, values):
     """Validate subject identity and order before handing a comparison to the renderer."""
     unit, group, value = (fields[k] for k in ("unit", "group", "value"))
     paired = fields["design"] == "paired"
@@ -305,12 +338,13 @@ def preflight_groups(frame, fields):
     sizes = used[group].astype(str).value_counts()
     if len(labels) < 2 or any(sizes.get(label, 0) < 3 for label in labels):
         return issue("ROUTE_GROUP_SIZE", "This workbench requires two or more groups with at least three units each.")
+    outcome = group_outcome(values.loc[frame[group].notna()], fields)
     if not fields.get("order"):
-        return issue("ROUTE_ORDER_REQUIRED", f"Confirm --order with the reference group first. Observed labels: {labels}", confirm=True)
+        return issue("ROUTE_ORDER_REQUIRED", f"Confirm --order with the reference group first. Observed labels: {labels}", confirm=True) + outcome
     order = [label.strip() for label in fields["order"].split(",")]
     if len(order) != len(labels) or set(order) != set(labels):
         return issue("ROUTE_INVALID_ORDER", f"Supply every group exactly once with --order. Observed labels: {labels}")
-    return []
+    return outcome
 
 
 def preflight_route(frame, structure, fields):
@@ -410,7 +444,7 @@ def preflight_route(frame, structure, fields):
         if ((converted["low"][valid]>converted["estimate"][valid])|(converted["estimate"][valid]>converted["high"][valid])).any():
             findings.append(finding("FAIL","ROUTE_INTERVAL_ORDER","Supplied-results preflight","Require low <= estimate <= high for every complete row"))
     if structure == "group-comparison":
-        return preflight_groups(frame, fields)
+        return preflight_groups(frame, fields, converted["value"])
     return findings
 
 
@@ -452,6 +486,8 @@ def route(args):
         items = preflight_route(frame, selected, fields)
         if any(item["code"] == "ROUTE_ORDER_REQUIRED" for item in items):
             missing.append("order")
+        if any(item["code"] == "ROUTE_OUTCOME_TYPE_REQUIRED" for item in items):
+            missing.append("outcome_type")
         if items:
             argv = command = None
         else:
@@ -549,7 +585,9 @@ def parser():
     p.set_defaults(func=discover_command)
     p=sub.add_parser("doctor"); p.add_argument("--font",default="Arial"); p.add_argument("--json",action="store_true"); p.set_defaults(func=doctor)
     p=sub.add_parser("inspect"); p.add_argument("input"); p.add_argument("--sheet",default=0); p.add_argument("--json",action="store_true"); p.set_defaults(func=inspect_data)
-    p=sub.add_parser("route"); p.add_argument("input"); p.add_argument("--sheet",default=0); p.add_argument("--json",action="store_true"); p.add_argument("--structure",choices=list(REQUIRED)); p.add_argument("--design",choices=["independent","paired","repeated","nested","technical-replicate"])
+    p=sub.add_parser("route", help="Validate data roles and print a plotting command when ready"); p.add_argument("input"); p.add_argument("--sheet",default=0); p.add_argument("--json",action="store_true"); p.add_argument("--structure",choices=list(REQUIRED)); p.add_argument("--design",choices=["independent","paired","repeated","nested","technical-replicate"])
+    p.add_argument("--outcome-type", choices=["continuous","binary","count","ordinal"],
+                   help="Group comparisons only. Confirm the measurement scale. Only continuous outcomes use the mean comparison.")
     p.add_argument("--order",help="Comma-separated group labels, reference first. Required for group comparisons.")
     p.add_argument("--font",help="Pass the verified font family to the renderer.")
     for name in sorted(set().union(*(set(v) for v in REQUIRED.values()))-{"design"}): p.add_argument("--"+name)
@@ -600,6 +638,8 @@ def parser():
     p.add_argument("project")
     p.add_argument("--json", action="store_true")
     p.add_argument("--source", action="append", help="Check a supplied CSV, TSV or XLSX against recorded source rules. Repeat for multiple files.")
+    p.add_argument("--show-values", action="store_true",
+                   help="Include up to 8 changed cells per comparison in local output. May reveal sensitive data.")
     def project_replay(args):
         sys.path.insert(0, str(MAKE / "scripts"))
         sys.path.insert(0, str(POLISH / "scripts"))

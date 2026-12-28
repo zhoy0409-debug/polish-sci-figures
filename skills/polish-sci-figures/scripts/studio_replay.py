@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+from collections import Counter
 import hashlib
 import json
 import math
@@ -112,11 +113,54 @@ def replay(payload):
     return results
 
 
-def check_external(payload, path):
+def source_changes(original, rows, indices=None, *, show_values=False):
+    """Compare positions in the reviewed import, without inferring sample identity."""
+    if original[0] != rows[0]:
+        return {"difference": "headers"}
+    if len(original) != len(rows):
+        return {"difference": "row_count", "source_rows": len(rows)-1, "embedded_rows": len(original)-1}
+    if Counter(map(tuple, original[1:])) == Counter(map(tuple, rows[1:])):
+        return {"difference": "row_order"}
+    count = 0
+    examples = []
+    for record, (before, after) in enumerate(zip(original[1:], rows[1:]), 1):
+        if len(before) != len(after):
+            return {"difference": "row_width"}
+        for col, (a, b) in enumerate(zip(before, after)):
+            if a == b:
+                continue
+            count += 1
+            if len(examples) < 8:
+                item = {"record": record, "source_column": 1 + (indices[col] if indices else col)}
+                if show_values:
+                    item.update(field=rows[0][col], embedded=a, supplied=b)
+                examples.append(item)
+    return {"difference": "cells", "changed_cell_count": count, "positions": examples}
+
+
+def describe_changes(check):
+    kind = check.get("difference")
+    if kind == "row_order":
+        return "Same rows in a different order. Review group order and sample links."
+    if kind == "row_count":
+        return f"Data records: {check['embedded_rows']} embedded, {check['source_rows']} supplied."
+    if kind != "cells":
+        return "Review the table structure."
+    locations = []
+    for cell in check["positions"]:
+        label = f"record {cell['record']}, column {cell['source_column']}"
+        if "field" in cell:
+            label += f" ({cell['field']!r}) {cell['embedded']!r} -> {cell['supplied']!r}"
+        locations.append(label)
+    return (f"Changed cells by position in the imported data (header excluded): "
+            f"{check['changed_cell_count']}. " + ", ".join(locations))
+
+
+def check_external(payload, path, *, show_values=False):
     """Compare an explicitly supplied local file with the relevant active panels.
 
-    This report never follows filenames from the project, emits cell contents
-    or substitutes fresh rows into the analysis being replayed.
+    The report never follows project paths or replaces embedded data.
+    Cell contents are omitted unless requested for a local review.
     """
     from table_input import Worksheet, read_rows
     if not path.is_file() or path.stat().st_size > 2_000_000 or path.suffix.lower() not in {".xlsx", ".csv", ".tsv"}:
@@ -147,6 +191,8 @@ def check_external(payload, path):
                 if original and rows:
                     check["rows_match"] = rows == original
                     check["status"] = ("matched" if same_file else "file_changed") if rows == original else "changed"
+                    if rows != original:
+                        check.update(source_changes(original, rows, show_values=show_values))
             except (OSError, ValueError, TypeError, IndexError):
                 check["status"] = "blocked"
             continue
@@ -193,6 +239,8 @@ def check_external(payload, path):
             check["embedded_rows"] = len(original) - 1
             if rows != original:
                 check["status"] = "changed"
+                check.update(source_changes(original, rows, indices if mapped is not None else None,
+                                            show_values=show_values))
             else:
                 check["status"] = "matched" if same_file else "file_changed"
         except (ValueError, KeyError, AttributeError, TypeError, IndexError, ArithmeticError, OSError):
@@ -201,6 +249,8 @@ def check_external(payload, path):
 
 
 def run(args, emit, finding):
+    if args.show_values and not args.source:
+        raise ValueError("--show-values requires --source.")
     path = Path(args.project)
     if path.stat().st_size > 200_000_000:
         raise ValueError("Project exceeds 200 MB")
@@ -227,8 +277,10 @@ def run(args, emit, finding):
         }
         extra["sources"] = []
         for index, supplied in enumerate(args.source, 1):
-            for check in check_external(payload, Path(supplied)):
+            for check in check_external(payload, Path(supplied), show_values=args.show_values):
                 level, message = descriptions[check["status"]]
+                if check["status"] == "changed":
+                    message = "Source differs from the saved project. " + describe_changes(check)
                 label = f"Source {index}" + (" / " + check["panel"] if check["panel"] else "")
                 items.append(finding(level, "SOURCE_" + check["status"].upper(), label, message,
                                      manual_review=level != "PASS"))

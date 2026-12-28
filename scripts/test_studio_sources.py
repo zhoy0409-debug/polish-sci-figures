@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "skills/make-sci-data-figures/scripts")]
 from figure_workbench import read_table
 from table_input import WorkbookReview, Worksheet, read_rows
-from studio_replay import replay
+from studio_replay import replay, source_changes, describe_changes
 import sci_figures
 
 
@@ -53,6 +53,18 @@ def workbook(rename=False):
 
 
 class TestSources(unittest.TestCase):
+    def test_position_diffs_do_not_infer_sample_matches(self):
+        rows = [['unit','value'], ['001','1'], ['002','2'], ['003','3']]
+        self.assertEqual(source_changes(rows, [rows[0], *reversed(rows[1:])])["difference"], "row_order")
+        self.assertEqual(source_changes(rows, rows[:-1])["difference"], "row_count")
+        changed = source_changes(rows, rows[:-1] + [['003','4']], show_values=True)
+        self.assertEqual(changed["positions"][0], {"record": 3, "source_column": 2, "field": "value",
+                                                   "embedded": "3", "supplied": "4"})
+        self.assertIn("'3' -> '4'", describe_changes(changed))
+        many = source_changes([['value']]+[['1']]*12, [['value']]+[['2']]*12)
+        self.assertEqual(many["changed_cell_count"], 12)
+        self.assertEqual(len(many["positions"]), 8)
+
     def test_legacy_xls_explains_conversion_before_reading_the_file(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "results.XLS"
@@ -170,6 +182,7 @@ class TestSources(unittest.TestCase):
             status, report = self.cli("replay",file,"--source",path)
             self.assertEqual(status,2)
             self.assertEqual(report["sources"][0]["status"],"changed")
+            self.assertEqual(report["sources"][0]["positions"], [{"record":1, "source_column":1}])
             self.assertNotIn("private-sample-123",json.dumps(report))
             self.assertEqual(file.read_bytes(),original)
             table["source"]["mapping"]["indices"]=[0]*len(indices)

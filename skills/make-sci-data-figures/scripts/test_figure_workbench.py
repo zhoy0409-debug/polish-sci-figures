@@ -10,12 +10,18 @@ import numpy as np
 import pandas as pd
 from PIL import Image, ImageChops
 
-from figure_workbench import generate, run_recolor, welch_anova
+from figure_workbench import display_estimate, generate, run_recolor, welch_anova
 
 TEST_FONT = "DejaVu Sans"
 
 
 def main() -> None:
+    for value in (2.4749999999999996, 2.4750000000000014):
+        assert display_estimate(value) == "2.48"
+        assert display_estimate(-value) == "-2.48"
+    assert display_estimate(2.47499999) == "2.47"
+    assert display_estimate(0) == "0"
+    assert display_estimate(0.000002475) == "2.48e-06"
     f_value, p_value, df1, df2 = welch_anova([
         np.array([1, 2, 3, 4]), np.array([2, 4, 6, 8]), np.array([4, 5, 6, 7])
     ])

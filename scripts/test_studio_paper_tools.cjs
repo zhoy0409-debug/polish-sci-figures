@@ -28,4 +28,8 @@ for(const t of ['字号 8，字号 9','改变统计结果','删除图片','font 
 const a={label:'Fig_1',colors:[['Control','#123456','A']],images:[['same','B'],['same','C']]};
 const b={label:'Fig_S1',colors:[['Control','#223456','B']],images:[['same','D']]};
 assert.deepEqual(tools.compare([a]),[]);assert.deepEqual(tools.compare([a,b]).map(v=>v.kind),['colour','image']);
+const textStyle=tools.typography([{kind:'text',family:'Arial',sizePt:8},{kind:'text',family:'Arial',sizePt:8.001},{kind:'line',strokePt:.5}]);
+assert.deepEqual(textStyle,{family:'Arial',sizePt:8,strokePt:null});
+assert.equal(tools.typography([{kind:'text',sizePt:7},{kind:'text',sizePt:8}]).sizePt,null);
+assert.deepEqual(tools.compare([{...a,typography:textStyle},{...b,typography:{family:'arial',sizePt:9}}]).filter(x=>x.kind==='style').map(x=>x.name),['sizePt']);
 console.log('PASS templates, 192 layouts, batch commands and paper comparisons');

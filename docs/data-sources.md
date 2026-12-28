@@ -69,8 +69,10 @@ python sci_figures.py inspect data.xlsx --sheet Results --json
 ```sh
 python sci_figures.py inspect data.xlsx --sheet Results --excel-options rules.json --json
 python sci_figures.py discover data.xlsx --sheet Results --excel-options rules.json --context design.json --json
-python sci_figures.py route data.xlsx --sheet Results --excel-options rules.json --structure group-comparison --design independent --group group --unit unit --value value --order Control,Treatment --json
+python sci_figures.py route data.xlsx --sheet Results --excel-options rules.json --structure group-comparison --design independent --group group --unit unit --value value --order Control,Treatment --outcome-type continuous --json
 ```
+
+组间比较先确认结局含义。示例中 `value` 为连续测量值，差值方向为 Treatment 减 Control。遇到 0/1 编码、仅两个取值或疑似计数时，先核对列和测量尺度。二分类、计数和有序分类结局分别用 `binary`、`count` 和 `ordinal` 声明，并使用相应模型的结果。仅含 0/1 的列不能套用连续型比较。自动化流程须检查 `argv` 有值才可继续。
 
 以上命令复用同一份读取规则。`route` 在检验通过后返回带读取选项的绘图命令。`figure_workbench.py`、`data_family_workbench.py` 和 `advanced_template_workbench.py` 的绘图命令也接受 `--excel-options`。重新配色时会检查原文件指纹、工作表和导入选项。关于 `design.json` 的填写方法，请见[智能选图说明](figure-discovery.md)。
 
@@ -95,4 +97,8 @@ python sci_figures.py replay demo/first-figure/first-figure.json --json
 
 ### 核对指定文件
 
-`python sci_figures.py replay figure.json --source results.xlsx --json` 会额外检查本地源文件。可重复使用 `--source`，每个 CSV、TSV 或 XLSX 文件最大 2 MB。按文件名或文件指纹定位活动小图，并按已保存的工作表、表头、读取选项及列映射核对数据。文件字节有变化但所选数据相同会提示复核。数据有变化、映射失效或找不到对应来源时检查失败。外部核对报告不列出单元格内容，不会自动刷新或覆盖工程。
+`python sci_figures.py replay figure.json --source results.xlsx --json` 会额外检查本地源文件。可重复使用 `--source`，每个 CSV、TSV 或 XLSX 文件最大 2 MB。按文件名或文件指纹定位活动小图，并按已保存的工作表、表头、读取选项及列映射核对数据。文件字节有变化但所选数据相同会提示复核。数据有变化、映射失效或找不到对应来源时检查失败。核对过程不会自动刷新或覆盖工程。
+
+默认报告只标出差异位置，最多列出前 8 处。记录从导入后的第一条数据开始计数，列号按导入表映射前的顺序计算，均从 1 开始。隐藏行、空行及表头会影响这些编号与原表坐标的对应。仅行序改变或行数不同会单独提示。按位置比较不能证明两行属于同一样本。
+
+在本地核实具体变化时可加 `--show-values`，查看字段名、工程内值及外部值。输出可能包含敏感信息，避免写入共享日志。

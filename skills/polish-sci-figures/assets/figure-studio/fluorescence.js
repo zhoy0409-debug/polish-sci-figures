@@ -109,9 +109,11 @@
       if(positions.length>1)errors(sample+' · Z/T 不一致，请选择同一层和时间点。',sample+' · Match the Z plane and time point.');
       const pitches=row.map(r=>r.pixelUm).filter(v=>v>0);
       if(pitches.some(v=>Math.abs(v-pitches[0])>v*1e-9))errors(sample+' · OME 标定不一致。',sample+' · OME calibrations conflict.');
-      if(settings.manual&&pitches.some(v=>Math.abs(v-settings.manual)>v*1e-9))errors(sample+' · 输入的标定与 OME 不符。',sample+' · Manual scale conflicts with OME.');
+      const manual=settings.rowPitch?.get(sample)??settings.manual;
+      if(manual!=null&&(!Number.isFinite(manual)||manual<=0))errors(sample+' · 标定需为正数。',sample+' · Enter a positive pixel size.');
+      if(manual&&pitches.some(v=>Math.abs(v-manual)>v*1e-9))errors(sample+' · 输入的标定与 OME 不符。',sample+' · Manual scale conflicts with OME.');
       const trusted=pitches.length===row.length&&pitches.length>0;
-      const pitch=trusted?pitches[0]:settings.manual||null;
+      const pitch=trusted?pitches[0]:manual||null;
       const crop=settings.crops?.get(sample)||{x:0,y:0,w:first.width,h:first.height};
       if(![crop.x,crop.y,crop.w,crop.h].every(Number.isInteger)||crop.x<0||crop.y<0||crop.w<1||crop.h<1||crop.x+crop.w>first.width||crop.y+crop.h>first.height)
         errors(sample+' · 请检查裁剪范围。',sample+' · Check the crop.');
@@ -205,6 +207,16 @@
     for(const [key,b] of Object.entries(f.batches)){
       if(!hex.test(key)||!b||!Array.isArray(b.inputs)||!b.inputs.length||b.inputs.length>24||!Array.isArray(b.channels)||!b.channels.length||b.channels.length>6||typeof b.merged!=='boolean'||!Array.isArray(b.crops)||b.crops.length>24||JSON.stringify(b).length>100000)bad();
       if(b.mono!==undefined&&typeof b.mono!=='boolean')bad();
+      if(b.columnLabels!==undefined&&typeof b.columnLabels!=='boolean')bad();
+      if(b.rowPitch!==undefined){
+        if(!Array.isArray(b.rowPitch)||b.rowPitch.length>24)bad();
+        const seen=new Set();
+        for(const pair of b.rowPitch){
+          if(!Array.isArray(pair)||pair.length!==2||!b.inputs.some(r=>r.sample===pair[0])||seen.has(pair[0])||
+            !Number.isFinite(pair[1])||pair[1]<=0)bad();
+          seen.add(pair[0]);
+        }
+      }
       for(const r of b.inputs){
         if(!hex.test(r.sha)||!sourceFor(owner,r.sha)||!nameOK(r.sample)||!nameOK(r.channel)||!Number.isInteger(r.page)||r.page<0||r.page>127||![0,1,2].includes(r.component)||typeof r.name!=='string'||r.name.length>255||!hex.test(r.nativeHash))bad();
       }
@@ -308,10 +320,17 @@
   }
   // Each generated panel has one image (e1) and a title (e2). Rebind
   // exact field/separator/channel titles, never guess inside free text.
-  function titlePlan(ref,sample,channel,p){
+  function panelTitle(sample,channel,slot,cols,columnLabels){
+    const name=channel||'Merge';
+    if(!columnLabels||slot===0)return sample+' · '+name;
+    if(slot<cols)return name;
+    return slot%cols===0?sample:'';
+  }
+  function titlePlan(ref,sample,channel,p,caption=null){
     const text=p.edits?.[0]?.e2?.text;
     if(typeof text!=='string'||p.edits[0].e2.hidden==='true')return null;
-    const old=ref.channel||'Merge',next=channel||'Merge',suggestion=sample+' · '+next;
+    const old=ref.channel||'Merge',next=channel||'Merge',suggestion=caption??(sample+' · '+next);
+    if(caption!=null)return text===caption?null:{text,suggestion:caption,linked:false};
     const sep=text.slice(ref.sample.length,text.length-old.length);
     if(text.startsWith(ref.sample)&&text.endsWith(old)&&/^[\s·/|:：.‐–—_-]+$/.test(sep)){
       const linked=sample+sep+next;
@@ -329,7 +348,7 @@
       t(' μm，尺长最多 ',' μm, maximum bar ')+Number((width*.8).toPrecision(12))+' μm';
     return '';
   }
-  function reeditPlan(context,ids,groups,channels,{merged,bar:commonBar,changeBar,changePitch,confirmSource,selected,inlineBars=false}){
+  function reeditPlan(context,ids,groups,channels,{merged,bar:commonBar,changeBar,changePitch,confirmSource,selected,inlineBars=false,columnLabels=false}){
     const cells=[],issues=[],changes=[],{base,owner}=context;
     let insetCount=0,sourceCount=0,cropCount=0;
     for(const g of groups){
@@ -344,7 +363,8 @@
         const newCrop=['x','y','w','h'].some(key=>before[key]!==after[key]);
         const known=measures(p),overlays=(base.overlays||[]).filter(a=>a.source?.panelId===id);
         const cell={id,source:newSource,crop:newCrop,insets:[],annotation:panelState(g.widthUm,g.method,g.pitch,after,bar)};
-        cell.title=titlePlan(ref,g.sample,channel,p);
+        const caption=columnLabels?panelTitle(g.sample,channel,cells.length,channels.length+Number(merged),true):null;
+        cell.title=titlePlan(ref,g.sample,channel,p,caption);
         if(newSource){
           sourceCount++;
           if(overlays.length)problem('替换原图前请先处理关联的局部放大图。','Review linked insets before replacing a source.');
@@ -356,9 +376,10 @@
           }
         }else{
           if(newCrop)cropCount++;
-          let width=changePitch?g.widthUm:known.width;
-          let record=changePitch?cell.annotation.calibrationRecords?.[0]?.e1:known.record;
-          if(!changePitch&&newCrop&&width){
+          const calibrating=g.changePitch??changePitch;
+          let width=calibrating?g.widthUm:known.width;
+          let record=calibrating?cell.annotation.calibrationRecords?.[0]?.e1:known.record;
+          if(!calibrating&&newCrop&&width){
             if(!record)problem('旧工程缺少标定依据，请重新标定。','Reconfirm the calibration before cropping this older project.');
             const pitch=width/before.w;
             width=Number((pitch*after.w).toPrecision(14));
@@ -372,7 +393,7 @@
           cell.barIssue=barError(width,length,after);
           if(cell.barIssue&&!inlineBars)issues.push(who+' · '+cell.barIssue);
           if(length&&width&&known.scale)next.scales[0].e1={...copy(known.scale),calibration:width,length};
-          if(!width&&known.width&&changePitch)problem('重新标定不能清除原有依据，请填写有效标定。','Enter a valid replacement calibration.');
+          if(!width&&known.width&&calibrating)problem('重新标定不能清除原有依据，请填写有效标定。','Enter a valid replacement calibration.');
           if(newCrop&&p.edits?.[0]?.e1&&Object.keys(p.edits[0].e1).length)problem('原图有对象编辑，重新裁剪前请核对。','Check image edits before recropping.');
           for(const overlay of overlays){
             const roi=remapInset(overlay,before,after);
@@ -394,13 +415,13 @@
     }
     return {cells,issues,changes,insetCount,sourceCount,cropCount};
   }
-  async function makePanel(layer,group,channel,batch,bar,slot,cell){
+  async function makePanel(layer,group,channel,batch,bar,slot,cell,caption){
     const {sample,pitch,crop,method,widthUm}=group;
-    const w=360,h=w*layer.h/layer.w,title=sample+' · '+(channel||'Merge'),label=escape(title);
+    const w=360,h=w*layer.h/layer.w,title=sample+' · '+(channel||'Merge'),label=escape(caption);
     const c=draw(layer),url=c.toDataURL('image/png');c.width=c.height=1;
     if(!url.startsWith('data:image/png;base64,')||url.length>19990000)throw Error(t('单张显示图过大，请缩小裁剪范围。','One display image is too large. Reduce the crop.'));
     const ctx=c.getContext('2d');ctx.font='bold 18px Arial';
-    const font=Math.min(18,18*348/Math.max(1,ctx.measureText(title).width));
+    const font=Math.min(18,18*348/Math.max(1,ctx.measureText(caption).width));
     if(font<6)throw Error(t('请缩短样本或通道名，确保图中文字可读。','Shorten the sample or channel name for legibility.'));
     const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'pt" height="'+(h+28)+'pt" viewBox="0 0 '+w+' '+(h+28)+'"><image x="0" y="28" width="'+w+'" height="'+h+'" href="'+url+'"/><text x="180" y="20" text-anchor="middle" font-family="Arial" font-weight="bold" font-size="'+font+'" fill="#17212b">'+label+'</text></svg>';
     const state=cell?.annotation||panelState(widthUm,method,pitch,crop,bar);
@@ -588,6 +609,7 @@
       const display=node('div',work,null,'fl-display');
       const merged=input(display,t('生成合并图 · RGB 加色，饱和处截断','Add merge · additive RGB, clipped at saturation'),'checkbox',true,'fluoMerged');
       const mono=input(display,t('单通道用灰度，合并图保留伪彩','Grayscale single channels, colour merge'),'checkbox',false,'fluoMono');
+      const columnLabels=input(display,t('精简标题 · 首行标通道，首列标视野','Compact labels · channels on top, fields in the first column'),'checkbox',false,'fluoColumnLabels');
       const clipping=input(display,t('仅预览 · 标出显示范围外的像素','Preview only · highlight out-of-range pixels'),'checkbox',false,'fluoClip');
       const calibration=node('div',display,null,'fl-line');
       const manual=input(calibration,t('补充标定（μm/像素）','Missing scale (μm/px)'),'number','','fluoPitch');
@@ -616,7 +638,7 @@
       const browser=StudioScientificTiffBrowser.create(),signalOwner=new AbortController(),signal=signalOwner.signal;
       let inputs=[],configs=new Map(),crops=new Map(),busy=false,plan=null,existing=null,notice='',timer,pendingCell=null,subset=null;
       let changeBar=false,changePitch=false;
-      const rowBars=new Map();
+      const rowBars=new Map(),rowPitch=new Map(),pitchEdits=new Set(),panFields=new Set();
       let reuseReview=null,baseline='',restoring=false;
       const draftKey=active?.batch||'new';
       const drafts=sessionDrafts.get(owner)||new Map();
@@ -646,7 +668,7 @@
       function cropField(sample,value){
         const id=fields.get(sample);
         if(value){regions.set(id,value);crops.set(sample,value);}
-        else{regions.delete(id);crops.delete(sample);}
+        else{regions.delete(id);crops.delete(sample);panFields.delete(id);}
         for(const [r,card] of sourceCards)if(r.sample===sample){
           const disclosure=card.querySelector('.fl-original');if(disclosure?.open)disclosure.ontoggle();
         }
@@ -654,7 +676,7 @@
       }
       function describe(r){
         const crop=crops.get(r.sample)||{x:0,y:0,w:r.width,h:r.height};
-        const cfg=configs.get(r.channel),scale=r.pixelUm||manual.valueAsNumber;
+        const cfg=configs.get(r.channel),scale=r.pixelUm||rowPitch.get(fields.get(r.sample))||manual.valueAsNumber;
         const range=cfg?[cfg.low,cfg.high].join('–')+' · γ '+cfg.gamma+' · '+cfg.color+(cfg.include?' +':' −'):'—';
         return {sample:r.sample,channel:r.channel,fieldId:fields.get(r.sample),channelId:colours.get(r.channel),
           sha:r.sha,page:r.page,component:r.component,name:r.name,
@@ -757,7 +779,7 @@
       }
       function signature(){
         return JSON.stringify([inputs.map(r=>[r.sha,r.page,r.component,r.enabled,r.sample,r.channel,r.unconfirmed]),[...ranges],[...regions],[...rowBars],
-          manual.value,bar.value,merged.checked,mono.checked,clipping.checked,replace.checked,changeBar,changePitch]);
+          [...rowPitch],[...pitchEdits],columnLabels.checked,manual.value,bar.value,merged.checked,mono.checked,clipping.checked,replace.checked,changeBar,changePitch]);
       }
       function forgetDraft(){drafts.delete(draftKey);savedNotice.hidden=true;savedNotice.replaceChildren();}
       function requestClose(){
@@ -766,7 +788,7 @@
           drafts.set(draftKey,{
             rows:inputs.map(({src,name,sha,page,nativeHash,inputId,fieldId,channelId,sample,channel,component,enabled,unconfirmed})=>
               ({source:src.source,name,sha,page,nativeHash,inputId,fieldId,channelId,sample,channel,component,enabled,unconfirmed})),
-            ranges,regions,draftIds,rowBars,previous,existing,manual:manual.value,bar:bar.value,changePitch,changeBar,
+            ranges,regions,draftIds,rowBars,rowPitch,pitchEdits,columnLabels:columnLabels.checked,previous,existing,manual:manual.value,bar:bar.value,changePitch,changeBar,
             merged:merged.checked,mono:mono.checked,clipping:clipping.checked,replace:replace.checked,rule:rule.value,notice
           });
         }
@@ -786,8 +808,10 @@
             const item=await row(loaded.get(saved.sha),saved.page,saved);
             inputs.push({...item,inputId:saved.inputId,enabled:saved.enabled,unconfirmed:saved.unconfirmed});
           }
-          for(const [key,map] of Object.entries({ranges,regions,draftIds,rowBars}))
+          for(const [key,map] of Object.entries({ranges,regions,draftIds,rowBars,rowPitch}))
             for(const [id,value] of draft[key])map.set(id,structuredClone(value));
+          for(const id of draft.pitchEdits)pitchEdits.add(id);
+          columnLabels.checked=draft.columnLabels;
           previous=draft.previous;notice=draft.notice;
           existing=draft.existing?.every(id=>base.order.includes(id)&&context.canReplace(id))?draft.existing:null;
           manual.value=draft.manual;bar.value=draft.bar;changePitch=draft.changePitch;changeBar=draft.changeBar;
@@ -814,7 +838,7 @@
         for(const s of sources)if(s.sourceId)browser.release(s.sourceId);
         sources.clear();planes.clear();configs.clear();crops.clear();inputs=[];plan=null;existing=null;pendingCell=null;subset=null;
         regions.clear();ranges.clear();draftIds.clear();previous=null;review=null;fields.clear();colours.clear();
-        rowBars.clear();manual.value=bar.value='';notice='';merged.checked=true;mono.checked=clipping.checked=false;replace.checked=false;confirm.checked=false;
+        rowBars.clear();rowPitch.clear();pitchEdits.clear();panFields.clear();manual.value=bar.value='';notice='';merged.checked=true;columnLabels.checked=mono.checked=clipping.checked=false;replace.checked=false;confirm.checked=false;
         changeBar=changePitch=reconfirm.checked=false;reconfirm.parentElement.hidden=true;bar.placeholder=t('选填','Optional');
       }
       function reset(){clear();render();}
@@ -894,6 +918,8 @@
         crops=new Map(b.crops);
         for(const [sample,crop] of crops)regions.set(fields.get(sample),crop);
         manual.value=b.manual??'';bar.value=b.bar??'';merged.checked=b.merged;mono.checked=!!b.mono;clipping.checked=false;
+        columnLabels.checked=!!b.columnLabels;
+        for(const [sample,pitch] of b.rowPitch||[])rowPitch.set(fields.get(sample),pitch);
         const ids=base.order.filter(id=>context.info(id)?.batch===active.batch).sort((a,b)=>context.info(a).slot-context.info(b).slot);
         const expected=unique(inputs.map(r=>r.sample)).length*(b.channels.length+Number(b.merged));
         existing=ids.length===expected&&ids.every((id,i)=>context.info(id).slot===i&&context.canReplace(id))?ids:null;
@@ -902,11 +928,23 @@
         bar.value=lengths.length===1?(lengths[0]??''):'';
         if(lengths.length>1)bar.placeholder=t('各图保留原尺长','Keep individual bars');
         if(existing){
-          const pitches=unique(current.map((v,i)=>{
-            const crop=crops.get(context.info(ids[i]).sample);
-            return crop&&v.width?Number((v.width/crop.w).toPrecision(12)):null;
-          }));
-          if(pitches.length!==1||pitches[0]!==b.manual)manual.value='';
+          const unchanged=current.every((v,i)=>{
+            const sample=context.info(ids[i]).sample,crop=crops.get(sample);
+            const pitch=rowPitch.get(fields.get(sample))??b.manual;
+            if(v.record?.method==='ome')return true;
+            return pitch==null?v.width==null:!!crop&&v.width>0&&sameWidth(v.width,crop.w*pitch);
+          });
+          if(!unchanged){
+            manual.value='';
+            // The canvas may have been recalibrated after placement. Show
+            // only a common, fully documented value for the entire field.
+            rowPitch.clear();
+            for(const [sample,key] of fields){
+              const members=ids.filter(id=>context.info(id).sample===sample).map(id=>measures(base.panels[id]));
+              if(!members.length||members.some(v=>!v.record||!v.width)||members.every(v=>v.record.method==='ome'))continue;
+              if(crops.get(sample)?.w>0&&members.every(v=>sameWidth(v.width,members[0].width)))rowPitch.set(key,Number((members[0].width/crops.get(sample).w).toPrecision(14)));
+            }
+          }
         }
         replace.checked=!!existing;
         if(!existing){
@@ -1038,7 +1076,8 @@
       function settings(){
         const selected=inputs.filter(r=>r.enabled);
         const cfg={manual:manual.value?manual.valueAsNumber:null,bar:bar.value?bar.valueAsNumber:null,crops};
-        const m=matrix(inputs,{...cfg,bar:null});
+        const perField=new Map([...fields].filter(([,id])=>rowPitch.has(id)).map(([sample,id])=>[sample,rowPitch.get(id)]));
+        const m=matrix(inputs,{...cfg,bar:null,rowPitch:perField});
         if(selected.some(r=>r.unconfirmed))m.problems.unshift(t('请逐项选择原生层面。OME 的 Z/T 编号从 0 开始。','Choose each native plane. OME Z/T indices start at zero.'));
         if(merged.checked&&m.channels.some(name=>/^merge$/i.test(name)))m.problems.push(t('Merge 是合并图名称，请重命名单通道或取消合并。','Merge is reserved for the composite. Rename the channel or disable merging.'));
         for(const v of [manual,bar])if(v.validity.badInput||v.value&&!(v.valueAsNumber>0))m.problems.push(t('请填写正数或留空。','Enter a positive value or leave blank.'));
@@ -1058,17 +1097,18 @@
           if(ratio>39||ratio<.03)m.problems.push(t('裁剪范围过窄，请扩大裁剪范围。','Crop is too narrow. Enlarge it.'));
           const key=fields.get(g.sample);
           g.ownBar=rowBars.has(key);g.bar=g.ownBar?rowBars.get(key):cfg.bar;
+          g.changePitch=pitchEdits.has(key)||changePitch&&!rowPitch.has(key);
         }
         if(m.groups.reduce((n,g)=>n+g.crop.w*g.crop.h*cols,0)>64000000)m.problems.push(t('本次输出超过 6400 万像素，请裁剪后再试。','Output exceeds 64 megapixels. Crop or split the batch.'));
         const revision=old&&!m.problems.length?reeditPlan(context,old,m.groups,m.channels,{
-          merged:merged.checked,selected,bar:cfg.bar,changeBar,changePitch,confirmSource:reconfirm.checked,inlineBars:true
+          merged:merged.checked,selected,bar:cfg.bar,changeBar,changePitch,confirmSource:reconfirm.checked,inlineBars:true,columnLabels:columnLabels.checked
         }):null;
         if(revision)m.problems.push(...revision.issues);
         for(const [index,g]of m.groups.entries()){
           const cells=revision?.cells.slice(index*cols,(index+1)*cols);
           g.barIssue=cells?unique(cells.map(c=>c.barIssue).filter(Boolean)).join(' · '):barError(g.widthUm,g.bar,g.crop);
         }
-        return {...m,...cfg,cols,rows,old,channels,selected,merged:merged.checked,mono:mono.checked,revision};
+        return {...m,...cfg,cols,rows,old,channels,selected,merged:merged.checked,mono:mono.checked,revision,perField,columnLabels:columnLabels.checked};
       }
       function cellMatrix(m){
         const fields=unique(m.selected.map(r=>r.sample)).filter(nameOK);
@@ -1217,7 +1257,7 @@
         }
         const m=settings();
         changes(m);
-        reconfirm.parentElement.hidden=!m.revision?.sourceCount||!m.manual;
+        reconfirm.parentElement.hidden=!m.revision?.sourceCount||!m.manual&&!m.perField.size;
         if(m.revision){
           const revision=m.revision,fields=[
             t('原位更新','Update in place'),t('更换来源 ','New sources ')+revision.sourceCount,
@@ -1248,6 +1288,7 @@
             for(const issue of alerts.slice(6))node('p',more,issue,'fl-alert');
           }
           if(crops.size)act(preview,t('还原全部裁剪','Reset all crops'),()=>{regions.clear();crops.clear();update();});
+          if(rowPitch.size)act(preview,t('撤销按行补充标定','Reset field overrides'),()=>{rowPitch.clear();pitchEdits.clear();reconfirm.checked=false;update();});
           show(t('请核对提示。当前工程没有改动。','Check the issues. Your project is unchanged.'),true);return;
         }
         reviewTitles(m);reviewPixels(m);
@@ -1286,27 +1327,95 @@
         }
         if(sum)visit(sum,null);
       }
+      function fieldCalibration(g,row,meta){
+        const key=fields.get(g.sample),custom=rowPitch.has(key);
+        const value=g.pitch?Number(g.pitch.toPrecision(10))+' μm/px':t('补充标定','Calibrate');
+        if(g.method==='ome'){node('small',meta,'OME · '+value);return;}
+        const area=node('div',row,null,'fl-line fl-pitch-edit');area.hidden=true;
+        const edit=input(area,t('本视野（μm/像素）','This field (μm/px)'),'number',g.pitch??'');
+        const toggle=act(meta,(custom?t('本行 ','Row '):'')+value,()=>{
+          if(!area.hidden)return update();
+          area.hidden=false;toggle.setAttribute('aria-expanded','true');
+          jump(area,edit);edit.select();
+        },null,'fl-pitch-toggle');
+        toggle.setAttribute('aria-expanded','false');
+        const accept=()=>{
+          const v=edit.valueAsNumber;
+          if(!(v>0&&Number.isFinite(v)&&v*g.crop.w>=1e-9&&v*g.crop.w<=1e12)){
+            edit.setCustomValidity(t('请按采集记录输入有效的正数。','Enter a valid positive pixel size from acquisition records.'));edit.reportValidity();return;
+          }
+          if(g.row.some(r=>r.pixelUm>0&&Math.abs(r.pixelUm-v)>r.pixelUm*1e-9)){
+            edit.setCustomValidity(t('与本行 OME 标定不符。','This conflicts with the OME calibration.'));edit.reportValidity();return;
+          }
+          rowPitch.set(key,v);pitchEdits.add(key);reconfirm.checked=false;update();
+        };
+        edit.oninput=()=>{edit.setCustomValidity('');plan=null;confirm.checked=false;refreshButton();
+          show(t('按 Enter 或点「应用到本行」核对标定。','Press Enter or select Apply to row to check the calibration.'));};
+        edit.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();accept();}};
+        act(area,t('应用到本行','Apply to row'),accept,null,'fl-pitch-apply');
+        if(custom&&(!replace.checked||manual.valueAsNumber>0))act(area,manual.valueAsNumber>0?t('使用统一标定','Use common scale'):t('取消本行设置','Reset field'),()=>{
+          rowPitch.delete(key);pitchEdits.add(key);reconfirm.checked=false;update();
+        });
+        act(area,t('取消','Cancel'),update);
+      }
       function previewRow(g,m){
-        const row=node('div',preview,null,'fl-group'),meta=node('div',row,null,'fl-line');
+        const row=node('div',preview,null,'fl-group'),meta=node('div',row,null,'fl-line fl-meta');
         row.dataset.sample=g.sample;
         node('strong',meta,g.sample);
         let slot=m.groups.indexOf(g)*m.cols;
         node('small',meta,g.crop.w+' × '+g.crop.h+' px'+(m.revision?'':' · '+(g.widthUm?(g.method==='ome'?'OME ':'')+g.widthUm+' μm':t('未标定','Uncalibrated'))));
+        fieldCalibration(g,row,meta);
         rename(meta,'sample',g.sample);
-        if(crops.has(g.sample))act(meta,t('还原裁剪','Reset crop'),()=>cropField(g.sample,null));
+        const full=g.row[0],c=g.crop,cropped=c.w<full.width||c.h<full.height;
+        const field=fields.get(g.sample);
+        let pan=cropped&&panFields.has(field),native=false;
+        const surfaces=[];
+        const compare=act(meta,t('原图对照','Compare source'),()=>{
+          native=!native;
+          row.classList.toggle('fl-native',native);
+          compare.setAttribute('aria-pressed',String(native));
+          compare.textContent=native?t('返回显示图','Back to display'):t('原图对照','Compare source');
+          redraw(c);scope.textContent=description();
+        },null,'fl-compare');
+        compare.setAttribute('aria-pressed','false');
+        if(cropped){
+          const hand=act(meta,t('整行平移','Pan row'),()=>{
+            pan=!pan;hand.setAttribute('aria-pressed',String(pan));row.classList.toggle('fl-pan',pan);
+            if(pan)panFields.add(field);else panFields.delete(field);
+            scope.textContent=description();
+          },null,'fl-pan-toggle');
+          hand.setAttribute('aria-pressed',String(pan));row.classList.toggle('fl-pan',pan);
+          act(meta,t('还原裁剪','Reset crop'),()=>cropField(g.sample,null));
+        }
         const lengths=m.revision?unique(m.revision.cells.slice(slot,slot+m.cols).map(c=>measures(c.annotation).scale?.length??null)):[g.bar];
         barControls({...g,visibleBar:lengths.length===1?lengths[0]:null,mixedBars:lengths.length>1},row,meta);
         const scope=node('small',row,null,'fl-crop-scope');
         const names=m.channels.map(c=>c.name);if(m.merged)names.push('Merge');
         const label=t('本行裁剪同步 ','Crop this row · ')+names.join(' · ');
-        scope.textContent=label;
+        const description=()=>native?t('仅预览 · 原图灰度，全位深范围，γ = 1。','Preview only · native grayscale, full bit range, γ = 1.'):
+          pan?t('拖动任一通道，整行同步平移。','Drag any channel to pan this field.'):label;
+        scope.textContent=description();
+        function redraw(roi){
+          let i=0;
+          layers({...g,crop:roi},m,480,(layer,channel,plane)=>{
+            const {canvas}=surfaces[i++];
+            if(native&&channel)layer=displayPlane(plane,plane.component,roi,{low:0,high:(1<<plane.bits)-1,gamma:1,color:'#ffffff'},480);
+            canvas.getContext('2d').putImageData(new ImageData(layer.rgba,layer.w,layer.h),0,0);
+          });
+        }
+        const resetCursor=()=>{for(const obj of surfaces)obj.cursor.hidden=true;scope.textContent=description();};
         const tiles=node('div',row,null,'fl-tiles');tiles.style.setProperty('--fl-cols',m.cols);
         layers(g,m,480,(layer,channel,plane,cfg)=>{
           const tile=node('div',tiles,null,'fl-tile');
-          const locate=act(tile,channel||'Merge',()=>focusSources(channel?[plane]:g.row.filter(r=>configs.get(r.channel)?.include)),null,'fl-tile-label');
+          const caption=panelTitle(g.sample,channel,slot,m.cols,m.columnLabels);
+          const locate=act(tile,m.columnLabels?caption||'↗ '+(channel||'Merge'):channel||'Merge',()=>focusSources(channel?[plane]:g.row.filter(r=>configs.get(r.channel)?.include)),null,'fl-tile-label');
+          locate.classList.toggle('fl-label-muted',m.columnLabels&&!caption);
           locate.title=t('定位左侧原文件','Locate source files');
           locate.setAttribute('aria-label',g.sample+' · '+(channel||'Merge')+' · '+locate.title);
           const surface=node('div',tile,null,'fl-surface'),canvas=draw(layer);surface.append(canvas);
+          node('span',surface,channel?t('原始灰度','Native gray'):t('当前合并图','Current merge'),'fl-compare-badge');
+          const cursor=node('span',surface,null,'fl-probe');cursor.hidden=true;
+          surfaces.push({surface,canvas,cursor});
           const cell=m.revision?.cells[slot++],info=cell&&measures(cell.annotation);
           const length=info?info.scale?.length:g.bar,width=info?info.width:g.widthUm;
           if(info)node('small',tile,width?t('全宽 ','Width ')+Number(width.toPrecision(7))+' μm':t('未标定','Uncalibrated'));
@@ -1341,24 +1450,57 @@
             counts.title=info.under+' / '+info.total+' < '+cfg.low+'\n'+info.over+' / '+info.total+' > '+cfg.high;
             if(info.under||info.over)counts.classList.add('fl-outside');
           }
-          let start,outlines=[];
+          let start,outlines=[],panning=false,pointer=null,frame=0,pending=null;
           const point=e=>{const r=surface.getBoundingClientRect();return [(e.clientX-r.x)/r.width,(e.clientY-r.y)/r.height].map(v=>Math.min(1,Math.max(0,v)));};
           surface.onpointerdown=e=>{
-            if(e.button!==0||start)return;
-            e.preventDefault();surface.setPointerCapture(e.pointerId);start=point(e);
+            if(e.button!==0||start||!e.isPrimary)return;
+            resetCursor();pointer=e.pointerId;
+            e.preventDefault();surface.setPointerCapture(pointer);start=point(e);
+            panning=cropped&&(pan||e.shiftKey);
+            if(panning){row.classList.add('fl-panning');return;}
             outlines=Array.from(tiles.querySelectorAll('.fl-surface'),target=>node('div',target,null,'fl-roi'));
           };
           const move=e=>{
-            if(!start)return;const [x,y]=point(e);
+            if(pointer!=null&&pointer!==e.pointerId)return;
+            const [x,y]=point(e);
+            if(!start){
+              const u=Math.min(c.w-1,Math.floor(x*c.w)),v=Math.min(c.h-1,Math.floor(y*c.h));
+              for(const obj of surfaces){
+                obj.cursor.hidden=false;obj.cursor.style.left=(u+.5)/c.w*100+'%';obj.cursor.style.top=(v+.5)/c.h*100+'%';
+              }
+              const readings=g.row.map(r=>r.channel+' '+r.values[((c.y+v)*r.width+c.x+u)*r.samples+r.component]);
+              scope.textContent=t('原始值 ','Native values ')+[c.x+u,c.y+v].join(', ')+' px · '+readings.join(' · ');
+              return;
+            }
+            if(panning){
+              pending={...c,x:Math.max(0,Math.min(full.width-c.w,c.x+Math.round((start[0]-x)*c.w))),
+                y:Math.max(0,Math.min(full.height-c.h,c.y+Math.round((start[1]-y)*c.h)))};
+              if(!frame)frame=requestAnimationFrame(()=>{frame=0;if(row.isConnected&&pending)redraw(pending);});
+              scope.textContent=g.sample+' · '+[pending.x,pending.y].join(', ')+' px · '+c.w+' × '+c.h+' px';
+              return pending;
+            }
             const r={x:Math.min(start[0],x),y:Math.min(start[1],y),w:Math.abs(start[0]-x),h:Math.abs(start[1]-y)};
             for(const outline of outlines)Object.assign(outline.style,{left:r.x*100+'%',top:r.y*100+'%',width:r.w*100+'%',height:r.h*100+'%'});
             return r;
           };
           surface.onpointermove=move;
-          surface.onpointercancel=surface.onlostpointercapture=()=>{start=null;for(const outline of outlines)outline.remove();outlines=[];};
+          surface.onpointerleave=()=>{if(!start)resetCursor();};
+          surface.onpointercancel=surface.onlostpointercapture=()=>{
+            if(!start)return;
+            if(frame)cancelAnimationFrame(frame);
+            if(panning){row.classList.remove('fl-panning');if(row.isConnected)redraw(c);}
+            start=null;pointer=null;panning=false;pending=null;frame=0;resetCursor();
+            for(const outline of outlines)outline.remove();outlines=[];
+          };
           surface.onpointerup=e=>{
-            const r=move(e);surface.onpointercancel();if(!r||r.w*canvas.clientWidth<5||r.h*canvas.clientHeight<5)return;
-            const c=g.crop,x=Math.floor(r.x*c.w),y=Math.floor(r.y*c.h);
+            if(!start||pointer!==e.pointerId)return;
+            const wasPan=panning,r=move(e);surface.onpointercancel();
+            if(wasPan){
+              if(r&&(r.x!==c.x||r.y!==c.y))cropField(g.sample,r);
+              return;
+            }
+            if(!r||r.w*canvas.clientWidth<5||r.h*canvas.clientHeight<5)return;
+            const x=Math.floor(r.x*c.w),y=Math.floor(r.y*c.h);
             cropField(g.sample,{x:c.x+x,y:c.y+y,w:Math.min(c.w,Math.ceil((r.x+r.w)*c.w))-x,h:Math.min(c.h,Math.ceil((r.y+r.h)*c.h))-y});
           };
         });
@@ -1369,6 +1511,8 @@
         const record={instance:crypto.randomUUID(),inputs:m.selected.map(({sha,name,page,sample,channel,component,nativeHash,position})=>({sha,name,page,sample,channel,fieldId:fields.get(sample),channelId:colours.get(channel),component,nativeHash,position:position||null})),
           channels:m.channels,merged:m.merged,mono:m.mono,manual:m.manual,bar:m.bar,crops:m.groups.map(g=>[g.sample,g.crop])};
         if(m.revision)record.revision={previous:active.batch,changes:m.revision.changes};
+        if(m.columnLabels)record.columnLabels=true;
+        if(m.perField.size)record.rowPitch=[...m.perField].filter(([sample])=>m.groups.some(g=>g.sample===sample));
         if(reuseReview)record.reuseChecked=true;
         if(m.groups.some(g=>g.ownBar))record.rowBars=m.groups.filter(g=>g.ownBar).map(g=>[g.sample,g.bar]);
         const id=await fingerprint(JSON.stringify(record)),products=[];
@@ -1378,7 +1522,8 @@
           const pending=[];
           layers(group,m,0,(layer,channel)=>{
             const slot=products.length+pending.length;
-            pending.push(makePanel(layer,group,channel,id,group.bar,slot,m.revision?.cells[slot]));
+            const caption=panelTitle(group.sample,channel,slot,m.cols,m.columnLabels);
+            pending.push(makePanel(layer,group,channel,id,group.bar,slot,m.revision?.cells[slot],caption));
           });
           products.push(...await Promise.all(pending));
         }
@@ -1392,7 +1537,7 @@
       dialog.ondragover=e=>{e.preventDefault();e.stopPropagation();};
       dialog.ondrop=e=>{e.preventDefault();e.stopPropagation();const items=[...e.dataTransfer.files];run(()=>importFiles(items));};
       mapping.addEventListener('input',()=>{reconfirm.checked=false;},true);
-      for(const el of [manual,bar,merged,mono,clipping,replace,reconfirm])el.oninput=()=>{
+      for(const el of [manual,bar,merged,mono,columnLabels,clipping,replace,reconfirm])el.oninput=()=>{
         if(el===bar)changeBar=true;
         if(el===manual){changePitch=true;reconfirm.checked=false;}
         schedule();
@@ -1406,5 +1551,5 @@
     }
     return {open};
   }
-  return {create,filename,parseRule,splitFields,extent,projectAxis,matrix,distribution,markClipped,displayPlane,merge,validate,verify,assemble,panelState,physicalFields,reeditPlan,remapInset,reusedPlanes,titlePlan,barError};
+  return {create,filename,parseRule,splitFields,extent,projectAxis,matrix,distribution,markClipped,displayPlane,merge,validate,verify,assemble,panelState,physicalFields,reeditPlan,remapInset,reusedPlanes,titlePlan,panelTitle,barError};
 });

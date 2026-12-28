@@ -54,21 +54,25 @@ const StudioDrawerWorkspace=(()=>{
       showAll.setAttribute('aria-expanded',String(expanded));
     }
     const labelsByAction={
+      'image-width':['同宽','Same width'],'image-space':['等距','Even spacing'],
       'scale-bar':['比例尺','Scale bar'],inset:['局部放大','Zoom inset'],color:['亮度与颜色','Image display'],
       rectify:['裁剪与校正','Crop & align'],fonts:['字体与字号','Type & size'],painter:['格式刷','Copy style'],
       'colour-lines':['颜色与线条','Colour & stroke'],border:['边框','Border'],
       'object-align':['对齐与分布','Align & space'],organization:['组合与锁定','Group & lock'],
       'panel-label':['图号设置','Panel labels'],'data-table':['编辑数据','Edit data'],'chart-painter':['整图格式刷','Chart painter'],
       axes:['坐标轴','Axes'],palette:['配色','Palette'],'chart-variants':['更换图型','Chart type'],
+      'style-library':['我的样式','My styles'],
       layout:['组图排版','Layout'],'panel-geometry':['小图大小','Panel size'],
       'result-source':['结果与来源','Result & source'],'western-blot':['WB 处理','Edit blot'],'fluorescence-group':['编辑同组通道','Edit channels'],clipboard:['复制与粘贴','Clipboard'],
       'stat-annotation':['统计标注','Significance'],'equal-bars':['批量比例尺','Scale bars']
     };
     let lastSelection={},shortcutKey='';
     function runShortcut(id){
+      if(id==='image-width'||id==='image-space')return adapter.imageArrangement?.(id.slice(6));
       if(id==='result-source'){node('quickEditText')?.click();return;}
       if(id==='fluorescence-group'){node('openFluorescence')?.click();return;}
       if(id==='chart-painter'){node('chartStylePainter')?.click();return;}
+      if(id==='style-library'){node('openLibrary')?.click();return;}
       if(id==='equal-bars'){node('scaleEqualBars')?.click();return;}
       if(id==='painter'){
         const brush=bank.querySelector('.text-format-painter');
@@ -114,14 +118,14 @@ const StudioDrawerWorkspace=(()=>{
         hint=kind==='texts'?t('所选文字可一起调整。','Format the selected text together.'):t('双击文字或按 F2 编辑内容。','Double-click or press F2 to edit.');
       }else if(kind==='multiple'||kind==='images'){
         name=kind==='images'?t('多张图片','Images'):t('多选对象','Selection');
-        ids=kind==='images'&&!wb?['color','object-align',...(node('scaleEqualBars')?['equal-bars']:[]),'organization']:['colour-lines','object-align','organization','clipboard'];
-        if(kind==='images'&&!wb)hint=t('批量调整前，请核对目标图片和预览。','Check the targets and preview before applying.');
+        ids=kind==='images'&&!wb?['image-width','object-align','image-space','color',...(node('scaleEqualBars')?['equal-bars']:[]),'organization']:['colour-lines','object-align','organization','clipboard'];
+        if(kind==='images'&&!wb)hint=t('同宽按最窄一张等比缩小。三张起可等距。','Match the narrowest image. Space three or more images evenly.');
       }else if(kind==='panels'){
         name=t('多张小图','Panels');ids=['object-align','layout','panel-label','organization'];
       }else if(wb&&kind==='panel'){
         name=t('条带组图','Blot');ids=['western-blot','panel-geometry'];
       }else if(chart&&['canvas','panel','shape'].includes(kind)){
-        name=t('数据图表','Chart');ids=['data-table','chart-variants','axes','stat-annotation','palette','chart-painter'];
+        name=t('数据图表','Chart');ids=['data-table','chart-variants','axes','stat-annotation','palette','chart-painter',...(node('openLibrary')?['style-library']:[])];
       }else if(kind==='shape'){
         name=t('图形','Shape');ids=['colour-lines','border','object-align','organization'];
       }else if(kind==='panel'){

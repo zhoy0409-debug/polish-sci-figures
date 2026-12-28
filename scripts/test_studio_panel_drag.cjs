@@ -31,6 +31,7 @@ function harness(start=initial){
     drawAlignmentGuides(){},renderAlignmentGuideControls(){},snapLayer:element(),
   };
   vm.createContext(ctx);
+  require('./helpers/studio-object-group-fixture.cjs')(ctx);
   vm.runInContext(source.split('\n').find(line=>line.includes('  function prepareTouchEditing(')),ctx);
   vm.runInContext(source.slice(source.indexOf('  function canvasObjectTarget('),source.indexOf('  function addStatisticalHitAreas(')),ctx);
   const moveStart=source.indexOf('  function matchSizes('),moveEnd=source.indexOf('  function renderMasters(',moveStart);

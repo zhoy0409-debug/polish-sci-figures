@@ -56,9 +56,17 @@
       const prefix=r.label?'('+r.label+') ':'';
       const annotation=!r.pending&&r.annotationText;
       const method=r.method?(annotation?(english?'Primary analysis · ':'主分析 · '):'')+r.method:'';
-      const parts=[names,method,annotation].filter(Boolean);
+      const parts=[names,method,annotation,estimateLine(r,english)].filter(Boolean);
       return prefix+(parts.length?parts.join(english?'. ':'。')+(english?'.':'。'):english?'[Describe the panel and source]':'[补充小图内容与来源]');
     }).join('\n');
+  }
+  function estimateLine(record,english){
+    if(!record?.estimand||record.pending||!record.groups?.length)return '';
+    // Reuse the exact group/direction and numeric checks made by the
+    // caption reviewer. Other models or ambiguous labels stay unfilled.
+    const line=compareEffect('mean difference',record)?.display;
+    if(!line)return '';
+    return (english?'Mean difference, ':'均值差，')+line+(record.estimand.ciMethod?' · '+record.estimand.ciMethod:'');
   }
   // Compare only explicit two-group mean differences with a stated direction.
   // Unit conversion, model identity and alternative estimands require review.
@@ -368,14 +376,26 @@
           el('p','',log).textContent=t('初次 · ','Before · ')+describe(entry.before);
           if(entry.lastConfirmed)el('p','',log).textContent=t('上次核对 · ','Last reviewed · ')+describe(entry.lastConfirmed);
           el('p','',log).textContent=t('当前 · ','Now · ')+describe(now);
-          for(const r of records.filter(r=>!r.pending&&r.annotationText&&now.some(n=>n.id===r.id)))
-            el('p','',log).textContent=(r.label||'—')+' · '+r.annotationText;
+          for(const r of records.filter(r=>!r.pending&&now.some(n=>n.id===r.id))){
+            const effect=estimateLine(r,t('中','en')==='en');
+            if(effect)el('p','',log).textContent=(r.label||'—')+' · '+effect;
+            if(r.annotationText)el('p','',log).textContent=(r.label||'—')+' · '+r.annotationText;
+          }
         }
         const note=el('textarea','',item);note.rows=2;note.maxLength=1000;note.value=entry.note;
         note.placeholder=t('处理说明（可选）','Revision note (optional)');note.setAttribute('aria-label',note.placeholder);
         const response=el('details','',item);el('summary','',response).textContent=t('给审稿人的回复','Response to reviewer');
         const reply=el('textarea','',response);reply.rows=4;reply.maxLength=4000;reply.value=entry.reply;
         reply.setAttribute('aria-label',t('回复草稿','Response draft'));
+        button(response,'复制本条回复','Copy this response',async()=>{
+          if(!reply.value.trim()){reply.focus();return;}
+          if(owner!==host.captionProject()||lastState!==host.captionState()||lastData!==host.captionGeneration?.()||((changed||redirected)&&!entry.after)||missing.length||now.some(r=>r.pending)){
+            status.textContent=t('请先重新核对当前图形和回复。','Review this figure and response again.');return;
+          }
+          const copy=reply.value.trim();
+          try{await navigator.clipboard.writeText(copy);status.textContent=entry.id+' · '+t('已复制回复','Response copied');}
+          catch{reply.focus();reply.select();status.textContent=t('回复已选中，按 Ctrl/Cmd+C 复制。','Selected the response. Press Ctrl/Cmd+C to copy.');}
+        });
         const flag=el('label','',item),box=el('input','',flag);
         box.type='checkbox';box.checked=!!entry.after;
         flag.append(t('已人工核对','Reviewed manually'));

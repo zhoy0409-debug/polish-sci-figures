@@ -465,6 +465,56 @@ body.studio-drawers>header .toolbar{width:100%;max-width:100%;flex-wrap:wrap;jus
 @media(min-width:751px) and (max-height:650px){
  #focusInspector>*{margin-bottom:9px}#focusInspector .focus-range{margin-bottom:10px}
 }
+/* Focused editing. UI-only selectors: no change to scientific SVG paint. */
+#traceTooltip,#traceChoices{position:fixed;z-index:1100;font-size:13px;line-height:1.55;max-width:min(310px,94vw);overflow-wrap:anywhere;border-radius:10px;box-shadow:0 6px 22px #14283b26;font-variant-numeric:tabular-nums}
+#traceTooltip{color:#fff;background:#1d3543;padding:7px 12px;pointer-events:none}
+#traceChoices{background:var(--fs-inspector-bg);color:var(--fs-text-primary);border:1px solid var(--fs-surface-outline);display:grid;gap:4px;padding:10px;max-height:48vh;overflow:auto}
+#traceChoices strong{padding:3px 8px;color:var(--fs-text-secondary);font-size:12px}
+#traceChoices button{border:0;text-align:left;white-space:normal;padding:7px 10px;background:var(--fs-surface-1)}
+#traceChoices button:hover{background:var(--fs-accent-selected-bg);color:var(--fs-accent-text)}
+@media(min-width:751px){
+  html[data-theme=pearl][data-canvas-surround=neutral] .studio-drawers #viewport{background:radial-gradient(ellipse at 0 0,#e7f2f2,transparent 68%),linear-gradient(150deg,#f1f5f8,#e5ecf3)}
+  .studio-drawers .studio-drawer-shell .canvas-quickbar{background:var(--fs-surface-0);border-bottom:1px solid var(--fs-surface-outline);box-shadow:none}
+  .studio-drawers .studio-drawer-shell .canvas-quickbar>#quickImportFiles{border:0;color:var(--fs-accent-text);padding-inline:12px}
+  .studio-drawers .studio-drawer-shell #artboard{box-shadow:0 9px 30px -7px #18354b1c,0 1px 4px #18354b18}
+  .studio-drawers .status{background:var(--fs-surface-0);color:var(--fs-text-secondary);font-size:12px}
+  .studio-drawers #drawerToolBody[data-mode=selection]:has(.focus-identity) #drawerCloseTools{top:16px}
+  #focusInspector .focus-identity{margin:0 0 12px}
+  #focusInspector .focus-identity .focus-title:first-child{margin-right:31px;min-height:32px}
+  #focusInspector .focus-identity .focus-title:last-child{color:var(--fs-text-secondary);font-size:13px;font-variant-numeric:tabular-nums}
+  #focusInspector .focus-title strong{font-size:14px;font-weight:580}
+  #focusInspector .focus-identity strong{font-size:20px;font-weight:620;letter-spacing:-.3px}
+  #focusInspector .focus-badge{color:var(--fs-accent-text);background:var(--fs-accent-selected-bg);padding:4px 10px;border-radius:20px;max-width:58%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+  #focusInspector .focus-identity+.focus-tabs,#focusInspector .focus-scope{margin-right:0}
+  #focusInspector .focus-identity+.focus-tabs{margin-bottom:18px}
+  #focusInspector .focus-scope{margin-bottom:19px}
+  #focusInspector .focus-scope button{font-size:13px;min-height:30px;padding-inline:4px}
+  #focusInspector .focus-range{gap:10px;font-weight:500}
+  #focusInspector .focus-result{font-size:14px;min-height:32px;font-variant-numeric:tabular-nums}
+  #focusInspector .focus-swatches{margin-bottom:8px}
+  .studio-drawers #drawerToolBody[data-mode=selection]:has(#focusInspector .focus-identity) #selectionActions{border:0;padding:8px 0 0}
+  .studio-drawers #drawerToolBody[data-mode=selection]:has(#focusInspector:not([data-focus=chart]) .focus-identity) #selectionActions>div{gap:6px}
+  .studio-drawers #drawerToolBody[data-mode=selection]:has(#focusInspector:not([data-focus=chart]) .focus-identity) #selectionActions button{padding:6px 3px;font-size:13px;min-height:32px;background:var(--fs-surface-1)}
+  .studio-drawers #drawerToolBody[data-mode=selection]:has(#focusInspector:not([data-focus=chart]) .focus-identity) #selectionActions [data-selection-action="color"],
+  .studio-drawers #drawerToolBody[data-mode=selection]:has(#focusInspector:not([data-focus=chart]) .focus-identity) #selectionActions [data-selection-action="data-table"]{display:none}
+  .studio-drawers #drawerToolBody[data-mode=selection]:has(#focusInspector:not([data-focus=chart]) .focus-identity) #selectionActions button{flex-basis:29%}
+  .studio-drawers #drawerToolBody[data-mode=selection]:has(.focus-identity) #drawerShowAll{margin-top:10px}
+  #qualityWorkspace #qualityAdvanced{border:0;border-top:1px solid var(--fs-surface-outline);padding:12px 4px;background:transparent}
+  #qualityWorkspace #qualityAdvanced summary{color:var(--fs-text-secondary);font-weight:500}
+  #qualityWorkspace #qualityAdvanced .quality-thresholds{margin-top:12px}
+  #qualityWorkspace #qualityAdvice{font-size:12px}
+  #qualityWorkspace .quality-heading{border-bottom:1px solid var(--fs-surface-outline)}
+  #qualityWorkspace .quality-delivery select,#qualityWorkspace .quality-delivery input{border:1px solid var(--fs-surface-outline);border-radius:9px;background-color:var(--fs-control-bg)}
+  #qualityWorkspace .quality-delivery-actions button{border-radius:10px;min-height:39px}
+}
+@media(min-width:1000px) and (max-width:1179px){
+  html[lang^="zh"] body.studio-drawers>header:has(#drawerTaskbar){padding-inline:10px;gap:6px;min-height:52px}
+  html[lang^="zh"] body.studio-drawers>header:has(#drawerTaskbar) #drawerTaskbar{order:0;flex:0 0 auto;margin:0;gap:0;padding:3px}
+  html[lang^="zh"] body.studio-drawers>header:has(#drawerTaskbar) #drawerTaskbar button{padding-inline:7px;font-size:13px}
+  html[lang^="zh"] body.studio-drawers>header:has(#drawerTaskbar) .header-controls{flex:1 1 0;max-width:none}
+  html[lang^="zh"] body.studio-drawers>header:has(#drawerTaskbar) .project-identity{flex:0 1 119px}
+  html[lang^="zh"] body.studio-drawers>header:has(#drawerTaskbar) .toolbar{gap:2px}
+}
 .studio-drawer-shell main:has(#sheetPreview){position:relative}
 #sheetPreview{display:none}
 .studio-drawer-shell:has(#drawerToolBody .studio-tool-bank[data-tool=discovery]:not([hidden])):has(#figureDiscoveryDialog[open]) #sheetPreview{

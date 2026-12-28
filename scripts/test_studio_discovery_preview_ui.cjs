@@ -19,6 +19,59 @@ function fixture(){
 }
 const filter=process.argv.find(value=>value.startsWith('--filter='))?.slice(9);let passed=0;async function test(name,work){if(filter&&!name.includes(filter))return;await work();passed++;console.log('PASS '+name);}
 (async()=>{
+ await test('reloading the workbench preserves an explicit reversed comparison without guessing a new reference',async()=>{
+  const f=fixture();try{
+   Object.assign(f.context,{rows,provenance:'user-data',declarations:{data_level:'raw',design:'independent',outcome_type:'continuous',technical_replicates:'no',nesting:'none',reference_group:'Treatment',unit_confirmed:true}});
+   f.ui.open();
+   assert.equal(f.field('reference_group').value,'Treatment');
+   f.field('reference_group').value='Control';f.event(f.field('reference_group'));
+   assert.equal(f.field('unit_confirmed').checked,false);
+   [...f.doc.querySelectorAll('button')].find(b=>b.textContent==='Use current workbench').click();
+   assert.equal(f.ui.snapshot().declarations.reference_group,'Treatment');
+   f.remount(f.ui.snapshot());assert.equal(f.field('reference_group').value,'Treatment');
+  }finally{f.close();}
+ });
+ await test('requested effect is identical in tile, preview and commit when a renderer defaults to raw points',async()=>{
+  const f=fixture();try{
+   const render=f.api.render;
+   f.api.render=async c=>{
+    const a=await render(c);
+    if(c.chart_id==='estimation_graphic')a.variants.unshift({name:'raw_points_estimate_ci',svg:'WRONG DEFAULT'});
+    return a;
+   };
+   f.field('goal').value='effect';await f.recommend();
+   const id='estimation_graphic';
+   assert.equal(f.ui.snapshot().result.candidates[0].chart_id,id);
+   assert.doesNotMatch(f.doc.querySelector('.discovery-art').textContent,/WRONG DEFAULT/);
+   assert.equal(await f.show(0),true);assert.equal(await f.apply(0),true);
+   for(const {asset} of [...f.calls.preview,...f.calls.commit]){
+    assert.equal(asset.initialVariant,1);assert.equal(asset.variants[asset.initialVariant].name,id);
+    assert.equal(asset.recipe.studio_view,id);assert.equal(asset.discovery.declarations.reference_group,'Control');
+   }
+  }finally{f.close();}
+ });
+ await test('paired sheet locates blank values without losing zero, verifies contrast and switches side-by-side views',async()=>{
+  const f=fixture();try{
+   f.doc.body.classList.add('studio-drawers');f.doc.querySelector('main').innerHTML='<div id="viewport"></div>';
+   f.ui.open();
+   const source='group,unit,value\nBefore,P01,3\nBefore,P02,5\nBefore,P03,2\nBefore,P04,6\nBefore,P05,4\nAfter,P01,2\nAfter,P02,0\nAfter,P03,3\nAfter,P04,\nAfter,P05,2';
+   const q=s=>f.doc.querySelector(s),select=(s,v)=>{q(s).value=v;f.event(q(s),'change');};
+   f.ui.loadInput({text:source});
+   for(const index of [0,1,0,0,0])f.doc.querySelectorAll('.sheet-options button')[index].click();
+   assert.match(q('#sheetPreview').textContent,/4 complete · 1 to review/);
+   assert.match(q('.pair-table tr:nth-child(3)').textContent,/P0250-5/);
+   q('.pair-warning button').click();assert.match(q('#sheetSourceRecord').textContent,/Record 9 · imported row 10/);
+   assert.equal(f.ui.snapshot().rows.length,11);
+   f.ui.loadInput({text:source.replace('P04,\n','P04,1\n')});select('#sheetPairBefore','After');
+   assert.equal(q('#sheetPairAfter').value,'Before');assert.equal(f.field('unit_confirmed').checked,false);
+   select('#sheetPairBefore','Before');assert.equal(q('#sheetPairAfter').value,'After');
+   f.field('unit_confirmed').click();await q('#discoveryRun').onclick();
+   assert.equal(f.ui.snapshot().result.candidates.length,2);
+   [...q('#sheetPreview').querySelectorAll('button')].find(b=>b.textContent==='Compare side by side').click();
+   assert.equal(f.doc.querySelectorAll('.sheet-comparison article').length,2);
+   assert.equal(f.calls.commit.length,0);
+  }finally{f.close();}
+ });
  await test('nonmodal dock and scientific unit confirmation gates',async()=>{const f=fixture();try{await f.recommend(false);assert.equal(f.calls.modal,0);assert.equal(f.calls.show,1);assert.equal(f.host.parentElement.id,'dock');assert.equal(f.calls.render,0);assert.equal(f.doc.querySelectorAll('.discovery-card').length,0);assert.equal(f.field('measurement_unit').value,'');assert.equal(f.ui.snapshot().declarations.unit_confirmed,false);assert.match(f.doc.getElementById('discoveryStatus').textContent,/No eligible/);}finally{f.close();}});
  await test('explicit preview decorates a clone and never commits',async()=>{const f=fixture();try{await f.recommend();const before=f.ui.snapshot(),id=before.result.candidates[0].chart_id;assert.ok(before.assets.length>=3);assert.equal(f.calls.preview.length,0);assert.equal(await f.show(0),true);assert.equal(f.visual,id);assert.equal(f.calls.commit.length,0);assert.equal(f.doc.getElementById('discoveryApplyPreview').disabled,false);assert.deepEqual(f.calls.preview[0].asset.discovery.sourceRows,rows);assert.equal(f.calls.preview[0].asset.discovery.declarations.measurement_unit,'');assert.ok(before.assets.every(([,a])=>a.discovery===undefined));assert.ok(f.ui.snapshot().assets.every(([,a])=>a.discovery===undefined));}finally{f.close();}});
  await test('B failure retains A last-valid canvas and blocks accidental apply',async()=>{const f=fixture();try{await f.recommend();await f.show(0);const actual=f.visual;f.previewMode='fail';assert.equal(await f.show(1),false);assert.equal(f.visual,actual);assert.equal(f.doc.getElementById('discoveryApplyPreview').disabled,true);assert.equal(await f.apply(1),false);assert.equal(f.calls.commit.length,0);assert.match(f.doc.getElementById('discoveryPreviewStatus').textContent,/last valid/);f.doc.getElementById('discoveryCancelPreview').click();assert.equal(f.visual,'COMMITTED');assert.equal(f.ui.snapshot().activeChartId,null);}finally{f.close();}});
