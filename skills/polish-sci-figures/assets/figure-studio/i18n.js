@@ -1249,6 +1249,18 @@ const StudioI18n = (() => {
     '校正后 ':'Adjusted '
   });
   Object.assign(en,{'保存科研规划':'Save figure plan'});
+  Object.assign(en,{
+    '按住 Shift 点选需要调整的图片。':'Hold Shift and click the images to adjust.',
+    '按住 Shift 再选一张图片。':'Hold Shift and select one more image.',
+    '按住 Shift 选择至少三张图片。':'Hold Shift and select at least three images.',
+    '请先解锁、取消组合，条带图请在 WB 工具中调整。':'Unlock and ungroup first. Adjust blot images in the WB tool.',
+    '请先返回画布编辑。':'Return to the canvas to edit.',
+    '已按最窄图片等比缩放':'Scaled proportionally to the narrowest image',
+    '图片已同宽。':'The images already have the same width.',
+    '样本':'Sample','数据记录 ':'Record ','绘图表第 ':'Plot table row ',' 行（含表头）':' (including header)',
+    '散点样式':'Point style','仅此组':'This group','点大小':'Point size','此组散点大小':'Group point size',
+    '已调整此组散点大小':'Group point size changed','散点颜色':'Point colour'
+  });
   function t(text,...values){let result=language==='en'?(en[text]??text):text;return result.replace(/\{(\d+)\}/g,(_,n)=>String(values[+n]??''));}
   return {t,choose,setLanguage,panelName,projectTitle,validateDisplayNames,preserveDisplayNames,restoreDisplayNames,get language(){return language;},en};
 })();
