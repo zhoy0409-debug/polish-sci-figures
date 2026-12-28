@@ -560,11 +560,15 @@ const StudioExperienceTools=(()=>{
           if(/(?:导出|保存|export).*tiff?$/.test(value))return 'save-tiff';
         }
         const destination=intent(term)||(variant?(context.chart?'chart-variants':'discovery'):Object.keys(aliases).find(id=>aliases[id].some(x=>normalize(x)===term)));
+        // Keep Chinese substring search and mixed phrases like “我的Excel表”, but
+        // don't let standalone English keywords match fragments of unrelated words.
+        const tokens=q.split(/[\s\u3400-\u9fff]+/);
+        const related=w=>w.length>1&&(/^[a-z0-9]+$/.test(w)?tokens.includes(w):q.includes(w));
         const score=a=>{
           if(destination===a.id)return 150;
           const exact=[a.zh,a.en,...(aliases[a.id]||[])].some(v=>normalize(v)===term);
           const label=(a.zh+' '+a.en).toLowerCase(),text=label+' '+a.terms.toLowerCase();
-          const value=exact?100:label.includes(q)?70:words.every(w=>text.includes(w))?50:a.terms.toLowerCase().split(' ').some(w=>w.length>1&&q.includes(w))?10:0;
+          const value=exact?100:label.includes(q)?70:words.every(w=>text.includes(w))?50:a.terms.toLowerCase().split(' ').some(related)?10:0;
           return value+(value&&context.image&&a.category==='image'?1:0);
         };
         const found=catalog.filter(a=>q?score(a)>0:currentCategory==='common'?common.includes(a.id)||pins.has(a.id)||recent.includes(a.id):a.category===currentCategory);

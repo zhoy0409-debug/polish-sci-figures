@@ -1,7 +1,15 @@
 .figure-discovery-dialog{width:min(1180px,94vw);max-width:94vw;max-height:92vh;padding:var(--fs-space-7);border:1px solid var(--fs-stroke-subtle);border-radius:var(--fs-radius-dialog);background:var(--fs-surface-raised);color:var(--fs-text-primary)}
 .figure-discovery-dialog::backdrop{background:var(--fs-backdrop);backdrop-filter:none}
 .discovery-form label[hidden]{display:none}
-#figureDiscoveryDialog .discovery-inputs.source-collapsed{display:none}
+/* Keep the table editable when comparing views or returning to the drawer.
+   Only the extra import choices fold away, never the paste target. */
+#figureDiscoveryDialog .discovery-inputs.source-collapsed{grid-template-columns:minmax(0,1fr);min-width:0;gap:6px;padding:0;border:0;background:transparent}
+#figureDiscoveryDialog .source-collapsed>.discovery-source,
+#figureDiscoveryDialog .source-collapsed>button:last-child,
+#figureDiscoveryDialog .source-collapsed>#discoveryData:placeholder-shown+#discoveryRead{display:none}
+#figureDiscoveryDialog .source-collapsed>#discoveryData{box-sizing:border-box;min-width:0;width:100%;max-width:100%;min-height:54px;height:54px;resize:vertical;overflow:auto}
+#figureDiscoveryDialog .source-collapsed>#discoveryData:focus{min-height:84px}
+#figureDiscoveryDialog .discovery-form :is(select,input:not([type=checkbox])){min-width:0;max-width:100%}
 #figureDiscoveryDialog .discovery-direction{grid-column:1/-1;overflow-wrap:anywhere;padding:7px 0;color:var(--fs-text-primary)}
 #sheetPreview .pair-controls,#sheetPreview .pair-totals{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-top:10px;font-size:13px;overflow-wrap:anywhere}
 #sheetPreview .pair-controls label{display:flex;align-items:center;gap:6px;margin:0;flex:1 1 148px}

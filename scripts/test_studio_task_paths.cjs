@@ -33,7 +33,9 @@ const sizes=[[1280,720],[1366,768],[1440,900],[1920,1080]];
       return wrong;
     },groups);
     assert.deepEqual(wrong,[],'unexpected top search result '+JSON.stringify(wrong));
-    await $('#commandQuery').fill('zzz-does-not-match');await $('#suggest-usage-guide').waitFor();
+    await $('#commandQuery').fill('zzz-does-not-match');
+    assert.deepEqual(await p.locator('#commandDialog button[id^="command-"]').evaluateAll(nodes=>nodes.map(n=>n.id)),[],'unexpected partial keyword match');
+    await $('#suggest-usage-guide').waitFor();
     await $('#commandQuery').fill('');await p.keyboard.press('Escape');await $('#commandDialog').waitFor({state:'hidden'});
   };
   try{
@@ -54,7 +56,8 @@ const sizes=[[1280,720],[1366,768],[1440,900],[1920,1080]];
     await action('scale-bar').waitFor();await hit('[data-selection-action="scale-bar"]');
     assert.equal(await $('#scope').inputValue(),'element');assert.equal(await p.locator('#importContentDialog[open]').count(),0);
     await queries({'scale-bar':'加标尺|加个比例尺|加比例尺|标尺|比例尺|请帮我加个标尺|给放大图加比例尺|比例尺在哪|添加标尺|add a scale bar',inset:'图片放大|局部放大|放大框',
-      'scale-bar/calibrate':'标定',annotations:'加箭头|画箭头|加文字',rectify:'切图|拉直比例尺',layout:'拼图|两列等宽|三列排版'});
+      'scale-bar/calibrate':'标定',annotations:'加箭头|画箭头|加文字',rectify:'切图|拉直比例尺',layout:'拼图|两列等宽|三列排版',
+      'match-image-width':'同宽|等宽|两张图一样宽|帮我把两张图调成一样宽|same width|equal image widths|match widths'});
     await action('scale-bar').click();await $('.studio-tool-bank[data-tool="scale-bar"]').waitFor();
     await $('#drawerBack').click();await settle();
     const imported=await H.save(p);
