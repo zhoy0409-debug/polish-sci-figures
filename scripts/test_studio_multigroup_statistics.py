@@ -318,6 +318,8 @@ class MultiGroupMethods(unittest.TestCase):
             run(DOSE, 'fisher')
         with self.assertRaisesRegex(ValueError, 'Fisher exact'):
             run({'A': [0, 1, 1], 'B': [1, 1, 0]}, 'welch', outcome_type='binary')
+        with self.assertRaisesRegex(ValueError, '0/1'):
+            run({'A': [0, 1, 1], 'B': [1, 1, 0]}, 'welch', outcome_type='continuous')
         with self.assertRaisesRegex(ValueError, 'only 0 and 1'):
             run({'A': [0, 1, 2], 'B': [1, 1, 0]}, 'fisher', outcome_type='binary')
         with self.assertRaisesRegex(ValueError, 'identical'):

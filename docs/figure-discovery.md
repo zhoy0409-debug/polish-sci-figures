@@ -46,6 +46,12 @@ Example `research-context.json` for two independent continuous groups:
 
 For two independent groups, replace `Control` with the exact verified reference label from the table. The effect is the comparison mean minus the reference mean. A suggested label still needs confirmation. Keep this direction when reordering the table.
 
+The independent-group candidates share the same display order and palette. On refresh, an older project can recover its reference from the saved analysis order. If the saved records disagree or a group disappears, review the groups in Figure Discovery before replacing the chart.
+
+For paired conditions, enter the actual names in measurement order. With `pair_order: ["Placebo", "Drug"]`, the plotted difference is Drug − Placebo. For a wide table, map the first and second measurement columns to `before` and `after`. The chart retains their column names. Swapping the conditions reverses both the difference and its label.
+
+New workbench recipes record `bootstrap_order: "unit-id-v1"`. The bootstrap uses a stable order of experimental-unit IDs and keeps each pair together. The table and the point-to-row links retain the input order. Saved recipes without this setting replay the original resampling order.
+
 Use `design: "paired"` and `pair_order: ["Before", "After"]` for genuine paired long tables, or map `unit`, `before`, `after` for wide data. Use `design: "technical"`, `technical_replicates: "yes"`, `nesting: "experiment"` and map `experiment` for descriptive SuperPlots. This does not treat nine technical measurements as nine independent experiments. Use `design: "repeated"` and map `time` for longitudinal observations. Summary-only inputs declare `data_level: "summary"` and map `group`, `mean`, `sd`, `n`. SD is displayed as SD, not CI. Supplied differential results declare `data_level: "results"` and `effect_threshold` / `p_threshold`; raw expression matrices cannot enter this route. ROC uses `outcome_type: "binary"` plus `positive_class` and one score per confirmed independent unit.
 
 ## Architecture and contracts

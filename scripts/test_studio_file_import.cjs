@@ -35,7 +35,12 @@ function fixture(){
   return {ctx,w,d,messages,panes,staged,requests,timers,close:()=>w.close()};
 }
 let count=0;
-async function test(name,fn){await fn();count++;console.log('PASS '+name);}
+async function test(name,fn){
+  // An unresolved import dialog alone cannot keep the Node event loop alive.
+  const pending=()=>{console.error('Incomplete import scenario: '+name);process.exitCode=1;};
+  process.once('beforeExit',pending);
+  try{await fn();count++;console.log('PASS '+name);}finally{process.off('beforeExit',pending);}
+}
 (async()=>{
 await test('batch SVG replaces only blank placeholder, appends rows in one undo per file, and exits arrange mode',async()=>{
  const f=fixture(),c=f.ctx;await c.importFiles([file('one.svg'),file('two.svg'),file('three.svg')]);
@@ -156,8 +161,11 @@ await test('mixed CSV and SVG imports recompute every pending Auto target withou
  const f=fixture(),c=f.ctx;await c.importFiles([file('first.svg'),file('second.svg')]);const [first,second]=c.state().order;
  for(const id of [first,second]){c.panel(id).table={rows:[['group','value'],['A','1']]};c.panel(id).recipe={family:'gallery',parameters:{view:'compare'}};}
  c.dataDrafts[second]=[['group','value'],['A','8']];c.dataValidationTimer=null;c.dataPage=0;c.renderDataEditor=()=>{};
+ vm.runInContext(source.slice(source.indexOf('  function linkedIds('),source.indexOf('  function resumeLinkedDraft(')),c);
  vm.runInContext(source.slice(source.indexOf('  const draftTrails='),source.indexOf('  async function recomputeData('))+'\n'+source.split('\n').find(line=>line.startsWith('  function stageDataText(')),c);
- const pending=c.importFiles([file('replacement.csv','group,value\nA,22'),file('next.svg')],{dataPanelId:first});await until(()=>f.d.getElementById('fileDataImportDialog')?.open);await f.d.getElementById('applyFileDataImport').onclick();await pending;
+ const pending=c.importFiles([file('replacement.csv','group,value\nA,22'),file('next.svg')],{dataPanelId:first});await until(()=>f.d.getElementById('fileDataImportDialog')?.open);await f.d.getElementById('applyFileDataImport').onclick();
+ assert.ok(!f.d.getElementById('fileDataImportDialog')?.open,f.d.getElementById('fileDataImportDialog')?.textContent);
+ await pending;
  const final=c.selectedPanel;c.selected=['e1'];c.elementSelections=[{id:final,vi:0,keys:['e1']}];c.panelSelection=[final];assert.equal(c.panel(final).name,'next.svg');
  for(let step=0;f.timers.size&&step<20;step++){const [id,fn]=f.timers.entries().next().value;f.timers.delete(id);await fn();}
  assert.equal(f.requests.length,2);assert.deepEqual(f.requests.map(r=>r.rows[1][1]),['22','8']);assert.equal(c.selectedPanel,final);assert.deepEqual(c.selected,['e1']);assert.deepEqual(copy(c.elementSelections),[{id:final,vi:0,keys:['e1']}]);assert.deepEqual(c.panelSelection,[final]);

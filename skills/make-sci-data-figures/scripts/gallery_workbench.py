@@ -247,7 +247,8 @@ def render(data,view,colors=None,figsize=(4.8,3.6)):
                 ax.legend(handles,labels,loc='center left',bbox_to_anchor=(1,.5),frameon=False,fontsize=8);ax.set(xlim=(0,10),ylim=(0,10));ax.set_aspect('equal');ax.axis('off')
     elif view in {'paired_dumbbell','study_gantt'}:
         if view=='paired_dumbbell':
-            q=d.assign(delta=d.after-d.before).sort_values('delta');yy=np.arange(len(q));ax.hlines(yy,q.before,q.after,color='#c3ccd8',lw=1.7);ax.scatter(q.before,yy,s=25,color=colors[0],label='Before');ax.scatter(q.after,yy,s=25,color=colors[1],label='After');ax.set_yticks(yy,q.unit);_top_legend(ax);finish(ax,'Value')
+            labels=data.attrs.get('pair_labels',['Before','After'])
+            q=d.assign(delta=d.after-d.before).sort_values('delta');yy=np.arange(len(q));ax.hlines(yy,q.before,q.after,color='#c3ccd8',lw=1.7);ax.scatter(q.before,yy,s=25,color=colors[0],label=labels[0]);ax.scatter(q.after,yy,s=25,color=colors[1],label=labels[1]);ax.set_yticks(yy,q.unit);_top_legend(ax);finish(ax,'Value')
         else:ax.barh(range(len(d)),d.end-d.start,left=d.start,color=colors[0],alpha=.75,height=.5);ax.set_yticks(range(len(d)),d.task);ax.invert_yaxis();finish(ax,'Time')
     elif view in {'superplot','grouped_observations'}:
         if view=='superplot':

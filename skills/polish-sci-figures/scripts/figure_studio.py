@@ -133,9 +133,10 @@ def panel_from_path(path: Path, index: int, with_layouts: bool = False, view: st
     if with_layouts and path.is_dir():
         if recipe.get('family')=='gallery' and table:
             sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'make-sci-data-figures/scripts'))
-            from gallery_registry import render_sizes,colors_for,read_gallery_table
-            sizes=render_sizes(read_gallery_table(source,requested),requested,
-                colors_for(recipe.get('palette','zhoy_muted'),recipe.get('colors')),recipe.get('font','Arial'),axes=recipe.get('axis_settings'))
+            from gallery_registry import render_sizes,recipe_colors,read_gallery_table,set_contrast
+            gallery_table=read_gallery_table(source,requested)
+            set_contrast(gallery_table,requested,recipe)
+            sizes=render_sizes(gallery_table,requested,recipe_colors(recipe),recipe.get('font','Arial'),axes=recipe.get('axis_settings'))
         else:
             from studio_sizes import render_sizes
             sizes=render_sizes(path, recipe, analysis, variants)

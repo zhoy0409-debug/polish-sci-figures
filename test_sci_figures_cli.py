@@ -32,7 +32,8 @@ def check_group_outcomes():
                 sf.route(args)
             return json.loads(stream.getvalue())
         events = [0,0,1,0,1,0,1,1]
-        for values in [events, [1,2]*4, [0,1,2,3,4,2,3,2], [0,1,None,0,1,0,1,1]]:
+        for values in [events, [1,2]*4, [0,1,2,3,4,2,3,2], [0,1,None,0,1,0,1,1],
+                       [1,1,2,3,2,4,5,3], [1.,1.,2.,3.,2.,4.,5.,3.], ['1e0','2e0','3e0','4e0']*2]:
             pending = probe(values)
             assert pending["argv"] is None and "outcome_type" in pending["missing_declarations"], pending
         for outcome in ["binary", "count", "ordinal"]:
@@ -88,7 +89,7 @@ def main():
         comparison_path=root/"对照 data (中文).csv"
         pd.DataFrame({"subject_id":list("ABCDEF"),"condition":["A"]*3+["B"]*3,
                       "response":[1.,2.,4.,6.,7.,9.]}).to_csv(comparison_path,index=False)
-        command=("route",comparison_path,"--structure","group-comparison","--design","independent","--json")
+        command=("route",comparison_path,"--structure","group-comparison","--design","independent","--outcome-type","continuous","--json")
         pending=json.loads(run(*command).stdout)
         assert pending["command"] is None and "order" in pending["missing_declarations"]
         bad_order=json.loads(run(*command,"--order","A,B,B",check=False).stdout)
@@ -115,7 +116,7 @@ def main():
             assert pair.returncode == 2 and mismatch["argv"] is None, mismatch
             assert mismatch["results"][0]["code"] == "ROUTE_NO_VALID_PAIRS", mismatch
         separate = json.loads(run("route", mismatched, "--structure", "group-comparison",
-                                  "--unit", "subject_id", "--design", "independent", "--order", "A,B", "--json").stdout)
+                                  "--unit", "subject_id", "--design", "independent", "--order", "A,B", "--outcome-type", "continuous", "--json").stdout)
         assert separate["argv"] and separate["results"][0]["code"] == "ROUTE_CONFIRMED", separate
         matched = root / "匹配编号.csv"
         pd.DataFrame({
@@ -124,7 +125,7 @@ def main():
             "response": [1., 2., 4., 6., 7., 8.],
         }).to_csv(matched, index=False, encoding="utf-8")
         paired = json.loads(run("route", matched, "--structure", "group-comparison",
-                                "--unit", "subject_id", "--design", "paired", "--order", "A,B", "--json").stdout)
+                                "--unit", "subject_id", "--design", "paired", "--order", "A,B", "--outcome-type", "continuous", "--json").stdout)
         assert paired["argv"] and paired["results"][0]["code"] == "ROUTE_CONFIRMED", paired
         repeated=json.loads(run("route",good_path,"--structure","group-comparison","--design","repeated","--json").stdout)
         assert repeated["command"] is None and repeated["results"][0]["code"]=="SPECIALIST_DESIGN_REQUIRED"

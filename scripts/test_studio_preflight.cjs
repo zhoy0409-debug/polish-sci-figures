@@ -19,6 +19,9 @@ const panel=(id,label,paint)=>({id,bound:true,binding,visibleGroups:[{name:'Cont
 const inspect=(panels,fields={})=>Q.inspect({paper:{x:0,y:0,width:150,height:70},items:[],panels,...fields});
 const a=panel('panel-1','Control','#ae1234'),b=panel('panel-2','Control (n = 4)','#3faede');
 const report=inspect([a,b]);
+for(const [field,code] of [['displacedPoints','displaced-points'],['contrastConflict','contrast-conflict'],['pairMismatch','pair-direction']]){
+  assert(inspect([{id:'panel-0',bound:false,[field]:1}]).issues.some(i=>i.code===code));
+}
 assert(report.issues.some(i=>i.code==='group-colour'&&i.target.panel==='panel-2'&&i.related.panel==='panel-1'));
 assert(report.issues.some(i=>i.code==='sample-label'));
 assert(!report.issues.some(i=>i.code==='group-label'||i.code==='sample-size'));

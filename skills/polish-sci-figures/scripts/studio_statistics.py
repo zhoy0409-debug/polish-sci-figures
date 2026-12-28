@@ -699,6 +699,9 @@ def _raw(recipe, rows, config):
         observations[unit] = (value, row[vi].strip())
     if not facets:
         fail('筛选后没有可分析的观测值', 'No observations remain after the declared filter')
+    if outcome_type == 'continuous' and all(
+            value in (0, 1) for groups in facets.values() for group in groups.values() for value, _ in group.values()):
+        fail('结局只有 0/1。请核对列或选择是／否结局。', 'Only 0/1 outcomes observed. Check the column or choose a binary outcome.')
     if len(facets) > MAX_FACETS:
         fail('本地分析最多支持 12 个分面', 'This local analysis supports at most 12 facets')
     output, notes, jobs = [], [], []

@@ -19,6 +19,9 @@ def summary(result, destination=None):
     for warning in result.get('workbook_warnings', []):
         yield f"[WORKBOOK REVIEW] {warning}"
     pending = list(profile['confirmation_needed'])
+    if 'binary_continuous_conflict' in pending:
+        pending.remove('binary_continuous_conflict')
+        yield "Only 0/1 values were found. Check the outcome column or choose a binary analysis instead of continuous comparisons."
     reasons = [reason for item in result['excluded'] for reason in item['reasons']]
     if 'reference_group' in reasons and 'reference_group' not in pending:
         pending.append('reference_group')
@@ -32,6 +35,9 @@ def summary(result, destination=None):
         for item in candidates:
             status = f" [{item['renderer_status']}]" if destination else ""
             yield f"- {item['estimand']['en']} ({item['chart_id']}){status}"
+            pair = item.get('trace', {}).get('pair_order')
+            if pair:
+                yield f"  Paired observations: {pair[0]!r}, {pair[1]!r}. Difference = {pair[1]!r} minus {pair[0]!r}"
             ref = item.get('trace', {}).get('reference_group')
             if ref:
                 order = item['rendering']['recipe']['order']

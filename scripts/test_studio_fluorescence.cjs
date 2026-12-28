@@ -34,6 +34,34 @@ const rowsCal=F.matrix(fields,{rowPitch:new Map([['B',.5]])});
 assert.deepEqual(rowsCal.problems,[]);
 assert.deepEqual(rowsCal.groups.map(g=>g.widthUm),[.75,1.5]);
 assert.deepEqual(['A','B'].flatMap((s,i)=>['DAPI','FITC',null].map((ch,j)=>F.panelTitle(s,ch,3*i+j,3,true))),['A · DAPI','FITC','Merge','B','','']);
+{
+ const refs=['A','B'].flatMap((sample,i)=>['DAPI','FITC',null].map((channel,j)=>({sample,channel,batch:'b',slot:3*i+j})));
+ const owner={panels:refs.map((ref,i)=>({id:'p'+i,analysis:{fluorescence:ref}})),
+   fluorescence:{batches:{b:{columnLabels:true,merged:true,channels:[{},{}],crops:[['A',{}],['B',{}]]}}}};
+ const order=owner.panels.map(p=>p.id),s={columns:3,order,panels:Object.fromEntries(order.map(id=>[id,{}]))};
+ const compact=F.titleLayout(owner,s);
+ assert.ok([...compact.values()].every(plan=>!plan.replace&&!plan.review));
+ assert.ok(F.titleLayout(owner,s,'p4').get('p4').replace);
+ assert.ok(F.titleLayout(owner,{...s,order:order.slice(0,-1)}).get('p4').replace);
+ assert.ok(F.titleLayout(owner,{...s,order:[...order.slice(0,4),'p5','p4']}).get('p4').replace);
+ s.panels.p1.edits={0:{e2:{text:'DAPI'}}};
+ const renamed=F.titleLayout(owner,s);
+ assert.equal(renamed.get('p1').review,true);assert.equal(renamed.get('p1').replace,false);
+ assert.equal(renamed.get('p4').replace,true);
+ s.panels.p1.edits[0].e2.text='A / FITC';
+ assert.ok(!F.titleLayout(owner,s).get('p1').review);
+ s.panels.p3.frameOffset={x:18,y:0};
+ assert.ok(F.titleLayout(owner,s).get('p4').replace);
+ const Q=require('../skills/polish-sci-figures/assets/figure-studio/figure-quality.js');
+ const panels=[...renamed].map(([id,item])=>({id,fluorescence:{...item,filter:{slopes:[1,1,1],intercept:0}}}));
+ const scan=()=>Q.inspect({paper:{x:0,y:0,width:360,height:300},panels,items:[]}).issues;
+ assert.equal(scan().filter(i=>i.code==='field-title').length,1);
+ assert.ok(!scan().some(i=>i.code==='channel-display'));
+ panels[4].fluorescence.filter.slopes[1]=1.15;
+ const issue=scan().find(i=>i.code==='channel-display');
+ assert.equal(issue.target.panel,'p4');assert.equal(issue.related.panel,'p1');
+ panels[4].fluorescence.batch='other';assert.ok(!scan().some(i=>i.code==='channel-display'));
+}
 const initial=a.values.slice(),config={low:0,high:4095,gamma:1,color:'#00ff00'};
 const green=F.displayPlane(a,0,roi,config),red=F.displayPlane(b,0,roi,{...config,color:'#ff0000'});
 assert.deepEqual([...green.rgba],[0,128,0,255,0,255,0,255]);

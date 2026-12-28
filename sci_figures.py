@@ -270,7 +270,6 @@ def route_argv(structure, path, fields, outdir):
 
 def group_outcome(values, fields):
     """Withhold continuous recipes when the measurement scale needs review."""
-    from pandas.api.types import is_integer_dtype
     declared = fields.get("outcome_type")
     if declared and declared != "continuous":
         return [finding("NEEDS_CONFIRMATION", "SPECIALIST_OUTCOME_REQUIRED", "Group outcome",
@@ -288,9 +287,8 @@ def group_outcome(values, fields):
         reason = "Only 0/1 codes were observed. Check for a binary outcome."
     elif len(levels) <= 2:
         reason = "At most two observed levels. Check for category codes."
-    elif (min(levels) >= 0 and all(float(x).is_integer() for x in levels)
-          and (is_integer_dtype(values.dtype) or 0 in levels or re.search(
-              r"(?i)(?:^|[ _.-])(?:counts?|events?|frequency)(?:$|[ _.-])|计数|次数", fields["value"]))):
+    elif min(levels) >= 0 and all(float(x).is_integer() for x in levels):
+        # Spreadsheets may serialize the same count as 1, 1.0 or 1e0.
         reason = "Nonnegative whole numbers may represent counts."
     else:
         # Preserve the established command for ordinary continuous measurements.

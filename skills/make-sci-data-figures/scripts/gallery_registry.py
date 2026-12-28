@@ -54,6 +54,34 @@ COLORS=['#3f6da3','#c95770','#93accb','#69758b','#b68b56','#9c83a2','#263b58','#
 def colors_for(palette='zhoy_muted',colors_text=None):
     return COLORS if palette=='zhoy_muted' and not colors_text else resolve_palette(palette,colors_text,8)
 
+def set_contrast(data,view,recipe):
+    """Keep normalized fields, record identities and the displayed condition names distinct."""
+    labels=recipe.get('pair_labels')
+    groups=recipe.get('group_order')
+    fields=CONTRACTS[view][3].split()
+    for names in (labels,groups):
+        if names is None:continue
+        if (not isinstance(names,list) or not 2<=len(names)<=6 or
+            not all(isinstance(v,str) and v.strip() and len(v)<=120 and not any(ord(c)<32 for c in v) for v in names)
+            or len(names)!=len(set(names))):
+            raise ValueError('Review the distinct names and order of the two conditions or groups.')
+    if labels is not None:
+        if fields!=['unit','before','after'] or len(labels)!=2:
+            raise ValueError('The paired conditions do not match this table.')
+        data.attrs['pair_labels']=list(labels)
+    if groups is not None:
+        if fields!=['group','unit','value'] or set(groups)!=set(data['group'].astype(str)):
+            raise ValueError('组别与已确认的顺序不符，请重新核对参照组。 Review the group labels and reference before updating.')
+        data.attrs['group_order']=list(groups)
+
+def recipe_colors(recipe):
+    palette=recipe.get('palette','zhoy_muted')
+    colors=recipe.get('colors')
+    # New Discovery comparisons must use the same series palette as the estimation view.
+    if recipe.get('group_order'):
+        return resolve_palette(palette,colors,8)
+    return colors_for(palette,colors)
+
 def render(data,view,colors=None,figsize=(4.8,3.6),axes=None):
     colors=COLORS if colors is None else colors
     with plt.rc_context():
@@ -69,7 +97,8 @@ def render(data,view,colors=None,figsize=(4.8,3.6),axes=None):
 
 def svg_at_size(data,view,colors,font,dimensions,axes=None):
     axes=validate_settings(view,axes)
-    signature=hashlib.sha256((data.to_csv(index=False)+json.dumps([view,colors,font,dimensions,axes],sort_keys=True)).encode()).hexdigest()
+    labels=[data.attrs.get(k) for k in ('pair_labels','group_order')]
+    signature=hashlib.sha256((data.to_csv(index=False)+json.dumps([view,colors,font,dimensions,axes,labels],sort_keys=True)).encode()).hexdigest()
     if signature in _SVG_CACHE:
         _SVG_CACHE.move_to_end(signature);return _SVG_CACHE[signature]
     with plt.rc_context():
@@ -95,8 +124,11 @@ def read_gallery_table(input_path,view):
     return gallery_frame(input_path,CONTRACTS[view])
 
 
-def generate(input_path,outdir,view,palette='zhoy_muted',colors_text=None,font='Arial',axes=None):
-    style(font);data=read_gallery_table(input_path,view);colors=colors_for(palette,colors_text)
+def generate(input_path,outdir,view,palette='zhoy_muted',colors_text=None,font='Arial',axes=None,*,pair_labels=None,group_order=None):
+    style(font);data=read_gallery_table(input_path,view)
+    contrast={k:v for k,v in [('pair_labels',pair_labels),('group_order',group_order)] if v is not None}
+    set_contrast(data,view,contrast)
+    colors=recipe_colors(dict(contrast,palette=palette,colors=colors_text))
     axes=validate_settings(view,axes)
     keys=[key for key in compatible(data,view) if compatible_settings(view,key,axes)]
     destination=Path(outdir);destination.mkdir(parents=True,exist_ok=True)
@@ -111,6 +143,11 @@ def generate(input_path,outdir,view,palette='zhoy_muted',colors_text=None,font='
     analysis={'family':'gallery','view':view,'input_contract':CONTRACTS[view][3].split(),
               'description':NOTES[view][1],'source_sha256':hashlib.sha256(Path(input_path).read_bytes()).hexdigest(),
               'inference':'Uses observations or explicitly supplied model results according to the template contract.'}
+    recipe.update(contrast)
+    analysis.update(contrast)
+    if pair_labels is not None:
+        analysis['contrast']=pair_labels[1]+' − '+pair_labels[0]
+        analysis['description']='Paired measurements, one row per unit. Difference = '+analysis['contrast']+'.'
     analysis['axis_controls']=active_controls
     for name,value in [('figure_recipe.json',recipe),('analysis_plan.json',analysis),('data_profile.json',{})]:
         (destination/name).write_text(json.dumps(value,ensure_ascii=False,indent=2),encoding='utf-8')

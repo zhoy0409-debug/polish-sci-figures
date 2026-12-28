@@ -50,6 +50,27 @@ def validate_table(recipe,rows):
     header=rows[0]
     if not isinstance(header,list) or not 1<=len(header)<=100 or any(not isinstance(x,str) or not x.strip() for x in header) or len(set(header))!=len(header):raise ValueError('Column names must be nonempty and unique')
     if any(not isinstance(row,list) or len(row)!=len(header) or any(not isinstance(x,str) or len(x)>1000 for x in row) for row in rows):raise ValueError('All rows must match the header; cell limit 1000 characters')
+    # Apply this to rendering only. The analysis endpoint separately supports
+    # Fisher and McNemar on binary outcomes.
+    outcome = []
+    if recipe.get('family') == 'gallery':
+        params = recipe.get('parameters')
+        view = params.get('view') if isinstance(params,dict) else None
+        if recipe.get('pair_labels'):
+            outcome = ['before','after']
+        elif recipe.get('group_order') or view in ('compare_mean_ci','compare_cleveland'):
+            outcome = ['value']
+    elif recipe.get('design') in ('independent','paired') and recipe.get('group') and recipe.get('value'):
+        outcome = [recipe['value']]
+    if outcome and all(name in header for name in outcome):
+        columns = [header.index(name) for name in outcome]
+        cells = [row[c] for row in rows[1:] for c in columns if row[c].strip()]
+        try:
+            binary = cells and all(float(v) in (0,1) for v in cells)
+        except ValueError:
+            binary = False  # Preserve the renderer's existing missing/non-numeric diagnostics.
+        if binary:
+            raise ValueError('Only 0/1 outcomes observed. Check the column or choose a binary analysis.')
     return header
 
 
@@ -90,7 +111,8 @@ def reflow(recipe,rows,width,height,axes=None):
             registry.validate(data,view)
             from figure_workbench import style
             style(recipe.get('font','Arial'))
-            raw=registry.svg_at_size(data,view,registry.colors_for(recipe.get('palette','zhoy_muted'),colors),recipe.get('font','Arial'),dimensions,axes=axes)
+            registry.set_contrast(data,view,recipe)
+            raw=registry.svg_at_size(data,view,registry.recipe_colors(recipe),recipe.get('font','Arial'),dimensions,axes=axes)
         elif family=='roc':
             from studio_roc_sizes import render_reflow
             view=recipe.get('studio_view')
@@ -142,13 +164,18 @@ def regenerate(recipe,rows,statistics=None,axes=None):
         try:
             if r.get('design') in ('independent','paired') and all(k in r for k in ('group','value','subject','order')):
                 group_column=header.index(r['group']);observed=list(dict.fromkeys(row[group_column] for row in rows[1:] if row[group_column]))
+                if len(r['order'])==2 and set(r['order'])!=set(observed):
+                    raise ValueError('组别已变更，请在智能选图中重新确认比较方向。 Review the comparison groups and reference before replacing the figure.')
                 order=[x for x in r['order'] if x in observed]+[x for x in observed if x not in r['order']]
-                wb.generate(source,r['group'],r['value'],r['design'],out,r['subject'],','.join(order),palette,colors,r.get('unit_label'),r.get('font','Arial'),r.get('outcome_type','continuous'),r.get('scope','exploratory'),r.get('show_p_value',False),True)
+                # Existing recipes lack a marker and replay the original input-order bootstrap.
+                algorithm=r.get('bootstrap_order',None if 'source_sha256' in r or 'input' in r else wb.BOOTSTRAP_ORDER)
+                wb.generate(source,r['group'],r['value'],r['design'],out,r['subject'],order,palette,colors,r.get('unit_label'),r.get('font','Arial'),r.get('outcome_type','continuous'),r.get('scope','exploratory'),r.get('show_p_value',False),True,bootstrap_order=algorithm)
             elif family=='gallery':
                 from gallery_registry import generate
                 params=r.get('parameters',{})
                 if set(params)!={'view'} or not isinstance(params['view'],str):raise ValueError('Gallery recipe requires one declared view')
-                generate(source,out,**params,palette=palette,colors_text=colors,font=r.get('font','Arial'),axes=axes)
+                generate(source,out,**params,palette=palette,colors_text=colors,font=r.get('font','Arial'),axes=axes,
+                         pair_labels=r.get('pair_labels'),group_order=r.get('group_order'))
             elif family=='roc_results':
                 from roc_contract_workbench import generate
                 params=r.get('parameters',{})
@@ -175,7 +202,8 @@ def regenerate(recipe,rows,statistics=None,axes=None):
             if family=='gallery':
                 import gallery_registry as registry
                 data=registry.read_gallery_table(source,params['view'])
-                colors=registry.colors_for(palette,r.get('colors'))
+                registry.set_contrast(data,params['view'],r)
+                colors=registry.recipe_colors(r)
                 for key in [params['view']]:
                     for name,size,raw in registry.render_sizes(data,key,colors,r.get('font','Arial'),axes=axes):
                         panel['variants'].append({**inspect_svg_bytes(raw,name),'size':size,'preserveAspect':True})

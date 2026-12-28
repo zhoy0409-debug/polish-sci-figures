@@ -13,6 +13,7 @@ const StudioDataSources=(()=>{
   changed:()=>t('工程已更改，请重新选择文件。','The project changed. Reselect the file.'),
   headers:()=>t('源表列名或顺序已改变。请通过智能选图重新核对字段映射。','The source columns or order changed. Review the mapping in Figure Discovery.'),
   mapping:()=>t('新表不再满足已确认的作图条件，请重新核对设计与字段。','The new table no longer meets the confirmed chart conditions. Review the design and fields.'),
+  contrast:()=>t('组别或比较方向与原图不一致。请在智能选图中重新核对两组和差值方向。','The groups or comparison direction no longer match. Review the groups and difference in Figure Discovery.'),
   limit:()=>t('请选择不超过 2 MB 的 XLSX、CSV 或 TSV。','Choose an XLSX, CSV or TSV file up to 2 MB.'),
   order:()=>t('记录顺序已改变。','Row order changed.'),
   unavailable:()=>t('请连接本机绘图服务。','Connect the local rendering engine.'),
@@ -153,9 +154,46 @@ const StudioDataSources=(()=>{
    return {rows:projected,source:{...input.source,rawRowsSha256:input.source.rowsSha256,mapping,rowsSha256:await digest(JSON.stringify(projected))}};
   }finally{dialog.remove();}
  }
+ // A saved recipe, even one predating the reference selector, outranks a new
+ // alphabetical suggestion. A conflict is a user decision, never a relabel.
+ function savedContrast(asset){
+  const d=discovery(asset),decl=d?.declarations||{},recipe=asset.recipe||{},analysis=asset.analysis||{};
+  const paired=decl.design==='paired'||recipe.pair_labels!=null;
+  const independent=decl.design==='independent'||recipe.design==='independent'||recipe.group_order!=null;
+  if(!paired&&!independent)return {};
+  const wide=decl.roles?.before&&decl.roles?.after?[decl.roles.before,decl.roles.after]:null;
+  const orders=(paired?[recipe.pair_labels,decl.pair_order,wide,d?.trace?.pair_order,analysis.pair_labels]:
+   [recipe.order,recipe.group_order,analysis.group_order,d?.trace?.group_order]).filter(v=>v!=null);
+  const order=orders[0],references=independent?[decl.reference_group,d?.trace?.reference_group?.source==='declared'?d.trace.reference_group.value:null,
+   order?.length===2?order[0]:null].filter(v=>v!=null&&v!==''):[];
+  if(orders.some(v=>!Array.isArray(v)||v.length<2||new Set(v).size!==v.length||!same(order,v))||
+     new Set(references).size>1||paired&&independent)return {conflict:true};
+  return {reference:references[0],order,paired,independent};
+ }
+ function refreshRecipe(asset,revision){
+  const saved=savedContrast(asset);
+  if(saved.conflict)throw Error(text.contrast());
+  const recipe={...asset.recipe};
+  if(saved.paired&&saved.order)recipe.pair_labels=saved.order;
+  if(revision?.contrast)Object.assign(recipe,revision.contrast);
+  return recipe;
+ }
  function mapSource(asset,sourceRows,registry,engine=ResearchDiscovery){
   const previous=originalRows(asset),d=discovery(asset);
   if(!same(previous[0],sourceRows[0]))throw Error(text.headers());
+  const saved=savedContrast(asset);
+  if(saved.conflict)throw Error(text.contrast());
+  const declarations={...d?.declarations};
+  if(saved.reference!=null)declarations.reference_group=saved.reference;
+  // Compare identities before calling discover. This also protects imported
+  // workbench recipes without a Discovery descriptor.
+  if(saved.independent&&saved.order){
+   const column=sourceRows[0].indexOf(declarations.roles?.group||asset.recipe?.group||'group');
+   if(column>=0){
+    const seen=new Set(sourceRows.slice(1).map(row=>String(row[column])));
+    if(seen.size!==saved.order.length||saved.order.some(v=>!seen.has(v)))throw Error(text.contrast());
+   }
+  }
   if(!d)return {rows:sourceRows};
   if(!d.chartId){
    if(!same(previous,asset.table.rows))throw Error(text.mapping());
@@ -163,10 +201,15 @@ const StudioDataSources=(()=>{
   }
   // Re-run the confirmed mapping, including long-to-paired pivots, before
   // passing the resulting rows to the original renderer and statistics.
-  const result=engine.discover({rows:sourceRows,declarations:d.declarations,goal:d.goal||'auto',limit:registry.charts.length},registry);
+  const result=engine.discover({rows:sourceRows,declarations,goal:d.goal||'auto',limit:registry.charts.length},registry);
   const found=[...result.candidates,...result.other_eligible].find(c=>c.chart_id===d.chartId);
   if(!found||!same(found.rendering.rows[0],asset.table.rows[0]))throw Error(text.mapping());
-  return {rows:found.rendering.rows,discovery:{...d,sourceRows,trace:found.trace}};
+  const recipe=found.rendering.recipe,order=recipe.pair_labels||recipe.group_order||recipe.order;
+  if(saved.order&&order&&!same(order,saved.order))throw Error(text.contrast());
+  if(saved.reference!=null&&(!d.declarations?.reference_group||d.trace?.reference_group?.source==='saved_order')&&found.trace.reference_group)
+   found.trace.reference_group.source='saved_order';
+  const contrast=recipe.pair_labels?{pair_labels:recipe.pair_labels}:recipe.group_order?{group_order:recipe.group_order}:{};
+  return {rows:found.rendering.rows,contrast,discovery:{...d,declarations,sourceRows,trace:found.trace}};
  }
  async function read(file,asset,api,options={}){
   if(!file||file.size>2000000||!/\.(csv|tsv|xlsx)$/i.test(file.name))throw Error(text.limit());
@@ -566,6 +609,6 @@ const StudioDataSources=(()=>{
    }
   });
  }
- return {text,t,digest,delimiter,decode,snapshot,describe,reviewLines,originalRows,columnPlan,resolveColumns,reviewColumns,mapSource,read,remember,bind,attach,inherit,controls,compare,summaryLabel,showComparison,draftPlan,reconcileDrafts,chooseShortPaste,carry,clipboardTable,chooseInput,workbookKey,workbookSets,candidates,revision,relations};
+ return {text,t,digest,delimiter,decode,snapshot,describe,reviewLines,originalRows,columnPlan,resolveColumns,reviewColumns,savedContrast,refreshRecipe,mapSource,read,remember,bind,attach,inherit,controls,compare,summaryLabel,showComparison,draftPlan,reconcileDrafts,chooseShortPaste,carry,clipboardTable,chooseInput,workbookKey,workbookSets,candidates,revision,relations};
 })();
 if(typeof module!=='undefined')module.exports=StudioDataSources;
