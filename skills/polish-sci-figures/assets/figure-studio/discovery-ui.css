@@ -154,7 +154,7 @@ dialog.source-picker::backdrop{background:var(--fs-backdrop)}
 #sheetPreview .sheet-checklist button{margin-left:auto}
 
 #figureDiscoveryDialog.discovery-reviewing>.discovery-inputs.source-collapsed:has(#discoveryData:not(:placeholder-shown)){display:grid;grid-template-columns:minmax(0,1fr);align-items:center}
-#figureDiscoveryDialog.discovery-reviewing>.discovery-inputs.source-collapsed:has(#discoveryData:not(:placeholder-shown):not(:focus))::after{content:attr(data-edit-paste);grid-area:1/1;justify-self:center;pointer-events:none;position:relative;font-size:13px;color:var(--fs-text,currentColor)}
+#figureDiscoveryDialog.discovery-reviewing>.discovery-inputs.source-collapsed:has(#discoveryData:not(:placeholder-shown):not(:focus))::after{content:attr(data-edit-paste);grid-area:1/1;justify-self:center;pointer-events:none;position:relative;font-size:13px;color:var(--fs-text-primary)}
 #figureDiscoveryDialog.discovery-reviewing .source-collapsed>#discoveryData:not(:placeholder-shown):not(:focus){color:transparent;grid-row:1;cursor:text}
 #figureDiscoveryDialog.discovery-reviewing .source-collapsed>#discoveryData:not(:focus)+#discoveryRead{display:none}
 #figureDiscoveryDialog.discovery-reviewing .source-collapsed>#discoveryData:not(:focus){grid-column:1;resize:none;min-height:36px;height:36px;overflow:hidden;white-space:nowrap}
