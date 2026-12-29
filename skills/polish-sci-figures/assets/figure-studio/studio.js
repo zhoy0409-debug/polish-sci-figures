@@ -6629,7 +6629,7 @@ if (typeof document !== 'undefined') (async () => {
     for(const id of b.keys())if(!a.has(id))added++;
     if(unique&&JSON.stringify([...a.keys()].filter(k=>b.has(k)))!==JSON.stringify([...b.keys()].filter(k=>a.has(k))))samples.push(StudioDataSources.text.order());
     return [T('按 {0} 比较 · 新增 {1} 行，移除 {2} 行，变更 {3} 行',unique?key:T('行位置'),added,removed,changed)+
-      (cells?' · '+cells+localText(" 格有变化"," changed cell(s)"):''),
+      (cells?' · '+cells+T(' 格有变化'):''),
       ...(unmatched?[localText("编号或条件缺失、重复或不规范，无法逐条匹配。请核对行顺序。","Missing, duplicate or invalid identifiers or conditions. Check row order before proceeding.")]:[]),
       ...(scaleOnly?[localText('其中 '+scaleOnly+' 行仅调整测量值末尾的零，数值不变。','Only trailing zeros changed in '+scaleOnly+' rows. Their numeric values are unchanged.')]:[]),
       ...(!sameDataRows([before[0]],[after[0]])?[T('表头有变化，请核对字段对应关系。')]:[]),...samples];
