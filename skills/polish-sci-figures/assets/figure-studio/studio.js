@@ -4869,6 +4869,9 @@ if (typeof document !== 'undefined') (async () => {
     if(dialog.parentElement!==host)host.prepend(dialog);
     experienceTools?.workbench?.openRight?.();
     if(!dialog.open)dialog.show();
+    // A body :has() selector here forces style invalidation on large SVG
+    // canvases even when the preview is closed. Toggle only on open/close.
+    document.body.classList.add('chart-preview-open');
     if(mobileWorkspace?.enabled)mobileWorkspace.showTab('adjustments');
     host.scrollTop=0;
     $('closeLiteraturePreview').focus({preventScroll:true});
@@ -4897,9 +4900,15 @@ if (typeof document !== 'undefined') (async () => {
     const meta={isCurrent:()=>literaturePreview===pending,onState:s=>{if(literaturePreview!==pending)return;apply.disabled=s.status!=='previewing'||!s.hasDraft||!!s.error;note.textContent=s.error?T('设置未应用。')+' '+s.error:professionalAxisText(s.status==='pending-heavy'?'正在用当前数据准备画布预览…':'主画布预览尚未应用；可取消或保留。',s.status==='pending-heavy'?'Preparing the canvas with current data…':'The canvas preview is not applied. Cancel or keep it.');}};
     await requestResourcePreview({kind:'literature',key:pending,meta,produce:async(box,work)=>{const prepared=await activateVariant(vi,{prepareOnly:true,signal:work.signal});if(!prepared)throw Error(T('目标已变化，请重新选择'));return prepared;},commit:value=>{selected=[];return value.asset?installAsset(copy(value.asset),pending.id,null,T('已切换候选图'),true,true,false,null,{rollbackOnFailure:true}):commitPreviewState(copy(value.state),T('已切换候选图'));}});
   }
-  const closeLiteratureCanvasPreview=()=>{$('literaturePreviewDialog').querySelector('.same-data-choices')?.remove();cancelResourcePreview('literature','close');literaturePreview=null;};
+  const closeLiteratureCanvasPreview=()=>{
+    document.body.classList.remove('chart-preview-open');
+    $('literaturePreviewDialog').querySelector('.same-data-choices')?.remove();
+    cancelResourcePreview('literature','close');literaturePreview=null;
+  };
   $('closeLiteraturePreview').onclick=()=>{closeLiteratureCanvasPreview();$('literaturePreviewDialog').close();};
-  $('literaturePreviewDialog').addEventListener('close',closeLiteratureCanvasPreview);
+  $('literaturePreviewDialog').addEventListener('close',event=>{
+    if(!event.target.open)closeLiteratureCanvasPreview();
+  });
   $('literaturePreviewDialog').addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.isComposing){event.preventDefault();event.stopPropagation();$('closeLiteraturePreview').click();}});
   $('applyLiteraturePreview').onclick=guard(async()=>{const pending=literaturePreview,box=resourcePreviewDraft;if(!pending||!box||box.kind!=='literature'||box.requestedKey!==pending||project!==pending.owner||selectedPanel!==pending.id||panel(pending.id)!==pending.source||dataDrafts[pending.id])return;if(await box.session.commit()){$('literaturePreviewDialog').close();literaturePreview=null;}});
   function renderLiteratureExamples(){

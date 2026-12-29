@@ -3,7 +3,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{chromium}=require('playwright');
 const crypto=require('node:crypto'),{verifyFile}=require('./verify_studio_served_html.cjs');
-const {canonicalSvg}=require('./test_studio_carbon_helpers.cjs');
+const {canonicalSvg,dismiss}=require('./test_studio_carbon_helpers.cjs');
 const sha=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 function activeProject(payload){return {...payload.project,panels:payload.state.order.map(id=>{const panel=payload.project.panels.find(p=>p.id===id);assert.ok(panel);return panel;})};}
 const ROOT=path.join(__dirname,'..'),out=process.env.STUDIO_DISCOVERY_PROOF||path.join(ROOT,'.cache/discovery-qa');fs.mkdirSync(out,{recursive:true});
@@ -27,7 +27,7 @@ async function main(){
  page.on('dialog',dialog=>dialog.accept());
  async function saved(){const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#save').click()]);return JSON.parse(fs.readFileSync(await download.path(),'utf8'));}
  async function savedWithoutFocus(){const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#save').evaluate(n=>n.click())]);return JSON.parse(fs.readFileSync(await download.path(),'utf8'));}
- async function exportedSvg(){if(!await page.locator('#export').isVisible())await page.locator('#exportMenu summary').click();const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#export').click()]);const bytes=fs.readFileSync(await download.path());if(await page.locator('#exportMenu').evaluate(n=>n.open))await page.locator('#exportMenu summary').click();return bytes;}
+ async function exportedSvg(){await dismiss(page);if(!await page.locator('#export').isVisible())await page.locator('#exportMenu summary').click();const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#export').click()]);const bytes=fs.readFileSync(await download.path());if(await page.locator('#exportMenu').evaluate(n=>n.open))await page.locator('#exportMenu summary').click();return bytes;}
  async function applyFirst(){await page.locator('.discovery-apply').first().click();try{await page.locator('#figureDiscoveryDialog').waitFor({state:'hidden',timeout:30000});}catch(error){throw Error('Discovery Apply did not close: '+await page.locator('#discoveryStatus').textContent()+' '+await page.locator('#discoveryPreviewStatus').textContent().catch(()=>''));}}
  async function confirmIndependent(){for(const [key,value]of Object.entries({data_level:'raw',design:'independent',outcome_type:'continuous',technical_replicates:'no',nesting:'none'}))await page.locator('#discovery-'+key).selectOption(value);await page.locator('#discovery-unit_confirmed').check();}
  page.on('pageerror',e=>errors.push(e.message));
@@ -71,7 +71,7 @@ async function main(){
  }
  await page.locator('#discoveryRun').click();assert.match(await page.locator('#discoveryStatus').textContent(),/No eligible/);
  await page.locator('#figureDiscoveryDialog .dialog-head button').click();
- await page.locator('#projectMenu summary').click();await page.locator('#newProject').click();await page.locator('#newProjectName').fill('PUBLIC discovery blank replacement');await page.locator('#confirmNewProject').click();await page.locator('#newProjectDialog').waitFor({state:'hidden'});const blankBefore=await saved(),blankBeforeSvg=await exportedSvg();assert.equal(blankBefore.state.order.length,1);assert.equal(blankBefore.project.panels.find(p=>p.id===blankBefore.state.order[0]).provenance,'blank-canvas');
+ await page.locator('#projectMenu summary').click();await page.locator('#newProject').click();await page.locator('#newProjectName').fill('PUBLIC discovery blank replacement');await page.locator('#confirmNewProject').click();await page.locator('#newProjectDialog').waitFor({state:'hidden'});await dismiss(page);const blankBefore=await saved(),blankBeforeSvg=await exportedSvg();assert.equal(blankBefore.state.order.length,1);assert.equal(blankBefore.project.panels.find(p=>p.id===blankBefore.state.order[0]).provenance,'blank-canvas');
  await page.locator('#language').selectOption('zh-CN');await openDiscovery(page);
  await page.locator('#discoveryFile').setInputFiles(path.join(ROOT,'scripts/fixtures/discovery/paired.csv'));
  await page.locator('#discoverySummary').getByText(/6 行/).waitFor();
