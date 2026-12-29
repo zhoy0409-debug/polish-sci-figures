@@ -135,9 +135,13 @@ def source_key(asset, header, discovery=None):
             names.append(recipe.get("group"))
     elif recipe.get("family") == "timecourse":
         names = [recipe.get("unit"), recipe.get("time")]
+    elif (recipe.get("family") == "gallery" and isinstance(recipe.get("parameters"), dict)
+          and recipe["parameters"].get("view") in ("paired_dumbbell", "compare_paired_lines", "compare_paired_change")):
+        # These layouts require a wide input with one row for each object.
+        names = ["unit"]
     else:
         return ()
-    if any(not isinstance(k, str) or not k.strip() or k not in header for k in names) or len(set(names)) != len(names):
+    if any(not isinstance(k, str) or not k.strip() or header.count(k) != 1 for k in names) or len(set(names)) != len(names):
         return ()
     return tuple(header.index(k) for k in names)
 

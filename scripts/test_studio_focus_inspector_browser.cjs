@@ -17,6 +17,10 @@ fs.mkdirSync(folder,{recursive:true});
  await $(dot).click();await shot('point');await $('#focusSource').waitFor();
  assert.match(await $('#focusInspector').innerText(),/C05/);
  assert.match(await $('#focusInspector').innerText(),/数据记录 5/);
+ for(const [query,field] of [['改点颜色','focus-hex'],['调大散点','focus-value-pointScale']]){
+   await click('#commandSearch');await $('#commandQuery').fill(query);await p.keyboard.press('Enter');
+   await p.waitForFunction(id=>document.activeElement?.id===id,field);
+ }
  await click('#focusInspector [data-view=data]');
  assert.match(await $('.focus-details').innerText(),/C05[\s\S]*11\.2/);
  await click('#focusInspector [data-view=result]');
@@ -53,7 +57,9 @@ fs.mkdirSync(folder,{recursive:true});
  await $('#discoveryData').fill(fs.readFileSync(path.join(H.ROOT,'docs/media/demo-observations.csv'),'utf8').replaceAll('"','').replaceAll(',','\t'));
  await click('#discoveryRead');await shot('table');await $('#sheetPreview').waitFor();
  assert.match(await $('#sheetPreview').innerText(),/24/);
- await click('#sheetPreview .sheet-options button');
+ await $('#discovery-data_level').selectOption('raw');
+ for(const key of ['design','outcome_type','technical_replicates','nesting'])assert(await $('#discovery-'+key).isVisible());
+ assert.equal(await p.locator('#sheetPreview .sheet-options').count(),0);
  assert.equal(await $('#discovery-data_level').inputValue(),'raw');
  await shot('design');await click('#sheetPreview .sheet-preview-header button');
  assert.equal(await p.locator('#sheetPreview').count(),0);

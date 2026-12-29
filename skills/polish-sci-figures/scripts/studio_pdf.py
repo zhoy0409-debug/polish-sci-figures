@@ -718,17 +718,13 @@ def text_findings(texts, page_bounds, min_pt):
                                       max(a[2], b[2]), max(a[3], b[3])])
 
 
-def mark_preview(page, image, issues):
-    """Draw only on a separate raster copy. PDFium handles page crop and rotation."""
-    from PIL import ImageDraw
+def _review_boxes(page, width, height, issues):
+    """Use PDFium's crop/rotation transform for both the CLI and the local viewer."""
     _, raw = _engine()
-    marked = image.convert("RGB")
-    draw = ImageDraw.Draw(marked)
 
     def pixel(x, y):
         px, py = C.c_int(), C.c_int()
-        if not raw.FPDF_PageToDevice(page, 0, 0, marked.width, marked.height, 0,
-                                     x, y, px, py):
+        if not raw.FPDF_PageToDevice(page, 0, 0, width, height, 0, x, y, px, py):
             raise ValueError("Could not map PDF coordinates")
         return px.value, py.value
 
@@ -738,13 +734,49 @@ def mark_preview(page, image, issues):
         c, d = pixel(u, v)
         pad = 6 if issue["code"] == "small-text" else 2
         rect = (max(0, min(a, c)-pad), max(0, min(b, d)-pad),
-                min(marked.width-1, max(a, c)+pad), min(marked.height-1, max(b, d)+pad))
-        if rect[0] < rect[2] and rect[1] < rect[3]:
-            draw.rectangle(rect, outline="#005bc4" if pad == 6 else "#ca301a", width=2)
+                min(width-1, max(a, c)+pad), min(height-1, max(b, d)+pad))
+        yield rect if rect[0] < rect[2] and rect[1] < rect[3] else None
+
+
+def mark_preview(page, image, issues):
+    """Draw only on a separate raster copy."""
+    from PIL import ImageDraw
+    marked = image.convert("RGB")
+    draw = ImageDraw.Draw(marked)
+    for issue, rect in zip(issues, _review_boxes(page, marked.width, marked.height, issues)):
+        if rect:
+            color = "#005bc4" if issue["code"] == "small-text" else "#ca301a"
+            draw.rectangle(rect, outline=color, width=2)
     return marked
 
 
-def inspect_final_page(page, number, preview=None, min_pt=5.):
+def review_page_preview(data: bytes, index: int, min_pt: float) -> dict:
+    """Render one bounded, transient page only on user request. Never embed it in reports."""
+    if type(index) is not int or not 0 <= index < 60:
+        raise ValueError('Invalid PDF review page.')
+    if type(min_pt) not in (int, float) or not 4 <= min_pt <= 36:
+        raise ValueError('Set a minimum text size between 4 and 36 pt.')
+    pdf, _ = _engine()
+    with _LOCK, _open(data) as doc:
+        if len(doc) > 60 or index >= len(doc):
+            raise ValueError('Invalid PDF review page.')
+        try:
+            with closing(doc[index]) as page:
+                _page_info(page, index)
+                report = inspect_final_page(page, index+1, min_pt=min_pt)
+                size = max(page.get_size())
+                with closing(page.render(scale=min(3., 2100/size))) as bitmap:
+                    image = bitmap.to_pil()
+                    boxes = list(_review_boxes(page, image.width, image.height, report['candidates']))
+                    buffer = io.BytesIO()
+                    image.save(buffer, format='PNG')
+                    return dict(page=index+1, boxes=boxes,
+                                png=base64.b64encode(buffer.getvalue()).decode('ascii'))
+        except pdf.PdfiumError as exc:
+            raise ValueError('Could not preview this PDF page.') from exc
+
+
+def inspect_final_page(page, number, preview=None, min_pt=8.):
     """Inspect visible native text and line geometry without extracting text content."""
     pdf, raw = _engine()
     texts, paths, issues = [], [], []

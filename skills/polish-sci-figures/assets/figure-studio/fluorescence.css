@@ -64,6 +64,17 @@
 #fluorescenceDialog .fl-panning :is(.fl-inset-roi,.fl-counts,.fl-histogram,.fl-clipped){visibility:hidden}
 #fluorescenceDialog .fl-group button[aria-pressed=true]{border-color:var(--fs-accent);color:var(--fs-accent-text)}
 #fluorescenceDialog .fl-group .fl-label-muted{font-weight:400;color:var(--fs-text-muted)}
+#fluorescenceDialog .fl-label-muted::after{content:"↗"}
+#fluorescenceDialog .fl-channel.fl-same-colour{border-color:var(--fs-accent)}
+#fluorescenceDialog .fl-colours .fl-line{justify-content:flex-start;gap:8px}
+#fluorescenceDialog .fl-colours button{font-size:12px;min-height:30px;padding:4px 9px;white-space:normal}
+#fluorescenceDialog .fl-colour-chip{font-size:12px;overflow-wrap:anywhere}
+#fluorescenceDialog .fl-colour-chip::before{content:"";display:inline-block;vertical-align:middle;margin-right:5px;background:var(--chip);width:13px;height:13px;border-radius:50%;border:1px solid var(--fs-stroke-default)}
+#fluorescenceDialog .fl-group.fl-magnify .fl-surface{cursor:zoom-in}
+#fluorescenceDialog .fl-group.fl-magnify .fl-crop-scope{white-space:normal}
+#fluorescenceDialog .fl-lens{position:relative;margin:8px auto;width:min(125px,100%);background:var(--fs-surface-0);outline:1px solid var(--fs-stroke-default)}
+#fluorescenceDialog .fl-lens canvas{image-rendering:pixelated}
+#fluorescenceDialog .fl-lens::after{content:"";position:absolute;inset:48%;outline:1px solid white;box-shadow:0 0 0 2px #111;pointer-events:none}
 #fluorescenceDialog .fl-pitch-edit{justify-content:flex-start;align-items:end;padding-block:5px}
 #fluorescenceDialog .fl-pitch-edit label{max-width:160px}
 #fluorescenceDialog .fl-pitch-edit button{min-height:32px}
@@ -95,6 +106,7 @@
 #fluorescenceDialog .fl-feedback:has(#fluoPending:not([hidden])) #fluoStatus:not(.fl-error){display:none}
 #fluorescenceDialog .fl-display .fl-line,#fluorescenceDialog .fl-row-bar{scroll-margin-block:10px}
 @media(max-width:540px){
+  #fluorescenceDialog .fl-tiles{grid-template-columns:repeat(var(--fl-cols),minmax(68px,1fr))}
   #fluorescenceDialog .fl-head,#fluorescenceDialog .fl-foot{padding:8px 10px;gap:6px}
   #fluorescenceDialog .fl-head p{display:none}
   #fluorescenceDialog #fluoClose{font-size:12px;padding:4px 6px;max-width:47%;white-space:normal}

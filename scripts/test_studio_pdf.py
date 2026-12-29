@@ -78,6 +78,24 @@ def paint_pdf(mode='/Multiply', *, used=True, form=False, alpha=None, group=Fals
 
 
 class RenderedReviewTests(unittest.TestCase):
+    def test_editor_threshold(self):
+        import audit_rendered_pdf
+        import json
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "figure-quality-report.json"
+            report = dict(schema="figure-quality/1", reviewBasis=dict(minTextPt=6.5), profile=dict(minTextPt=6.5))
+            path.write_text(json.dumps(report), encoding="utf8")
+            self.assertEqual(audit_rendered_pdf.editor_min_pt(path), 6.5)
+            for invalid in (None, True, 4, 8, "6.5"):
+                report["reviewBasis"]["minTextPt"] = invalid
+                path.write_text(json.dumps(report), encoding="utf8")
+                with self.assertRaises(ValueError):
+                    audit_rendered_pdf.editor_min_pt(path)
+
+
     def test_annotations_are_separate_from_the_final_output(self):
         import audit_rendered_pdf
         writer = PdfWriter()
@@ -100,13 +118,21 @@ q 0.5 0 0 0.5 30 30 cm BT /F1 6 Tf 0 0 Td (Small) Tj ET Q
             original = path.read_bytes()
             report = audit_rendered_pdf.audit(path, preview)['pages'][0]
             from studio_server import import_pdf
-            payload = {"action":"review", "minPt":5, "data":base64.b64encode(original).decode("ascii")}
+            payload = {"action":"review", "minPt":8, "data":base64.b64encode(original).decode("ascii")}
             local = import_pdf(payload)['pages'][0]
             self.assertEqual(local['candidates'], report['candidates'])
             self.assertEqual(local['smallest_pt'], 3)
             self.assertNotIn('Overlap', str(local))
             self.assertNotIn('Clipped', str(local))
             self.assertIsNone(local['diagnostic'])
+            bitmap = import_pdf(dict(payload, action='review-page', page=0))
+            self.assertTrue(bitmap['png'].startswith('iVBOR'))
+            self.assertEqual(len(bitmap['boxes']), len(local['candidates']))
+            self.assertTrue(any(bitmap['boxes']))
+            self.assertNotIn('png', local)
+            for bad in [-1, True, 1, 60, 2.5]:
+                with self.assertRaises(ValueError):
+                    import_pdf(dict(payload, action='review-page', page=bad))
             for invalid in [dict(payload, minPt=0), dict(payload, minPt=True), dict(payload, minPt=40),
                             dict(payload, minPt=float('nan')), dict(payload, path='other.pdf'),
                             dict(payload, page=0), dict(payload, action='page')]:

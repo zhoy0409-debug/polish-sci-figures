@@ -137,3 +137,43 @@ console.log('PASS fluorescence mapping, native 16-bit window, crop, gamma, merge
   assert.equal(F.barError(null,null,{w:90,h:64}),'');
   console.log('PASS title binding, literal custom titles, duplicate native data and row bar limits');
 }
+{
+  const cfg={low:0,high:65535,gamma:1,color:'#ffffff'};
+  const crop={x:0,y:0,w:960,h:720};
+  const plane={bits:16,samples:1,width:960,height:720,values:new Uint16Array(960*720)};
+  for(const horizontal of [true,false]){
+    for(let i=0;i<plane.values.length;i++)plane.values[i]=((horizontal?Math.floor(i/960):i)%2)*65535;
+    const thumb=F.displayPlane(plane,0,crop,cfg,480);
+    assert.deepEqual([thumb.w,thumb.h],[480,360]);
+    assert.ok(thumb.rgba.every((v,i)=>v===(i%4===3?255:128)),'one-pixel lines must not disappear');
+    assert.equal(F.distribution(plane,0,crop,0,60000).over,345600);
+  }
+  // Addition must saturate at each native pixel before averaging the display.
+  const source={plane,component:0,cfg};
+  assert.deepEqual([...F.renderDisplay([source,source],crop,1).rgba],[128,128,128,255]);
+  const native=F.displayPlane(plane,0,crop,cfg);
+  assert.equal(native.rgba[0],0);assert.equal(native.rgba[4],255);
+  const lens=F.nativeWindow(plane,0,{x:1,y:2,w:3,h:2},0,0,3);
+  assert.equal(lens.rgba[0],0);assert.equal(lens.rgba[3],0);
+  assert.deepEqual([...lens.rgba.slice(16,24)],[255,255,255,255,0,0,0,255]);
+  const rgb={bits:8,samples:3,width:5,height:1,values:Uint8Array.from([0,90,0,0,0,0,0,255,0,0,0,0,0,120,0])};
+  const fractional=F.displayPlane(rgb,1,{x:1,y:0,w:3,h:1},{...cfg,high:255},2);
+  assert.deepEqual([...fractional.rgba],[85,85,85,255,85,85,85,255]);
+  const gamma=F.displayPlane(rgb,1,{x:1,y:0,w:3,h:1},{...cfg,high:255,gamma:2},1);
+  assert.equal(gamma.rgba[0],85,'gamma acts on native samples before filtering');
+  const clipped=F.markClipped(fractional,rgb,1,{x:1,y:0,w:3,h:1},{...cfg,low:5,high:245});
+  assert.deepEqual([...clipped.rgba],[85,143,170,255,85,143,170,255]);
+  console.log('PASS anti-aliased fluorescence thumbnails, clipped overlay, additive saturation and crop-local native lens');
+}
+{
+  const channels=['AF488','FITC','DAPI','Green'].map((name,i)=>({name,include:i<3,color:['#00FF50','#00ff50','#447bff','#00ff50'][i]}));
+  const original=JSON.stringify(channels),{conflicts,changes}=F.mergeColours(channels);
+  assert.deepEqual(conflicts,[['AF488','FITC']]);assert.deepEqual([...changes.keys()],['FITC']);
+  assert.equal(JSON.stringify(channels),original);
+  const adjusted=channels.map(c=>({...c,color:changes.get(c.name)||c.color}));
+  assert.deepEqual(F.mergeColours(adjusted).conflicts,[]);
+  const quality=require('../skills/polish-sci-figures/assets/figure-studio/figure-quality.js');
+  assert.deepEqual(quality.colorConflicts(adjusted.filter(c=>c.include).map(c=>c.color)).conflicts,[]);
+  assert.deepEqual(F.mergeColours(channels.slice(1)).conflicts,[]);
+  console.log('PASS collision suggestions leave unique and excluded channels unchanged');
+}

@@ -127,7 +127,7 @@ function inspect(lines,records,number,caption){
       const at=defs.get(key);
       add(!at?'unresolved':at.length===1?'linked':'duplicate',i,key+(at?' → '+at.join(', '):''));
     }
-    if(!/(?:\bfig(?:ure)?s?\.?|图)\s*[sS]?\d+/i.test(row.text))continue;
+    if(!/(?:\bfig(?:ure)?s?\.?|图)\s*(?:s\s*)?\d+/i.test(row.text))continue;
     const hit=caption.compare(row.text,records,number);
     if(hit.missing.length)add('missing',i,hit.missing.join(', '));
     if(hit.ambiguous.length)add('duplicate',i,hit.ambiguous.join(', '));

@@ -156,6 +156,8 @@
         issue('field-title',{id,target},'来源为「'+f.full+'」，图中标题'+(f.text?'为「'+f.text+'」':'为空或已隐藏')+'。请核对视野和通道。手动标题已保留。',
           'Source: '+f.full+'. '+(f.text?'Title: '+f.text+'.':'The title is hidden or empty.')+' Check the field and channel. Manual edits are preserved.',{severity:'review'});
       }
+      if(f.mergeWarning)issue('merge-colour',{id,target:{panel:id}},f.mergeWarning+' 在合并图中使用相同颜色。请核对通道及显示色。',
+        f.mergeWarning+' share a display colour in this merge. Check channels and display colours.',{severity:'review'});
       if(!f.filter)continue;
       // Compare the effective linear filters, not the names of presets or
       // source files. Different acquisition batches need not share a window.
@@ -187,7 +189,7 @@
       if(panel.contrastConflict)issue('contrast-conflict',item,'工程中的组序或参照记录不一致。请在原表核对比较方向后重新生成图形。','The saved group order or reference conflicts with the analysis. Verify the direction against the source and regenerate the plot.');
       else if(panel.pairMismatch)issue('pair-direction',item,'配对图横轴与记录的条件顺序不一致。请核对左、右条件和差值方向，必要时从原表重新生成。','The paired axis differs from the recorded condition order. Check both labels and the right-minus-left direction. Regenerate from the source if needed.');
       if(panel.linkChanged)issue('linked-data',item,'关联小图使用的表格内容不一致，请核对数据来源。','Linked panels have different table content. Check their sources.');
-      if(panel.displacedPoints>0)issue('displaced-points',item,panel.displacedPoints+' 个样本点有手动位移，导出前请恢复原始位置。',panel.displacedPoints+' sample point(s) have manual position overrides. Restore their positions before export.');
+      if(panel.displacedPoints>0)issue('displaced-points',item,panel.displacedPoints+' 个样本点或配对连线有手动位移，导出前请恢复原始位置。',panel.displacedPoints+' point(s) or pair lines have manual position overrides. Restore their positions before export.');
       if(panel.fieldConflict)issue('field-calibration',item,panel.fieldConflict+' · 同一视野标定不一致。请核对图像实际宽度后再导出。',panel.fieldConflict+' · Conflicting field calibration. Verify the source width before exporting.');
       if(panel.scaleWarning)issue('scale-unavailable',item,'原图比例尺无法绘制，请检查标定和裁剪范围。','A source bar cannot be rendered. Check calibration and crop bounds.');
       if(panel.annotationRequested){

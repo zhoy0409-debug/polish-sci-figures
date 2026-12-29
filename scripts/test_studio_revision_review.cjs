@@ -76,6 +76,27 @@ for(const entries of [[next[0],next[0]],[{...next[0],id:'!!'}],[{...next[0],befo
   assert.throws(()=>read({...log,entries}),/invalid-log/);
 }
 assert.equal(read({...log,entries:[{...next[0],id:undefined,unknown:'ignore',after:next[0].before}]})[0].after,undefined);
+{
+  const comments=['Reviewer #1: Fig. 2A','审稿人二：图2B','Reviewer 1: Fig. 2C','R1: Fig. 2D','Reviewer 1: Fig. 2E','Reviewer 2: Fig. 2F'];
+  const rows=C.reconcile([],comments,'2',records,nextId).rows;
+  assert.deepEqual(rows.map(r=>r.reviewer),['1','2','1','','1','2']);
+  const unresolved=C.reconcile([],['Reviewer 1 and 2: Fig. 2A','审稿人一和二：图2B','审稿人 1 及审稿人 2：图 2C'],'2',records,nextId);
+  assert(unresolved.rows.every(row=>!row.reviewer));
+  rows.forEach((r,i)=>{r.reply='answer-'+i;r.note='internal-only';r.after=r.before;});
+  delete rows[2].after;rows[4].reply='  ';
+  const draft=scope=>C.responseDraft(C.responseRows(rows,records),scope,(zh,en)=>en);
+  assert.equal(draft(''),'');
+  assert.equal(draft('3'),'');
+  assert.match(draft('1'),/answer-0/);assert(!/answer-[1235]|图2B|Fig\. 2[CE]|internal-only|To complete/.test(draft('1')));
+  assert.match(draft('2'),/answer-1/);assert.match(draft('2'),/answer-5/);assert(!draft('2').includes('answer-0'));
+  assert.match(draft('author'),/To complete/);assert(!draft('author').includes('internal-only'));
+  assert.equal(C.responseDraft(C.responseRows(rows,flipped),'1',zh=>zh),'');
+  const prior=read({...log,entries:rows});
+  assert(prior.every(r=>!r.after));assert.equal(prior[1].reviewer,'2');
+  assert.throws(()=>read({...log,entries:[{...rows[0],reviewer:'x'}]}),/invalid-log/);
+  const revised=comments.slice();revised[0]='Reviewer #2: Fig. 2A';
+  assert.equal(C.reconcile(rows,revised,'2',records,nextId).rows[0].reply,'');
+}
 const out={widthMm:88,heightMm:40,dpi:600,panel:null},basis=W.reviewBasis({minTextPt:8,minLinePt:.25},{name:'Journal',ruleId:'rule-one'});
 const review={output:out,reviewBasis:basis};
 assert(W.matchesOutput(review,out,null,'svg',basis));

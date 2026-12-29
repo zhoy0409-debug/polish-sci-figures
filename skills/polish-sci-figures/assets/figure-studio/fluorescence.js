@@ -16,6 +16,35 @@
     if(/^(cy5|647|af647|farred)$/i.test(name))return '#ff58d8';
     return palette[index%palette.length];
   }
+  // Only the displayed RGB choice is known. An identical colour cannot
+  // establish whether two source planes were acquired independently.
+  function mergeColours(channels){
+    const groups=new Map(),used=[];
+    for(const c of channels)if(c.include){
+      const key=c.color.toLowerCase();
+      if(!groups.has(key)){groups.set(key,[]);used.push(key);}
+      groups.get(key).push(c.name);
+    }
+    const conflicts=[...groups.values()].filter(names=>names.length>1),changes=new Map();
+    if(!conflicts.length)return {conflicts,changes};
+    // Reuse the submission checker's colour simulations. Prefer a candidate
+    // whose closest pair stays distinct across all of the simulated views.
+    const quality=typeof StudioFigureQuality==='undefined'?require('./figure-quality.js'):StudioFigureQuality;
+    const views=[undefined,...Object.keys(quality.VISION)],cache=new Map();
+    const ink=c=>{
+      if(!cache.has(c))cache.set(c,views.map(view=>quality.lab(c,view)));
+      return cache.get(c);
+    };
+    const distance=(a,b)=>Math.min(...ink(a).map((lab,i)=>quality.deltaE(lab,ink(b)[i])));
+    for(const names of conflicts)for(const name of names.slice(1)){
+      // Preserve unaffected colours and the first channel of each pair.
+      const score=colour=>Math.min(...used.map(existing=>distance(colour,existing)));
+      const candidates=['#ff7fc0','#ffd143','#36dbff','#ff5542','#4775ff','#00ff72'];
+      const best=candidates.map(color=>({color,score:score(color)})).sort((a,b)=>b.score-a.score)[0].color;
+      changes.set(name,best);used.push(best);
+    }
+    return {conflicts,changes};
+  }
   function filename(value){
     const stem=value.replace(/(?:\.ome)?\.(?:tiff?|png|jpe?g)$/i,'');
     const pieces=stem.split(/([_.\s-]+)/),matches=[];
@@ -124,20 +153,83 @@
     }
     return {groups,channels,bits,problems:unique(problems)};
   }
-  function displayPlane(plane,component,crop,cfg,edge=0){
+  // Build a display lookup at the source bit depth. Averaging raw intensities
+  // before windowing, gamma or saturated RGB addition would change the preview.
+  function displayLookup(bits,cfg,clipped){
+    const levels=1<<bits,rgb=[1,3,5].map(i=>parseInt(cfg.color.slice(i,i+2),16)),table=new Uint8ClampedArray(levels*4);
+    for(let i=0;i<levels;i++){
+      const v=Math.pow(Math.min(1,Math.max(0,(i-cfg.low)/(cfg.high-cfg.low))),1/cfg.gamma),j=i*4;
+      table[j]=v*rgb[0];table[j+1]=v*rgb[1];table[j+2]=v*rgb[2];table[j+3]=255;
+      if(clipped){
+        if(i<cfg.low||i>cfg.high){
+          table[j]=i<cfg.low?0:255;table[j+1]=i<cfg.low?185:58;table[j+2]=i<cfg.low?255:0;
+        }else table[j]=table[j+1]=table[j+2]=Math.round((table[j]+table[j+1]+table[j+2])/3);
+      }
+    }
+    return table;
+  }
+  function renderDisplay(sources,crop,edge,clipped=false){
     const scale=edge?Math.min(1,edge/Math.max(crop.w,crop.h)):1;
     const w=Math.max(1,Math.round(crop.w*scale)),h=Math.max(1,Math.round(crop.h*scale));
-    const rgba=new Uint8ClampedArray(w*h*4),rgb=[1,3,5].map(i=>parseInt(cfg.color.slice(i,i+2),16));
-    const levels=1<<plane.bits,table=new Float64Array(levels);
-    for(let i=0;i<levels;i++)table[i]=Math.pow(Math.min(1,Math.max(0,(i-cfg.low)/(cfg.high-cfg.low))),1/cfg.gamma);
+    const rgba=new Uint8ClampedArray(w*h*4);
+    const maps=sources.map(({plane,component,cfg})=>({plane,component,table:displayLookup(plane.bits,cfg,clipped)}));
+    function readRow(y,pixels,offset){
+      for(let c=0;c<maps.length;c++){
+        const {plane,component,table}=maps[c],{samples,values}=plane;
+        let p=((crop.y+y)*plane.width+crop.x)*samples+component;
+        for(let x=0,k=offset;x<crop.w;x++,p+=samples,k+=4){
+          const j=values[p]*4;
+          if(!c){
+            pixels[k]=table[j];pixels[k+1]=table[j+1];pixels[k+2]=table[j+2];pixels[k+3]=255;
+          }else{
+            pixels[k]+=table[j];pixels[k+1]+=table[j+1];pixels[k+2]+=table[j+2];
+          }
+        }
+      }
+    }
+    if(scale===1){
+      for(let y=0;y<h;y++)readRow(y,rgba,y*w*4);
+      return {w,h,rgba};
+    }
+    // Exact area filtering with a single native scanline. A source pixel is
+    // w × h integer units, a preview pixel crop.w × crop.h of the same units.
+    const row=new Uint8ClampedArray(crop.w*4),sum=new Float64Array(w*3),area=crop.w*crop.h;
+    let last=-1;
     for(let y=0;y<h;y++){
-      const offset=(crop.y+Math.floor(y*crop.h/h))*plane.width+crop.x;
+      const top=y*crop.h,bottom=top+crop.h;
+      sum.fill(0);
+      for(let v=Math.floor(top/h);v*h<bottom;v++){
+        const dy=Math.min(bottom,(v+1)*h)-Math.max(top,v*h);
+        if(v!==last){readRow(v,row,0);last=v;}
+        for(let x=0;x<w;x++){
+          const left=x*crop.w,right=left+crop.w,j=x*3;
+          for(let u=Math.floor(left/w);u*w<right;u++){
+            const weight=dy*(Math.min(right,(u+1)*w)-Math.max(left,u*w)),p=u*4;
+            sum[j]+=weight*row[p];sum[j+1]+=weight*row[p+1];sum[j+2]+=weight*row[p+2];
+          }
+        }
+      }
       for(let x=0;x<w;x++){
-        const value=table[plane.values[(offset+Math.floor(x*crop.w/w))*plane.samples+component]],k=(y*w+x)*4;
-        rgba[k]=value*rgb[0];rgba[k+1]=value*rgb[1];rgba[k+2]=value*rgb[2];rgba[k+3]=255;
+        const k=(y*w+x)*4,j=x*3;
+        rgba[k]=sum[j]/area;rgba[k+1]=sum[j+1]/area;rgba[k+2]=sum[j+2]/area;rgba[k+3]=255;
       }
     }
     return {w,h,rgba};
+  }
+  function displayPlane(plane,component,crop,cfg,edge=0){
+    return renderDisplay([{plane,component,cfg}],crop,edge);
+  }
+  // A centred, unfiltered window. Leave pixels outside the selected crop
+  // transparent instead of moving the centre or copying the nearest edge.
+  function nativeWindow(plane,component,crop,x,y,size=25){
+    const rgba=new Uint8ClampedArray(size*size*4),half=size>>1,max=(1<<plane.bits)-1;
+    for(let j=0;j<size;j++)for(let i=0;i<size;i++){
+      const u=x+i-half,v=y+j-half;
+      if(u<0||v<0||u>=crop.w||v>=crop.h)continue;
+      const value=plane.values[((crop.y+v)*plane.width+crop.x+u)*plane.samples+component],k=(j*size+i)*4;
+      rgba[k]=rgba[k+1]=rgba[k+2]=255*value/max;rgba[k+3]=255;
+    }
+    return {w:size,h:size,rgba};
   }
   // Count native samples in the selected ROI, independent of preview scaling,
   // display colour and gamma. Cache only the most recent crop per component.
@@ -166,18 +258,7 @@
     return {total:crop.w*crop.h,under,over,min:h.min,max:h.max,bins:h.bins,levels};
   }
   function markClipped(layer,plane,component,crop,cfg){
-    const rgba=layer.rgba.slice();
-    for(let y=0;y<layer.h;y++)for(let x=0;x<layer.w;x++){
-      const i=(crop.y+Math.floor(y*crop.h/layer.h))*plane.width+crop.x+Math.floor(x*crop.w/layer.w);
-      const v=plane.values[i*plane.samples+component],k=(y*layer.w+x)*4;
-      if(v<cfg.low||v>cfg.high){
-        rgba[k]=v<cfg.low?0:255;rgba[k+1]=v<cfg.low?185:58;rgba[k+2]=v<cfg.low?255:0;
-      }else{
-        const grey=Math.round((rgba[k]+rgba[k+1]+rgba[k+2])/3);
-        rgba[k]=rgba[k+1]=rgba[k+2]=grey;
-      }
-    }
-    return {...layer,rgba};
+    return renderDisplay([{plane,component,cfg}],crop,Math.max(layer.w,layer.h),true);
   }
   function merge(into,layer){
     if(!into)return {...layer,rgba:layer.rgba.slice()};
@@ -696,8 +777,15 @@
       const actions=node('div',bottom,null,'fl-line'),replace=input(actions,t('更新原组','Update group'),'checkbox',false,'fluoReplace');
       const keep=act(actions,t('加入画布','Add to canvas'),()=>run(apply),'fluoApply','primary');
       const browser=StudioScientificTiffBrowser.create(),signalOwner=new AbortController(),signal=signalOwner.signal;
+      // Route only the focused loupe's arrows before the editor's document
+      // guard blocks canvas shortcuts. Rebuilding rows leaves no handlers.
+      const lensKeys=new WeakMap();
+      window.addEventListener('keydown',event=>{
+        if(!dialog.open||!dialog.contains(event.target)||event.isComposing||event.altKey||event.ctrlKey||event.metaKey)return;
+        lensKeys.get(event.target)?.(event);
+      },{capture:true,signal});
       let inputs=[],configs=new Map(),crops=new Map(),busy=false,plan=null,existing=null,notice='',timer,pendingCell=null,subset=null;
-      let changeBar=false,changePitch=false;
+      let changeBar=false,changePitch=false,previewInk=false;
       const rowBars=new Map(),rowPitch=new Map(),pitchEdits=new Set(),panFields=new Set();
       let reuseReview=null,baseline='',restoring=false;
       const draftKey=active?.batch||'new';
@@ -1112,6 +1200,7 @@
         });
       }
       function renderChannels(){
+        previewInk=false;
         initialiseBindings();
         channelList.replaceChildren();const m=matrix(inputs);
         if(!m.channels.length)return;
@@ -1144,6 +1233,38 @@
             low.value=lo<hi?lo:0;high.value=lo<hi?hi:max;adjust();
           });
         }
+      }
+      function reviewColours(m){
+        const {conflicts,changes}=mergeColours(m.channels);
+        const names=conflicts.flat();
+        for(const card of channelList.querySelectorAll('.fl-channel')){
+          card.classList.toggle('fl-same-colour',names.includes(card.dataset.channel));
+          if(names.includes(card.dataset.channel))card.querySelector('input[type=color]').setAttribute('aria-describedby','fluoMergeHint');
+        }
+        if(!conflicts.length){previewInk=false;return;}
+        const box=node('div',preview,null,'fl-review fl-colours','fluoMergeColours');
+        const hint=node('div',box,null,null,'fluoMergeHint');hint.setAttribute('role','status');
+        node('strong',hint,previewInk?t('预览配色 · 未应用','Colour preview · not applied'):t('合并图中有同色通道','Some channels share a merge colour'));
+        node('p',hint,conflicts.map(group=>group.join(' / ')).join(' · ')+t('　同色无法区分来源。请先核实通道是否独立采集，伪彩只影响显示。',' · Colour alone cannot distinguish these sources. Verify separate acquisition. Pseudocolour affects display only.'));
+        const controls=node('div',box,null,'fl-line');
+        if(!previewInk){
+          act(controls,t('预览区分配色','Preview distinct colours'),()=>{previewInk=true;update();},'fluoTryColours');
+          node('small',controls,t('也可保留原色继续','You can also keep the current colours'));
+          return;
+        }
+        m.channels=m.channels.map(cfg=>{
+          if(!changes.has(cfg.name))return cfg;
+          const color=changes.get(cfg.name);
+          const chip=node('span',controls,cfg.name+' '+color,'fl-colour-chip');
+          chip.style.setProperty('--chip',color);
+          return {...cfg,color};
+        });
+        act(controls,t('采用配色','Apply colours'),()=>{
+          for(const [name,color] of changes)configs.get(name).color=color;
+          renderChannels();update();
+        },'fluoAcceptColours','primary');
+        act(controls,t('保留原色','Keep original colours'),()=>{previewInk=false;update();},'fluoKeepColours');
+        confirm.disabled=true;
       }
       function settings(){
         const selected=inputs.filter(r=>r.enabled);
@@ -1242,6 +1363,9 @@
       let refreshChannels=false;
       function schedule(resetChannels=false){
         // Avoid a checked-then-unchecked flash while the preview is being rebuilt.
+        previewInk=false;
+        const previousColours=preview.querySelector('#fluoMergeColours');
+        if(previousColours)previousColours.inert=true;
         confirm.disabled=true;
         plan=null;confirm.checked=false;refreshButton();clearTimeout(timer);
         refreshChannels||=resetChannels;
@@ -1318,6 +1442,10 @@
       }
       function update(){
         confirm.disabled=false;
+        for(const card of channelList.querySelectorAll('.fl-same-colour')){
+          card.classList.remove('fl-same-colour');
+          card.querySelector('input[type=color]').removeAttribute('aria-describedby');
+        }
         barScope.hidden=true;exceptions.textContent='';
         plan=null;reuseReview=null;confirm.checked=false;preview.replaceChildren();refreshButton();
         const empty=!inputs.length;display.hidden=confirm.parentElement.hidden=jumps.hidden=empty;
@@ -1361,6 +1489,7 @@
           for(const r of subset)if(inputs.includes(r))r.enabled=true;subset=null;render();
         },'fluoRestoreBatch');
         if(m.problems.length){
+          previewInk=false;
           title.textContent=t('3　核对映射，点空格补图','3　Review mapping and fill blanks');
           splitAdvice(m);
           cellMatrix(m);
@@ -1375,19 +1504,23 @@
           if(rowPitch.size)act(preview,t('撤销按行补充标定','Reset field overrides'),()=>{rowPitch.clear();pitchEdits.clear();reconfirm.checked=false;update();});
           show(t('请核对提示。当前工程没有改动。','Check the issues. Your project is unchanged.'),true);return;
         }
-        if(m.old&&m.columnLabels&&titleLayout(owner,base).get(m.old[0])?.expanded)
+        m.expandedTitles=!!(m.old&&m.columnLabels&&titleLayout(owner,base).get(m.old[0])?.expanded);
+        if(m.expandedTitles)
           node('p',preview,t('画布已改变行列或标题，画布和导出将补全自动标题。恢复原行列与表头后可精简。','The layout or headings changed. Automatic titles expand on the canvas and in exports until the original grid and headings return.'),'fl-title-hint');
+        if(m.merged)reviewColours(m);
         reviewTitles(m);reviewPixels(m);
         const shared=m.groups.map(g=>g.sample);
         for(const row of channelList.querySelectorAll('.fl-channel')){
           const cfg=configs.get(row.dataset.channel);if(!cfg)continue;
           const scope=row.querySelector('.fl-range-scope')||node('small',row,null,'fl-range-scope');
-          scope.textContent=t('显示范围同步 ','Display range across ')+shared.length+t(' 个视野',' fields')+(m.merged&&cfg.include?t('和对应合并图',' and their merges'):'');
+          scope.textContent=t('显示范围同步 ','Display range across ')+shared.length+
+            (shared.length===1?t(' 个视野',' field'):t(' 个视野',' fields'))+
+            (m.merged&&cfg.include?(shared.length===1?t('和对应合并图',' and its merge'):t('和对应合并图',' and their merges')):'');
           scope.title=shared.join(' · ');
         }
         node('p',preview,t('拖动框选区域，同一行同步预览和裁剪。','Drag a region to preview and crop only this row.'));
         node('p',preview,t('直方图按裁剪区全部原始像素统计，纵轴为对数。低于和高于指超出显示范围，不等于采集饱和。','Histograms use all native pixels in each crop on a log count scale. Outside the display window does not imply detector saturation.'));
-        if(clipping.checked)node('p',preview,t('单通道预览中，蓝色低于下限，橙色高于上限。标记按预览尺寸采样，不进入成图。','Single-channel preview only. Blue is below range, orange above. Markers are sampled at preview size and never exported.'),'fl-alert');
+        if(clipping.checked)node('p',preview,t('单通道预览中，蓝色低于下限，橙色高于上限。缩略图按面积混合标记，精确数量请看直方图。标记不进入成图。','Single-channel preview only. Blue is below range, orange above. Thumbnails blend markers by area. See histogram counts for exact totals. Markers are never exported.'),'fl-alert');
         for(const g of m.groups)previewRow(g,m);
         const invalid=m.groups.filter(g=>g.barIssue);
         if(invalid.length){
@@ -1397,20 +1530,32 @@
           act(status,t('定位','Locate'),()=>jump(target.querySelector('.fl-row-bar'),target.querySelector('.fl-row-bar input')));
           return;
         }
+        if(previewInk){
+          show(t('仅预览，选择采用配色或保留原色后再确认。','Preview only. Apply the colours or keep the originals before confirming.'));
+          act(status,t('定位','Locate'),()=>jump(preview.querySelector('#fluoMergeColours'),preview.querySelector('#fluoAcceptColours')));
+          return;
+        }
         plan=m;
         const count=m.rows*m.cols;
-        show(m.rows+t(' 个视野 · ',' fields · ')+count+t(' 张小图 · 生成后可一次撤销',' panels · one undo')+
+        show(m.rows+(m.rows===1?t(' 个视野 · ',' field · '):t(' 个视野 · ',' fields · '))+count+
+          (count===1?t(' 张小图 · 生成后可一次撤销',' panel · one undo'):t(' 张小图 · 生成后可一次撤销',' panels · one undo'))+
           (m.old?t(' · 更新原组',' · update group'):context.blank?'':t(' · 追加到底部',' · append below')));
         refreshButton();
       }
       function layers(g,m,edge,visit){
+        const reduced=edge&&Math.max(g.crop.w,g.crop.h)>edge,combined=[];
         let sum=null;
         for(const cfg of m.channels){
-          const r=g.row.find(r=>r.channel===cfg.name),layer=displayPlane(r,r.component,g.crop,cfg,edge);
-          if(m.merged&&cfg.include)sum=merge(sum,layer);
-          const single=m.mono?displayPlane(r,r.component,g.crop,{...cfg,color:'#ffffff'},edge):layer;
-          visit(edge&&clipping.checked?markClipped(single,r,r.component,g.crop,cfg):single,cfg.name,r,cfg);
+          const r=g.row.find(r=>r.channel===cfg.name),included=m.merged&&cfg.include;
+          const clipped=!!edge&&clipping.checked;
+          const single=renderDisplay([{plane:r,component:r.component,cfg:m.mono?{...cfg,color:'#ffffff'}:cfg}],g.crop,edge,clipped);
+          if(included){
+            if(reduced)combined.push({plane:r,component:r.component,cfg});
+            else sum=merge(sum,m.mono||clipped?displayPlane(r,r.component,g.crop,cfg):single);
+          }
+          visit(single,cfg.name,r,cfg);
         }
+        if(combined.length)sum=renderDisplay(combined,g.crop,edge);
         if(sum)visit(sum,null);
       }
       function fieldCalibration(g,row,meta){
@@ -1461,11 +1606,38 @@
           row.classList.toggle('fl-native',native);
           compare.setAttribute('aria-pressed',String(native));
           compare.textContent=native?t('返回显示图','Back to display'):t('原图对照','Compare source');
-          redraw(c);scope.textContent=description();
+          redraw(c);
+          if(magnify)inspectPixel(pixelX,pixelY);else scope.textContent=description();
         },null,'fl-compare');
         compare.setAttribute('aria-pressed','false');
+        let magnify=false,pixelX=Math.floor(c.w/2),pixelY=Math.floor(c.h/2);
+        const lens=act(meta,t('像素放大','Pixel loupe'),()=>{
+          magnify=!magnify;
+          if(magnify&&pan){
+            pan=false;panFields.delete(field);row.classList.remove('fl-pan');
+            meta.querySelector('.fl-pan-toggle')?.setAttribute('aria-pressed','false');
+          }
+          lens.setAttribute('aria-pressed',String(magnify));
+          row.classList.toggle('fl-magnify',magnify);
+          for(const obj of surfaces){
+            if(!obj.plane)continue;
+            if(!magnify){obj.zoom.remove();obj.zoom=null;continue;}
+            obj.zoom=node('div',null,null,'fl-lens');
+            obj.surface.after(obj.zoom);
+          }
+          if(magnify)inspectPixel(pixelX,pixelY);else resetCursor();
+        },null,'fl-lens-toggle');
+        lens.setAttribute('aria-pressed','false');
+        lensKeys.set(lens,e=>{
+          if(!magnify)return;
+          const step={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+          if(!step)return;
+          e.preventDefault();e.stopPropagation();
+          inspectPixel(pixelX+step[0],pixelY+step[1]);
+        });
         if(cropped){
           const hand=act(meta,t('整行平移','Pan row'),()=>{
+            if(magnify)lens.click();
             pan=!pan;hand.setAttribute('aria-pressed',String(pan));row.classList.toggle('fl-pan',pan);
             if(pan)panFields.add(field);else panFields.delete(field);
             scope.textContent=description();
@@ -1490,19 +1662,33 @@
           });
         }
         const resetCursor=()=>{for(const obj of surfaces)obj.cursor.hidden=true;scope.textContent=description();};
+        function inspectPixel(x,y){
+          pixelX=Math.max(0,Math.min(c.w-1,x));pixelY=Math.max(0,Math.min(c.h-1,y));
+          for(const obj of surfaces){
+            obj.cursor.hidden=false;obj.cursor.style.left=(pixelX+.5)/c.w*100+'%';obj.cursor.style.top=(pixelY+.5)/c.h*100+'%';
+            if(!obj.zoom)continue;
+            const layer=nativeWindow(obj.plane,obj.plane.component,c,pixelX,pixelY);
+            if(!obj.zoom.firstChild)obj.zoom.append(draw(layer));
+            else obj.zoom.firstChild.getContext('2d').putImageData(new ImageData(layer.rgba,layer.w,layer.h),0,0);
+          }
+          const readings=g.row.map(r=>r.channel+' '+r.values[((c.y+pixelY)*r.width+c.x+pixelX)*r.samples+r.component]);
+          scope.textContent=t('原始值 ','Native values ')+[c.x+pixelX,c.y+pixelY].join(', ')+' px · '+readings.join(' · ')+
+            (magnify?t(' · 单通道原始灰度 25 × 25 px，移动、轻触或用方向键核对，关闭放大后可裁剪。',' · Native grayscale 25 × 25 px. Move, tap or use arrow keys. Turn off the loupe to crop.'):'');
+        }
         const tiles=node('div',row,null,'fl-tiles');tiles.style.setProperty('--fl-cols',m.cols);
         layers(g,m,480,(layer,channel,plane,cfg)=>{
           const tile=node('div',tiles,null,'fl-tile');
-          const caption=panelTitle(g.sample,channel,slot,m.cols,m.columnLabels);
-          const locate=act(tile,m.columnLabels?caption||'↗ '+(channel||'Merge'):channel||'Merge',()=>focusSources(channel?[plane]:g.row.filter(r=>configs.get(r.channel)?.include)),null,'fl-tile-label');
+          const index=slot++,cell=m.revision?.cells[index];
+          const caption=panelTitle(g.sample,channel,index,m.cols,m.columnLabels&&!m.expandedTitles);
+          const locate=act(tile,m.columnLabels?caption:channel||'Merge',()=>focusSources(channel?[plane]:g.row.filter(r=>configs.get(r.channel)?.include)),null,'fl-tile-label');
           locate.classList.toggle('fl-label-muted',m.columnLabels&&!caption);
           locate.title=t('定位左侧原文件','Locate source files');
           locate.setAttribute('aria-label',g.sample+' · '+(channel||'Merge')+' · '+locate.title);
           const surface=node('div',tile,null,'fl-surface'),canvas=draw(layer);surface.append(canvas);
           node('span',surface,channel?t('原始灰度','Native gray'):t('当前合并图','Current merge'),'fl-compare-badge');
           const cursor=node('span',surface,null,'fl-probe');cursor.hidden=true;
-          surfaces.push({surface,canvas,cursor});
-          const cell=m.revision?.cells[slot++],info=cell&&measures(cell.annotation);
+          surfaces.push({surface,canvas,cursor,plane});
+          const info=cell&&measures(cell.annotation);
           const length=info?info.scale?.length:g.bar,width=info?info.width:g.widthUm;
           if(info)node('small',tile,width?t('全宽 ','Width ')+Number(width.toPrecision(7))+' μm':t('未标定','Uncalibrated'));
           if(length&&width&&!barError(width,length,g.crop)){
@@ -1540,6 +1726,7 @@
           const point=e=>{const r=surface.getBoundingClientRect();return [(e.clientX-r.x)/r.width,(e.clientY-r.y)/r.height].map(v=>Math.min(1,Math.max(0,v)));};
           surface.onpointerdown=e=>{
             if(e.button!==0||start||!e.isPrimary)return;
+            if(magnify){e.preventDefault();surface.setPointerCapture(e.pointerId);lens.focus({preventScroll:true});move(e);return;}
             resetCursor();pointer=e.pointerId;
             e.preventDefault();surface.setPointerCapture(pointer);start=point(e);
             panning=cropped&&(pan||e.shiftKey);
@@ -1550,12 +1737,7 @@
             if(pointer!=null&&pointer!==e.pointerId)return;
             const [x,y]=point(e);
             if(!start){
-              const u=Math.min(c.w-1,Math.floor(x*c.w)),v=Math.min(c.h-1,Math.floor(y*c.h));
-              for(const obj of surfaces){
-                obj.cursor.hidden=false;obj.cursor.style.left=(u+.5)/c.w*100+'%';obj.cursor.style.top=(v+.5)/c.h*100+'%';
-              }
-              const readings=g.row.map(r=>r.channel+' '+r.values[((c.y+v)*r.width+c.x+u)*r.samples+r.component]);
-              scope.textContent=t('原始值 ','Native values ')+[c.x+u,c.y+v].join(', ')+' px · '+readings.join(' · ');
+              inspectPixel(Math.floor(x*c.w),Math.floor(y*c.h));
               return;
             }
             if(panning){
@@ -1570,7 +1752,7 @@
             return r;
           };
           surface.onpointermove=move;
-          surface.onpointerleave=()=>{if(!start)resetCursor();};
+          surface.onpointerleave=()=>{if(!start&&!magnify)resetCursor();};
           surface.onpointercancel=surface.onlostpointercapture=()=>{
             if(!start)return;
             if(frame)cancelAnimationFrame(frame);
@@ -1637,5 +1819,5 @@
     }
     return {open};
   }
-  return {create,filename,parseRule,splitFields,extent,projectAxis,matrix,distribution,markClipped,displayPlane,merge,validate,verify,assemble,panelState,physicalFields,reeditPlan,remapInset,reusedPlanes,titlePlan,panelTitle,titleLayout,renderTitle,barError};
+  return {create,filename,parseRule,splitFields,extent,projectAxis,matrix,distribution,markClipped,displayPlane,renderDisplay,nativeWindow,merge,mergeColours,validate,verify,assemble,panelState,physicalFields,reeditPlan,remapInset,reusedPlanes,titlePlan,panelTitle,titleLayout,renderTitle,barError};
 });

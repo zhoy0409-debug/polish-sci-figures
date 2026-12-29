@@ -71,6 +71,43 @@ const StudioDataSources=(()=>{
   return asset.discovery?.tableKey===asset.table?.sha256&&asset.discovery?.sourceRows?asset.discovery:null;
  }
  function originalRows(asset){return discovery(asset)?.sourceRows||asset.table.rows;}
+ // Use the saved design, as in studio_replay.source_key. A repeated ID
+ // alone cannot distinguish a pair of conditions or two study visits.
+ function comparisonKey(asset,external){
+  const recipe=asset.recipe||{},declared=external&&discovery(asset)?.declarations;
+  if(declared){
+   const {roles,unit_confirmed,design}=declared;
+   if(unit_confirmed!==true||!roles)return [];
+   if(design==='paired'&&!(roles.before&&roles.after))return [roles.unit,roles.group];
+   if(design==='repeated')return [roles.unit,roles.time];
+   return ['paired','independent'].includes(design)?[roles.unit]:[];
+  }
+  if(recipe.family==='timecourse')return [recipe.unit,recipe.time];
+  if(recipe.design==='paired')return [recipe.subject,recipe.group];
+  if(recipe.family==='gallery'&&['paired_dumbbell','compare_paired_lines','compare_paired_change'].includes(recipe.parameters?.view))return ['unit'];
+  return [recipe.subject||recipe.unit||recipe.parameters?.unit].filter(Boolean);
+ }
+ function compareRows(before,after,asset,external){
+  const names=comparisonKey(asset,external);
+  const index=(rows,columns)=>{
+   const out=new Map();
+   for(let i=1;i<rows.length;i++){
+    const row=rows[i],key=columns.map(col=>row[col]);
+    if(columns.length&&(row.length!==rows[0].length||key.some(v=>typeof v!=='string'||!v||v.trim()!==v)))return;
+    const id=key.length?JSON.stringify(key):i;
+    if(out.has(id))return;
+    out.set(id,row);
+   }
+   return out;
+  };
+  if(names.length&&new Set(names).size===names.length&&names.every(name=>typeof name==='string'&&name.trim()&&
+      [before,after].every(rows=>rows[0].filter(c=>c===name).length===1))){
+   const columns=names.map(name=>before[0].indexOf(name));
+   const a=index(before,columns),b=index(after,names.map(name=>after[0].indexOf(name)));
+   if(a&&b)return {a,b,columns,names};
+  }
+  return {a:index(before,[]),b:index(after,[]),columns:[],names:[],unmatched:!!names.length};
+ }
  function reviewLines(asset,incoming,sourceRows){
   const old=asset.table.source;
   const result=[t('上次　','Before  ')+describe(old),t('本次　','Now  ')+describe(incoming)];
@@ -609,6 +646,6 @@ const StudioDataSources=(()=>{
    }
   });
  }
- return {text,t,digest,delimiter,decode,snapshot,describe,reviewLines,originalRows,columnPlan,resolveColumns,reviewColumns,savedContrast,refreshRecipe,mapSource,read,remember,bind,attach,inherit,controls,compare,summaryLabel,showComparison,draftPlan,reconcileDrafts,chooseShortPaste,carry,clipboardTable,chooseInput,workbookKey,workbookSets,candidates,revision,relations};
+ return {text,t,digest,delimiter,decode,snapshot,describe,reviewLines,originalRows,compareRows,columnPlan,resolveColumns,reviewColumns,savedContrast,refreshRecipe,mapSource,read,remember,bind,attach,inherit,controls,compare,summaryLabel,showComparison,draftPlan,reconcileDrafts,chooseShortPaste,carry,clipboardTable,chooseInput,workbookKey,workbookSets,candidates,revision,relations};
 })();
 if(typeof module!=='undefined')module.exports=StudioDataSources;

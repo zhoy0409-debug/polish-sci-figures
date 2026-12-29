@@ -300,7 +300,9 @@ def render(data,view,colors=None,figsize=(4.8,3.6)):
             _categorical(b,comparisons);b.set_xlim(-.5,len(comparisons)-.5);refmean=d.loc[d.group==ref,'value'].mean();lo,hi=a.get_ylim();b.set_ylim(lo-refmean,hi-refmean)
     elif view in {'compare_paired_lines','compare_paired_change'}:
         if view=='compare_paired_change':fig.delaxes(ax);ax,b=fig.subplots(1,2,gridspec_kw={'width_ratios':[1.45,1]})
-        for row in d.itertuples():ax.plot([0,1],[row.before,row.after],color='#ADB8C7',alpha=.5,lw=.7,zorder=1)
+        for i,row in enumerate(d.itertuples(),1):
+            ax.plot([0,1],[row.before,row.after],color='#ADB8C7',alpha=.5,lw=.7,zorder=1,
+                    gid=f'studio-pair-link-{i}')
         for i,values in enumerate((d.before,d.after)):
             dots=ax.scatter(np.full(len(d),i),values,color=c[i],s=15,edgecolors='white',linewidth=.3)
             bind_records(dots,d,d)
