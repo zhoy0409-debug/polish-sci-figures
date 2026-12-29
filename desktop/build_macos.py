@@ -24,8 +24,8 @@ import sysconfig
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '0.14.0'
-SUITE_VERSION = 'v1.18.0'
+VERSION = '0.15.0'
+SUITE_VERSION = 'v1.19.0'
 ARCHITECTURES = ('arm64', 'x86_64')
 RUNTIME_PACKAGES = ('numpy', 'scipy', 'pandas', 'matplotlib', 'openpyxl', 'Pillow',
                     'pypdfium2', 'pypdf', 'opencv-python-headless', 'pyinstaller',

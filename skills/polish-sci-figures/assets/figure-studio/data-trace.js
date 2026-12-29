@@ -45,6 +45,67 @@ const StudioDataTrace=(()=>{
   if(!sa||!sb||sa.edited||sb.edited||!sa.sha256||sa.sha256!==sb.sha256||sa.kind!==sb.kind||sa.sheet!==sb.sheet||sa.headerRow!==sb.headerRow)return false;
   return same(sa.choices,sb.choices)&&same(sa.mapping,sb.mapping)&&same(ma.original,mb.original);
  }
+ // Only the bundled paired renderers emit these endpoint collections. For
+ // 0.14 dumbbells lacking row metadata, require exact unique tick labels,
+ // the matching y coordinates and a common x projection for BOTH columns.
+ function pairedMarks(svg,asset,variant,lookup,meta,valid){
+  if(asset.recipe.family!=='gallery'||!['paired_dumbbell','compare_paired_change','compare_paired_lines'].includes(variant))return;
+  const rows=asset.table.rows,n=rows.length-1,header=rows[0],fields=['before','after'];
+  const unit=header.indexOf('unit'),cols=fields.map(f=>header.indexOf(f)),horizontal=variant==='paired_dumbbell';
+  if(Math.min(unit,...cols)<0||!Array.isArray(meta?.pointColors))return;
+  const endpoint=(axis,j)=>meta.pointColors.find(p=>p?.kind==='collection'&&p.id==='studio-mark-'+axis+'-points-'+j);
+  const ends=[endpoint(0,horizontal?1:0),endpoint(0,horizontal?2:1)];
+  const finite=c=>Array.isArray(c)&&c.length===2&&c.every(Number.isFinite);
+  if(!ends.every(p=>p?.centers?.length===n&&Array.isArray(p.centers)&&p.centers.every(finite)))return;
+  const close=(a,b)=>Math.abs(a-b)<1e-4;
+  let order=ends[0].recordRows;
+  if(horizontal&&ends.every(p=>!('recordRows' in p))){
+   const ids=new Map(rows.slice(1).map((r,i)=>[String(r[unit]),i+1]));
+   if(ids.size!==n||ids.has(''))return;
+   const parser=svg.ownerDocument?.defaultView?.DOMParser||globalThis.DOMParser;
+   const source=asset.variants?.find(v=>v.name===variant)?.svg;
+   const original=parser&&source?new parser().parseFromString(source,'image/svg+xml'):null;
+   order=[];
+   const values=[];
+   for(let j=0;j<n;j++){
+    const tick=lookup.get('ytick_'+(j+1)),label=(original?.getElementById('ytick_'+(j+1))||tick)?.querySelector('text');
+    const index=ids.get(label?.textContent);
+    const y=tick?.querySelector('use')?.getAttribute('y');
+    if(!index||y==null)return;
+    for(let side=0;side<2;side++){
+     const raw=rows[index][cols[side]],[x,py]=ends[side].centers[j];
+     if(!String(raw??'').trim()||!Number.isFinite(+raw)||!close(py,+y))return;
+     values.push([+raw,x]);
+    }
+    order.push(index);
+   }
+   const [a,x]=values[0],second=values.find(([b])=>b!==a);
+   const scale=second?(second[1]-x)/(second[0]-a):1;
+   if(!(scale>0&&Number.isFinite(scale))||values.some(([v,p])=>!close(x+(v-a)*scale,p)))return;
+  }else if(!same(order,ends[1].recordRows))return;
+  if(!valid(order)||order.length!==n)return;
+  const labels=asset.recipe.pair_labels||asset.discovery?.declarations?.pair_order;
+  const names=Array.isArray(labels)&&labels.length===2?labels:['Before','After'];
+  const marks=new Map(ends.map((p,j)=>[p,{order,field:fields[j],label:names[j]}]));
+  const change=variant==='compare_paired_change'&&endpoint(1,0);
+  if(change&&same(change.recordRows,order))marks.set(change,{order,field:'delta',label:names[1]+' − '+names[0]});
+  const paths=horizontal?(lookup.get('studio-pair-links')||lookup.get('LineCollection_1'))?.querySelectorAll('path'):null;
+  const links=[];
+  for(let j=0;j<n;j++){
+   const path=horizontal?paths?.[j]:(lookup.get('studio-pair-link-'+(j+1))||lookup.get('line2d_'+(j+1)))?.querySelector('path');
+   if(!path)continue;
+   const xy=path.getAttribute('d')?.trim().match(/^M\s*([\d.e+\-]+)[\s,]+([\d.e+\-]+)\s*L\s*([\d.e+\-]+)[\s,]+([\d.e+\-]+)$/i);
+   if(xy&&ends.every((p,k)=>p.centers[j].every((value,i)=>close(value,Number(xy[2*k+i+1])))))links.push({path,row:order[j]});
+  }
+  return {marks,links,order};
+ }
+ function identity(asset,mark){
+  if(!mark?.paired||mark.indexes.length!==1)return;
+  const rows=asset.table.rows,row=rows[mark.indexes[0]],field=mark.paired.field;
+  const cell=k=>row[rows[0].indexOf(k)];
+  // Show source cells for a change or connector, never an estimate inferred from geometry.
+  return {sample:cell('unit'),group:mark.paired.label,value:field==='delta'||field==='link'?cell('before')+' → '+cell('after'):cell(field)};
+ }
  function recordIndex(svg,asset,vi=Number(svg?.dataset?.variant)){
   const map=mapping(asset);
   if(!map||!svg||!asset.recipe)return null;
@@ -57,13 +118,14 @@ const StudioDataTrace=(()=>{
    try{return JSON.parse(lookup.get(name)?.textContent||'null');}catch{return null;}
   };
   const valid=indices=>Array.isArray(indices)&&indices.length&&indices.length<rows.length&&indices.every(index=>validRow(index,rows))&&new Set(indices).size===indices.length;
-  function add(node,indexes,summary=false){
+  function add(node,indexes,summary=false,paired){
    if(!node||!valid(indexes)||node.closest('defs,clipPath,metadata'))return;
    const mark={node,indexes,summary};
+   if(paired)mark.paired={field:paired.field,label:paired.label};
    if(byNode.has(node)){byNode.set(node,null);return;}
    byNode.set(node,mark);marks.push(mark);
   }
-  function points(group,indexes,nativeValues){
+  function points(group,indexes,nativeValues,paired){
    if(!group||!valid(indexes))return;
    let dots=[...group.querySelectorAll('use')].filter(node=>!node.closest('defs,clipPath'));
    if(!dots.length)dots=[...group.querySelectorAll('path')].filter(node=>!node.closest('defs,clipPath'));
@@ -82,18 +144,21 @@ const StudioDataTrace=(()=>{
      if(!Number.isFinite(scale)||scale>=0||y.some((v,i)=>Math.abs((x[i]-x[0])*scale+y[0]-v)>1e-3))return;
     }
    }
-   dots.forEach((node,i)=>add(node,[indexes[i]]));
+   dots.forEach((node,i)=>add(node,[indexes[i]],false,paired));
   }
-  const meta=read('studio-mark-styles');
+  const meta=read('studio-mark-styles'),variant=asset.variants?.[vi]?.name;
+  const pairs=meta?.version===1&&pairedMarks(svg,asset,variant,lookup,meta,valid);
   if(meta?.version===1){
    for(const point of Array.isArray(meta.pointColors)?meta.pointColors:[]){
-    if(point?.kind==='collection'&&valid(point.recordRows))points(lookup.get(point.id),point.recordRows);
+    const paired=pairs?.marks?.get(point),order=paired?.order||point?.recordRows;
+    if(point?.kind==='collection'&&valid(order))points(lookup.get(point.id),order,null,paired);
    }
+   for(const {path,row} of pairs?.links||[])add(path,[row],false,{field:'link',label:''});
    for(const record of Array.isArray(meta.recordSummaries)?meta.recordSummaries:[]){
     if(record&&valid(record.recordRows))add(lookup.get(record.id),record.recordRows,true);
    }
   }
-  const native=read('studio-category-groups'),variant=asset.variants?.[vi]?.name;
+  const native=read('studio-category-groups');
   const group=rows[0].indexOf(asset.recipe.group),value=rows[0].indexOf(asset.recipe.value);
   if(native?.version===1&&['estimation_graphic','raw_points_estimate_ci'].includes(variant)&&
      asset.recipe.design==='independent'&&group>=0&&value>=0&&Array.isArray(native.axes)){
@@ -114,7 +179,7 @@ const StudioDataTrace=(()=>{
     }
    }
   }
-  return {map,marks:marks.filter(mark=>byNode.get(mark.node)),find(node){
+  return {map,pairOrder:pairs?.order,marks:marks.filter(mark=>byNode.get(mark.node)),find(node){
    for(let n=node;n&&n!==svg;n=n.parentElement)if(byNode.has(n))return byNode.get(n);
    return null;
   }};
@@ -152,8 +217,13 @@ const StudioDataTrace=(()=>{
   // part of the exported artwork. Resolve only actual hit-tested glyphs.
   let tip,chooser,hoverTimer,press;
   const hideTip=()=>{clearTimeout(hoverTimer);if(tip)tip.hidden=true;};
-  function closeChoices(){chooser?.remove();chooser=null;}
+  function clearPairPreview(){
+   for(const n of art.querySelectorAll('[data-trace-active="preview"]'))n.removeAttribute('data-trace-active');
+  }
+  function closeChoices(){if(chooser){clearPairPreview();chooser.remove();chooser=null;}}
   function caption(asset,mark){
+   const pair=identity(asset,mark);
+   if(pair)return [pair.sample,pair.group,pair.value].filter(v=>v!==''&&v!=null).join('  ·  ');
    if(mark.summary)return t('汇总标记','Summary')+' · '+mark.indexes.length+' '+t('条记录','records');
    const i=mark.indexes[0],rows=asset.table.rows,r=asset.recipe;
    const cell=(...fields)=>{
@@ -178,7 +248,9 @@ const StudioDataTrace=(()=>{
     const m=index.find(node);if(!m||seen.has(m))continue;
     seen.add(m);hits.push(m);
    }
-   return hits;
+   // Do not offer an endpoint twice because its own line ends underneath it.
+   const endpoints=new Set(hits.filter(m=>m.paired&&m.paired.field!=='link').map(m=>m.indexes[0]));
+   return hits.filter(m=>m.paired?.field!=='link'||!endpoints.has(m.indexes[0]));
   };
   const chartFor=n=>n?.closest?.('svg[data-panel]');
   art.addEventListener('pointerover',e=>{
@@ -188,7 +260,7 @@ const StudioDataTrace=(()=>{
    if(!id||!api.asset(id)?.table||!e.target.closest?.('use,path,circle'))return;
    const x=e.clientX,y=e.clientY,owner=api.state();
    hoverTimer=setTimeout(()=>{
-    if(owner!==api.state()||!svg.isConnected||api.draft(id)||api.original())return;
+    if(chooser||owner!==api.state()||!svg.isConnected||api.draft(id)||api.original())return;
     const hits=candidates(svg,x,y);if(!hits.length)return;
     const m=hits.find(h=>!h.summary)||hits[0];
     if(!tip){tip=el(doc.body,'div','','traceTooltip');tip.setAttribute('role','tooltip');}
@@ -217,10 +289,20 @@ const StudioDataTrace=(()=>{
     const svg=frame(id);if(!svg||!valid())return;
     const hits=candidates(svg,x,y);
     if(hits.length<2||!hits.some(m=>!m.summary))return;
-    closeChoices();chooser=el(doc.body,'div',undefined,'traceChoices');chooser.setAttribute('role','group');
+    hideTip();closeChoices();chooser=el(doc.body,'div',undefined,'traceChoices');chooser.setAttribute('role','group');
     el(chooser,'strong',t('选择重叠对象','Choose object'));
     for(const m of hits.sort((a,b)=>Number(a.summary)-Number(b.summary))){
      const b=el(chooser,'button',caption(asset,m));
+     if(m.paired){
+      b.onmouseenter=b.onfocus=()=>{
+       clearPairPreview();if(!valid())return;
+       for(const related of lookup(svg)?.marks||[]){
+        if(related.paired&&related.indexes[0]===m.indexes[0]&&!related.node.hasAttribute('data-trace-active'))
+         related.node.setAttribute('data-trace-active','preview');
+       }
+      };
+      b.onmouseleave=b.onblur=clearPairPreview;
+     }
      b.onclick=()=>{
       closeChoices();if(!valid())return;
       const key=m.node.dataset.key||m.node.querySelector('[data-key]')?.dataset.key;
@@ -381,6 +463,6 @@ const StudioDataTrace=(()=>{
   sync();
   return {bindTable,reset,lookup,select,canvas(){if(active)draw();if(armed&&area.closest('[hidden]'))reset();}};
  }
- return {mapping,shared,recordIndex,mount};
+ return {mapping,shared,recordIndex,identity,mount};
 })();
 if(typeof module!=='undefined')module.exports=StudioDataTrace;

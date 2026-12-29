@@ -56,6 +56,39 @@ assert.equal(R.propose('Supplementary Fig. S3B shows the values.','S3',refs,C.re
 const alt='Supplementary Fig. 2B shows the values.';
 const supplementary=R.propose(alt,'S2',refs,C.references)[0];
 assert.equal(supplementary.panel,'panel-2');assert.equal(supplementary.source,alt);
+{
+  const record={...refs[0],revision,groups:[{name:'Control',n:10}]};
+  for(const label of ['Supplementary Figure 2A','Supplemental Fig. 2A','Supp. Fig. 2A','附图2A','补充图2A','补图2A','图 S 2A','Fig. S2A']){
+    const sentence=label+' Control (n = 4)';
+    assert.equal(R.propose(sentence,'S2',[record],C.references)[0].panel,record.id);
+    assert.equal(R.propose(sentence,'2',[record],C.references).length,0);
+    assert.deepEqual(C.compare(sentence,[record],'2').counts,[]);
+    assert.equal(C.compare(sentence,[record],'S2').counts.length,1);
+    const [token]=C.spans(sentence,'s2');
+    assert.equal(token.active,true);assert.equal(sentence[token.at],'A');
+    assert.equal(sentence.slice(token.start,token.end),label);
+    assert.deepEqual(M.inspect(M.quartoLines(sentence),[record],'2',C),[]);
+    assert.deepEqual(M.inspect(M.quartoLines(sentence),[record],'S2',C).map(x=>x.kind),['count','panel']);
+  }
+  const mixed='Figure 2A Control (n = 10). Supplementary Figure 2A Control (n = 4).';
+  assert.deepEqual(C.compare(mixed,[record],'2').counts,[]);
+  assert(C.compare(mixed,[record],'').unassigned);
+  assert.deepEqual(C.figureScopes('Supp. Figs. 2A and 3B'),['S2','S3']);
+  assert.deepEqual(C.references('Supp. Figs. 2A and 3B','S3'),['B']);
+  const results='Fig. 2A displays the values.';
+  const row={...R.entry(record.id,results,'primary','A'),revision},p={...scoped,results,rows:[row]};
+  for(const [label,expected] of [['A',true],['a',true],['',false],['B',false]]){
+    const current={...record,label};
+    assert.equal(R.bindingVerified(p,row,current),expected);
+    assert.equal(R.bindingVerified(p,{...row,reference:''},current),expected);
+    assert.equal(R.audit(p,[current],zh=>zh).some(r=>r.reason.includes('图号与当前面板')),!expected);
+    assert.equal(!!R.exportPlan(p,[current],'test').plan.rows[0].revision,expected);
+  }
+  assert(R.bindingVerified({results:'No explicit reference.'},{...row,reference:'',source:'No explicit reference.'},{...record,label:''}));
+  for(const quote of ['Supplementary Figure 2A shows the values.','Fig. 2B shows the values.']){
+    assert(!R.bindingVerified({...p,results:quote},{...row,source:quote},record));
+  }
+}
 const quarto=M.quartoLines('![a](a.png){#fig-mouse}\nSee @fig-mouse and @fig-missing.\n~~~{r}\n#| label: fig-score\n# @fig-skip\n~~~\nSee @fig-score.');
 const checks=M.inspect(quarto,refs,'2',C);
 assert.deepEqual(checks.map(r=>r.kind),['linked','unresolved','linked']);
@@ -89,6 +122,17 @@ if(!process.argv[2]){console.log('Research contract OK');process.exit(0);}
  try{
   await p.goto(url);await p.waitForFunction(()=>!document.body.inert&&!!document.querySelector('#projectMenu summary'));await $('#language').selectOption('zh-CN');await H.dismiss(p);
   await H.loadProject(p,demo);await open();
+  await $('#researchNumber').fill('2');await $('#researchResults').fill('Fig. 2A displays the values.');
+  await click('researchSuggest');await click('researchUse');
+  const missing=$('#researchDialog .rs-list article').first();
+  await missing.locator('select').first().selectOption('panel-0');
+  assert(await missing.locator('input[type=checkbox]').isDisabled());
+  assert.match(await missing.innerText(),/画布未显示 A/);
+  await click('researchClose');await click('researchDiscard');
+  const labelled=structuredClone(demo);
+  labelled.state.panels['panel-0'].label={text:'A',x:5,y:12,size:10,font:'Arial',color:'#000000',bold:true,manual:true};
+  labelled.project.initialState=structuredClone(labelled.state);
+  await H.loadProject(p,labelled);await open();
   await $('#researchNumber').fill('2');await $('#researchQuestion').fill('TRAINING-QUESTION-491');
   await $('#researchResults').fill('Fig. 2A 展示组间差异。另有未准备的显微照片。');await click('researchSuggest');
   assert.equal(await p.locator('#researchDialog .rs-order button').count(),2);

@@ -12,7 +12,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/polish-sci-
 from studio_pdf import inspect_final_page as inspect
 
 
-def audit(path, preview=None, min_pt=5.):
+def editor_min_pt(path: Path) -> float:
+    """Reuse only the measured text threshold. A PDF has no panel or object roles."""
+    if path.stat().st_size > 32_000_000:
+        raise ValueError("Select a Figure Studio review report up to 32 MB")
+    report = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(report, dict) or report.get("schema") != "figure-quality/1":
+        raise ValueError("Select figure-quality-report.json from Figure Studio")
+    basis, profile = report.get("reviewBasis"), report.get("profile")
+    value = basis.get("minTextPt") if isinstance(basis, dict) else None
+    if (type(value) not in (int, float) or not 4 <= value <= 36
+            or not isinstance(profile, dict) or profile.get("minTextPt") != value):
+        raise ValueError("Missing or inconsistent review threshold. Save a new check report.")
+    return float(value)
+
+
+def audit(path, preview=None, min_pt=8.):
     if not math.isfinite(min_pt) or min_pt <= 0:
         raise ValueError("Minimum type size must be positive and finite")
     if path.stat().st_size > 64000000:
@@ -42,8 +57,15 @@ if __name__ == "__main__":
     args.add_argument("pdf", type=Path)
     args.add_argument("--preview", type=Path, help="New folder for local page renders")
     args.add_argument("--out", type=Path, help="New JSON report")
-    args.add_argument("--min-pt", type=float, default=5., help="Effective font size review threshold (default 5 pt)")
+    threshold = args.add_mutually_exclusive_group()
+    threshold.add_argument("--studio-report", type=Path, help="Read the text threshold from a saved Figure Studio quality report")
+    threshold.add_argument("--min-pt", type=float, default=8., help="Effective font size review threshold (general review 8 pt, override for a journal)")
     opts = args.parse_args()
+    if opts.studio_report:
+        try:
+            opts.min_pt = editor_min_pt(opts.studio_report)
+        except (OSError, ValueError) as exc:
+            args.error(str(exc))
     data = json.dumps(audit(opts.pdf, opts.preview, opts.min_pt), indent=2)
     if opts.out:
         with opts.out.open("x", encoding="utf-8") as output:

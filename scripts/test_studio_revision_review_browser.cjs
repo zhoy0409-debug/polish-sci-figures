@@ -39,7 +39,13 @@ function project(){
     assert.equal(await note.inputValue(),'Local note');assert(!await item.locator('input').isChecked());
     await click('captionKeep');await p.waitForFunction(()=>!document.querySelector('#captionRestore').disabled);
     await shot(p,'revisions');
-    const responses=await download(()=>click('captionReplies'));
+    const authorCopy=async()=>{
+      await click('captionReplies');await $('#captionAudience').selectOption('author');
+      const expected=await $('#captionResponsePreview').inputValue();
+      const file=await download(()=>click('captionResponseDownload'));
+      assert.equal(file,expected);return file;
+    };
+    const responses=await authorCopy();
     assert(responses.includes('Addressed in the legend.'));assert(!responses.includes('Local note'));
     await click('openQualityWorkspace');
     assert(!JSON.stringify(await H.save(p)).includes('Local note'));
@@ -62,7 +68,7 @@ function project(){
     assert.equal(edited.entries[0].before[0].label,'A');assert.equal(edited.entries[0].original,'Fig. 2A: review legend');
     assert.equal(edited.entries[0].reply,'Addressed in the legend.');
     assert.equal(edited.entries[0].uid,first.entries[0].uid);
-    const revisedReply=await download(()=>click('captionReplies'));
+    const revisedReply=await authorCopy();
     assert.match(revisedReply,/意见　Fig\. 2A: review legend/);
     assert.match(revisedReply,/Fig\. 2A → Fig\. 2B/);
     assert(!revisedReply.includes('Local note'));
@@ -138,6 +144,36 @@ function project(){
     assert(!await $('#captionResults input').first().isChecked());
     const rechecked=JSON.parse(await download(()=>click('captionSave')));
     assert(rechecked.entries[0].lastConfirmed&&!rechecked.entries[0].after);
+    await $('#captionInput').fill('Reviewer #1: Fig. 2A check scale.\n审稿人二：图2A 核对标注。\nReviewer 1: Fig. 2A pending.\nOther: Fig. 2A same counts.');
+    await click('captionCheck');await $('#captionProposed button').first().click();
+    const li=$('#captionResults li');
+    for(const i of [0,1,2,3]){
+      const row=li.nth(i);
+      await row.getByText('给审稿人的回复').click();
+      const a=row.locator('select');
+      if(i===3)await a.selectOption('2');
+      else assert.equal(await a.inputValue(),i===1?'2':'1');
+      await row.locator('textarea').last().fill('answer-'+i);
+      if(i!==2){
+        await row.locator('input[type=checkbox]').click();
+        await p.waitForFunction(i=>document.querySelectorAll('#captionResults li')[i].dataset.status==='done',i);
+      }
+    }
+    await click('captionReplies');await $('#captionAudience').waitFor();
+    assert(await $('#captionResponseDownload').isDisabled());
+    await $('#captionAudience').selectOption('1');
+    const expected=await $('#captionResponsePreview').inputValue();
+    assert.match(expected,/answer-0/);assert(!/answer-[123]|pending/.test(expected));
+    const individual=await download(()=>click('captionResponseDownload'));
+    assert.equal(individual,expected);
+    await $('#captionAudience').selectOption('2');
+    const second=await $('#captionResponsePreview').inputValue();
+    assert.match(second,/answer-1/);assert.match(second,/answer-3/);assert(!second.includes('answer-0'));
+    await shot(p,'reviewer-preview');
+    await li.nth(3).locator('textarea').last().fill('edited');
+    assert.equal(await $('#captionResponseDownload').count(),0);
+    await click('captionReplies');await $('#captionAudience').selectOption('2');
+    assert(!/edited|answer-3/.test(await $('#captionResponsePreview').inputValue()));
     assert.deepEqual(errors,[]);assert.deepEqual(remote,[]);
     console.log('PASS stable quotes, revision IDs, free annotations, JSON handoff, relabelling, identical preflight thresholds and line geometry');
   }catch(e){console.error(e,errors,await $('#status,#captionStatus,#qualityStatus').allTextContents());await shot(p,'failed').catch(()=>{});process.exitCode=1;}

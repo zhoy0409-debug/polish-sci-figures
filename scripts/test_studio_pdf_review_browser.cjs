@@ -41,6 +41,13 @@ function fixture(){
     await box.getByText(/字号偏小/).waitFor();
     assert.match(await box.innerText(),/超出页面/);
     assert.match(await box.innerText(),/3 pt/);
+    await box.getByRole('button',{name:/查看标记/}).click();
+    const viewer=page.locator('#pdfFindingViewer');
+    await viewer.locator('img').waitFor();
+    await viewer.getByRole('button',{name:'放大查看'}).click();
+    await viewer.getByRole('button',{name:'下一处'}).click();
+    assert.match(await viewer.innerText(),/2 \/ 2/);
+    await viewer.getByRole('button',{name:'关闭'}).click();
     await box.scrollIntoViewIfNeeded();
     await page.screenshot({path:path.join(output,'review.png')});
     await page.locator('#language').selectOption('en');

@@ -6,6 +6,7 @@
 })(globalThis,function(){
 'use strict';
 const PLAN='figure-studio-research/1',EXCHANGE='figure-studio-evidence/1';
+const {figureScopes,references}=typeof module==='object'&&module.exports?require('./figure-caption.js'):globalThis.StudioFigureCaption;
 const ROLES={
   unknown:['待定','Undecided'],primary:['主要结果','Main result'],context:['研究概况','Overview'],
   image:['代表性图像','Representative image'],quant:['定量比较','Quantification'],
@@ -61,6 +62,17 @@ function anchors(plan,row){
 }
 function sourceMatches(plan,row){
   if(!row?.source.trim())return !row?.reference;
+  // An exact quote from another figure still cannot verify this one. This
+  // also covers plans created before supplemental prefixes were recognised.
+  const number=(plan.number||'').trim().toUpperCase();
+  if(number)for(const line of sentences(row.source)){
+    const scope=figureScopes(line);
+    if(scope.length&&!scope.includes(number))return false;
+  }
+  if(row.reference){
+    const labels=references(row.source,number);
+    if(labels.length&&!labels.includes(row.reference.trim().toUpperCase()))return false;
+  }
   if(!plan.results.trim())return !row.reference;
   return anchors(plan,row).every(a=>a.index>=0);
 }
@@ -78,42 +90,19 @@ function updateImpact(plan,changed){
   }
   return {ids:rows.map(r=>r.panel),count:complete&&positions.size?positions.size:null};
 }
-function bindingVerified(plan,row,panel){
-  return !!(panel&&row&&row.panel===panel.id&&row.revision&&row.revision===panel.revision&&!panel.pending&&
-    (!row.reference||!panel.label||row.reference.toUpperCase()===panel.label.toUpperCase())&&sourceMatches(plan,row));
-}
-// Parse "Supplementary Figure 2" under S2, without rewriting the stored
-// sentence, the reviewer's words, or offsets in the original manuscript.
-function referenceText(source){
-  return source.replace(/(?:\bsupp(?:lementary|lemental)?\.?\s+fig(?:ure)?s?\.?|(?:补充|附|补)图)\s*(?=\d)/gi,match=>match+'S')
-    .replace(/((?:\bfig(?:ure)?s?\.?|图)\s*s)\s+(?=\d)/gi,'$1');
-}
-function figureScopes(source){
-  source=referenceText(source);
-  const numbers=new Set();
-  const refs=/(?:\bfig(?:ure)?s?\.?|图)\s*([sS]?\d+)|(?:[,，;；、&]|和|与|及|\band\b|\bor\b)\s*([sS]?\d+)(?=[a-z](?![a-z0-9]))/gi;
-  for(const m of source.matchAll(refs)){
-    if(!m[1]&&!numbers.size)continue;
-    const first=(m[1]||m[2]).toUpperCase();
-    numbers.add(first);
-    if(!m[1])continue;
-    // Recognise compact lists and ranges immediately following a figure,
-    // without scanning unrelated sample sizes elsewhere in the sentence.
-    let rest=source.slice(m.index+m[0].length),prev=first;
-    const plural=/^fig(?:ure)?s\b/i.test(m[0]);
-    for(;;){
-      const next=/^(?:\s*[(（]?[a-z][)）]?(?![a-z0-9])(?:\s*[-–—]\s*[a-z](?![a-z0-9]))?)?\s*(,|，|、|&|和|与|及|至|[-–—]|\band\b|\bor\b|\bto\b)\s*(?:and\s+)?(s?\d+)(?!\d|\.\d)/i.exec(rest);
-      if(!next)break;
-      if(!plural&&/^[,，]$/.test(next[1])&&!/^s/i.test(next[2])&&!/^[a-z](?![a-z0-9])/i.test(rest.slice(next[0].length)))break;
-      const value=next[2].toUpperCase();
-      if(/^(?:[-–—至]|to)$/i.test(next[1])&&prev.startsWith('S')===value.startsWith('S')){
-        const prefix=value.startsWith('S')?'S':'',a=Number(prev.slice(prefix.length)),b=Number(value.slice(prefix.length));
-        if(Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&b-a<=100)for(let i=a+1;i<b;i++)numbers.add(prefix+i);
-      }
-      numbers.add(value);prev=value;rest=rest.slice(next[0].length);
-    }
+// Manual entries can contain an explicit reference even without a proposal.
+// Keep single figures with no explicit panel letter eligible for review.
+function unmatchedReference(plan,row,panel){
+  let ref=row.reference.trim().toUpperCase();
+  if(!ref&&row.source){
+    const named=references(row.source,plan.number);
+    if(named.length===1)ref=named[0];
   }
-  return [...numbers];
+  return ref&&(panel?.label||'').trim().toUpperCase()!==ref?ref:'';
+}
+function bindingVerified(plan,row,panel){
+  return !!(panel&&!panel.blank&&row&&row.panel===panel.id&&row.revision&&row.revision===panel.revision&&!panel.pending&&
+    !unmatchedReference(plan,row,panel)&&sourceMatches(plan,row));
 }
 function scopedSentences(text){
   // Conservatively carry the figure context over unnumbered trailing
@@ -130,7 +119,7 @@ function propose(text,number,records,refs){
   for(const {source,scope,explicit} of scopedSentences(text)){
     if(number&&scope.length&&!scope.includes(number.toUpperCase()))continue;
     const ambiguous=new Set(scope).size>1;
-    const labels=ambiguous?[]:refs(referenceText(source),number.toUpperCase());
+    const labels=ambiguous?[]:refs(source,number.toUpperCase());
     const add=(panel,ref)=>{if(out.length>=24||source.length>900)throw Error('请按图拆分长段落 / Split the results by figure or sentence');
       const row=entry(panel,source,suggest(source),ref);out.push(row);return row;};
     if(!labels.length){add('','');continue;}
@@ -159,7 +148,8 @@ function audit(plan,records,t){
     if(row.role==='unknown'||!row.source.trim())push('science',r.id,t('补充面板作用和结果依据。','Confirm the role and supporting result.'));
     if(!sourceMatches(plan,row))
       push('science',r.id,t('原句与当前结果段不完全相符，请对照。','Compare this excerpt with the updated Results.'));
-    if(row.reference&&row.reference!==r.label.toUpperCase())push('science',r.id,t('原文图号与当前面板不符，原为 ','Panel reference has changed from ')+row.reference);
+    const wrong=unmatchedReference(plan,row,r);
+    if(wrong)push('science',r.id,t('原文图号与当前面板不符，原为 ','Panel reference has changed from ')+wrong);
     if(r.table&&!row.unit.trim())push('science',r.id,t('区分独立单位和重复测量，不能直接按行计数。','Confirm independent units versus repeated measurements.'));
     if(row.revision!==r.revision)push('science',r.id,row.revision?t('来源、图形或排版已变化，重新核对。','Data, figure or layout changed. Review again.'):t('关联尚未由作者确认。','Binding awaits author confirmation.'));
   }
@@ -205,6 +195,7 @@ function scopePlan(plan,includeShared=false){
 }
 function exportPlan(plan,records,projectId,includeShared=false){
   const scoped=scopePlan(plan,includeShared);
+  for(const row of scoped.rows)if(row.revision&&!bindingVerified(scoped,row,records.find(r=>r.id===row.panel)))row.revision='';
   const active=new Set(scoped.rows.map(r=>r.panel));
   return {schema:EXCHANGE,projectId,plan:scoped,
     panels:records.filter(r=>!scoped.number||active.has(r.id)).map(({id,label,revision,groups,method,pending,annotation})=>
@@ -535,9 +526,13 @@ function mount(host){
           const links=jump(panel);
           const locate=el('div','','rs-actions'),conflict=el('div','','rs-warn');
           refreshSource=()=>{
-            const matches=sourceMatches(plan,row),wrong=!!(row.reference&&panel.label&&row.reference.toUpperCase()!==panel.label.toUpperCase());
-            check.disabled=panel.pending||!matches||wrong;
-            message.textContent=panel.pending?t('先完成数据与统计更新','Resolve pending changes'):wrong?t('原文与面板编号不符，请重新关联','Panel label changed. Reassign this excerpt.'):!matches?t('请先解决原句差异','Resolve excerpt changes first'):t('已核对当前关联','Binding reviewed');
+            const matches=sourceMatches(plan,row),wrong=unmatchedReference(plan,row,panel);
+            check.disabled=panel.pending||!matches||!!wrong;
+            if(check.disabled)check.checked=false;
+            message.textContent=panel.pending?t('先完成数据与统计更新','Resolve pending changes'):
+              wrong&&!panel.label?t('画布未显示 '+wrong+'，请补上标号或核对原句','Panel '+wrong+' has no visible label. Add it or check the excerpt.'):
+              wrong?t('原文与面板编号不符，请重新关联','Panel label changed. Reassign this excerpt.'):
+              !matches?t('请先解决原句差异','Resolve excerpt changes first'):t('已核对当前关联','Binding reviewed');
             locate.replaceChildren();conflict.replaceChildren();
             const parts=anchors(plan,row);
             for(const [j,a] of parts.entries()){
@@ -557,7 +552,7 @@ function mount(host){
             if(!matches){
               conflict.append(el('p',t('原记录 · ','Previous · ')+row.source));
               const ref=(row.reference||panel.label||'').toUpperCase();
-              const fresh=sentences(plan.results).filter(s=>ref&&StudioFigureCaption.references(s,plan.number.trim().toUpperCase()).includes(ref));
+              const fresh=sentences(plan.results).filter(s=>ref&&references(s,plan.number.trim().toUpperCase()).includes(ref));
               if(fresh.length){
                 const updated=fresh.join('\n');
                 conflict.append(el('p',t('当前原文 · ','Current · ')+updated));

@@ -498,12 +498,15 @@ const StudioExperienceTools=(()=>{
       ].map(([id,category,zh,en,terms,run])=>({id,category,zh,en,terms,run,dialogOnly:true}));
       const aliases={'scale-bar':['加比例尺','比例尺','同一倍率','标尺','添加比例尺','插入标尺','scale bar','scalebar','add scale bar'],review:['自动检查','投稿检查','投稿预检','preflight','图形质检'],discovery:['导入 excel','导入excel','excel','excel 导入','import excel'],inset:['放大局部','局部放大'],'history-undo':['返回上一步','撤销','undo'],'object-align':['对齐','等间距','等距','align','distribute'],'paper-figures':['批量导出','batch export'],vision:['灰度预览','色盲','色觉','色盲模拟','color blindness'],'refresh-source':['更新 excel','刷新数据','update data','更换数据'],'paint-figure':['整图格式刷','格式刷','图表格式刷']};
       Object.assign(aliases,{
-        'scale-bar':[...aliases['scale-bar'],'加标尺','加个比例尺','加个标尺','图像比例尺','画标尺','添加标尺','画比例尺','放标尺','add a scale bar'],
+        discovery:[...aliases.discovery,'配对','配对图','配对样本','实验前后','前后对比','独立样本','火山图','配对设计','交换组别','切换组别','交换参照组','paired','paired data','before and after','volcano plot','independent samples','swap groups'],
+        statistics:['置信区间','标准差','confidence interval','standard deviation'],
+        'history-undo':[...aliases['history-undo'],'撤回','撤消'],
+        'scale-bar':[...aliases['scale-bar'],'校准','显微镜','标定','校准比例尺','calibration','calibrate','加标尺','加个比例尺','加个标尺','图像比例尺','画标尺','添加标尺','画比例尺','放标尺','add a scale bar'],
         inset:[...aliases.inset,'图片放大','放大框','放大局部','局部细节','画放大图'],
         'save-tiff':['导出tif','导出tiff','保存tif','保存tiff','export tif','export tiff'],
         'legend-style':['图例','改图例','图例样式','legend'],caption:['图注','改图注','caption'],
         research:['分析单位','实验单位','重复结构','analysis unit','experimental unit'],
-        'stat-annotation':['加星号','星号','标星','显著性','标显著性','加显著性','标注显著性','显著性标注','加P值','标P值','p值','significance','add stars','significance stars','p value','p-value'],
+        'stat-annotation':['显著性标记','显著性标识','加星号','星号','标星','显著性','标显著性','加显著性','标注显著性','显著性标注','加P值','标P值','p值','significance','add stars','significance stars','p value','p-value'],
         'data-table':['改数据','修改数据','编辑表格','看数据','看源表','原始数据','数据表','粘贴数据','edit data','edit table'],
         'figure-workbook':['源表','源数据','投稿材料','导出源数据','原始数据导出','导出excel','excel导出','导出表格','导出xlsx','source data','export excel','export data','export workbook'],
         'save-picture':['保存为图片','保存图片','存为图片','另存为图片','导出图片','图片另存为','export image','save picture'],
@@ -511,7 +514,7 @@ const StudioExperienceTools=(()=>{
         'chart-variants':['换图型','换图形','换图表','切换图型','更换图型','change chart type'],
         'paper-figures':[...aliases['paper-figures'],'补充材料','补充图','supplementary figures'],
         'panel-templates':['组图','科研组图','组图模板','拼图模板','figure template'],
-        marks:['误差线','误差棒','加误差棒','加误差线','调整误差线','error bar','error bars'],
+        marks:['调大散点','调小散点','调大点','调小点','点大小','放大散点','缩小散点','point size','larger points','误差线','误差棒','加误差棒','加误差线','调整误差线','error bar','error bars'],
         axes:['去掉网格线','网格线','设置坐标轴','改坐标轴','grid lines','gridlines'],
         rectify:['切图','裁图','裁切','裁剪','裁剪图片','crop image'],layout:['拼图','排版','排图','间距','调整间距','arrange panels'],
         annotations:['画箭头','加箭头','加文字','插入箭头','add arrow','add text'],fonts:['改字号','调字号','修改字体','字体大小','统一字体','font size'],
@@ -533,7 +536,12 @@ const StudioExperienceTools=(()=>{
         const variant=/^(?:改成|换成|改为|更换为|画|做|切换成)?(?:柱状图|柱形图|条形图|散点图?|箱线图|小提琴图|雨云图|折线图|barplot|barchart|boxplot|scatterplot)$/.test(term);
         // Match the requested operation before generic words such as “image” or “text”.
         // A sentence suggests a tool only. Numbers never apply measurements or edits.
+        const pointColour=/^(?:调整|设置|改|改变|修改|换|更换)?(?:样本点|散点|点|圆点)(?:的)?(?:颜色|色|配色)$|^(?:change)?(?:point|marker|dot)colou?r$/.test(term);
+        const pointSize=/^(?:调大|调小|放大|缩小|调整|设置|改变|修改)?(?:样本点|散点|圆点|点)(?:的)?(?:大小|尺寸)?$|^(?:pointsize|largerpoints|smallerpoints)$/.test(term)&&term!=='点'&&term!=='散点';
         function intent(value){
+          if(pointColour)return 'marks';
+          if(/^(统一颜色|统一配色|改变配色|统一组别颜色)$/.test(value)&&context.chart)return 'palette';
+          if(/^(更改组名|修改组名|更换组名|改组名|重命名组别)$/.test(value))return context.chart?'data-table':'discovery';
           if(/(?:原始?数据|源数据).*(?:在哪|哪里|查看|位置)|(?:查看|定位|找到)(?:原始?数据|原表)|source(?:row|table)/.test(value))return context.chart?'data-table':'discovery';
           if(/(?:保存|导出|存成|另存|打印|export|save|print).*pdf|^pdf$/.test(value))return 'print-figure';
           if(/(?:点|圆点|散点|标记|dot|marker|points?).{0,4}(?:大|小|粗|细|尺寸|size|bigger)|(?:放大|缩小|bigger).{0,3}(?:点|marker|dot)/.test(value))return 'marks';
@@ -571,12 +579,37 @@ const StudioExperienceTools=(()=>{
           const value=exact?100:label.includes(q)?70:words.every(w=>text.includes(w))?50:a.terms.toLowerCase().split(' ').some(related)?10:0;
           return value+(value&&context.image&&a.category==='image'?1:0);
         };
-        const found=catalog.filter(a=>q?score(a)>0:currentCategory==='common'?common.includes(a.id)||pins.has(a.id)||recent.includes(a.id):a.category===currentCategory);
+        const found=catalog.filter(a=>q?score(a)>0&&!(pointColour&&context.chart&&a.category==='image'):currentCategory==='common'?common.includes(a.id)||pins.has(a.id)||recent.includes(a.id):a.category===currentCategory);
         const rank=id=>recent.includes(id)?3-recent.indexOf(id):0;
         found.sort((a,b)=>(q?score(b)-score(a):0)||Number(pins.has(b.id))-Number(pins.has(a.id))||(!q&&currentCategory==='common'?rank(b.id)-rank(a.id):0));
-        const matches=workbench?(()=>{const rows=new Map();for(const a of found){const item=workbench.menus.find(x=>x.aliases.includes(a.id)),id=item?.id||a.id;if(!rows.has(id))rows.set(id,{...(item?.action||a),id,category:item?.owner||a.category,run:a.run});}return [...rows.values()];})():found;
+        const matches=workbench?(()=>{const rows=new Map();for(const a of found){const item=workbench.menus.find(x=>x.aliases.includes(a.id)),id=item?.id||a.id;if(!rows.has(id))rows.set(id,{...(item?.action||a),id,category:item?.owner||a.category,run:a.run});}return [...rows.values()];})():found.map(a=>({...a}));
         const preferred=colorAliases.has(term)?colorAction(host.context?.().color,q==='改色'):null;
         if(preferred)matches.unshift(preferred);
+        // Use the inspector already bound to this selection. Search never changes data or style.
+        const field=pointColour?'focus-hex':pointSize?'focus-value-pointScale':'';
+        const fieldNode=field&&byId(field);
+        if(fieldNode&&!fieldNode.disabled&&fieldNode.closest('#focusInspector')&&fieldNode.getClientRects().length&&!pinning){
+          const target=byId('focusInspector').querySelector('.focus-scope [aria-pressed="true"]')?.textContent;
+          matches.unshift({id:pointColour?'point-color':'point-size',category:'style',dialogOnly:true,
+            zh:pointColour?'修改散点颜色':'调整散点大小',en:pointColour?'Point colour':'Point size',
+            hint:target||t('当前选择','Current selection'),run:()=>{
+              const active=byId(field);if(!active||active.disabled)return;
+              active.scrollIntoView({block:'nearest'});active.focus();active.select();
+            }});
+        }
+        if(destination==='discovery'&&/配对|实验前后|独立样本|交换组别|交换参照组|切换组别|前后对比|paired|beforeandafter|swapgroups|independentsamples/.test(term)){
+          const match=matches.find(x=>x.id==='discovery');
+          if(match){
+            match.hint=t('核对对象编号、条件顺序和重复结构，不自动更改设计','Review IDs, condition order and replication before choosing a design');
+            match.zh='核对组别与配对设计';match.en='Review groups and pairing';
+            const launchDiscovery=match.run;
+            match.run=()=>{launchDiscovery();doc.defaultView.requestAnimationFrame(()=>{
+              const design=byId('discovery-design'),level=byId('discovery-data_level');
+              const input=[design,level,byId('discoveryData')].find(n=>n?.getClientRects().length);
+              input?.focus();
+            });};
+          }
+        }
         const sections=[];
         if(q||currentCategory==='common'&&(pins.size||recent.length)){
           for(const action of matches){
@@ -595,7 +628,7 @@ const StudioExperienceTools=(()=>{
                 name.textContent+=' · '+match[1]+' pt '+t('预览','preview');
               }
             }
-            const tip=(a.id==='scale-bar'&&!context.image)?t('先选原图或放大图，再设置标定和尺长','Select a source image or inset to calibrate it.'):
+            const tip=a.hint?a.hint:(a.id==='scale-bar'&&!context.image)?t('先选原图或放大图，再设置标定和尺长','Select a source image or inset to calibrate it.'):
               a.id==='match-image-width'?t('按住 Shift 选中两张或更多图片。仅改排版，可撤销。','Shift-click two or more images. Only the layout changes.'):
               a.id==='object-align'&&context.selectionCount<2?t('按住 Shift 再选一个对象，即可对齐','Shift-click a second object to align.'):
               a.id==='fonts'?t('调整所选文字或当前小图的字号','Change the size of the selection or panel text.'):

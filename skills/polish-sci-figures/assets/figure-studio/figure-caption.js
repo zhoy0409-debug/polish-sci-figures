@@ -7,24 +7,35 @@
   'use strict';
   // The whole sequence of references is tokenised BEFORE choosing one
   // figure. The end of a clause cannot consume counts from the next figure.
-  function spans(line,number=''){
+  function spans(line,number='',scopes){
+    number=String(number||'').trim().toUpperCase();
     // A short form ("Figs. 2A and 3B") is a boundary only in an
     // established figure context. A shared list of *panels* has no digits.
-    const marker=/(?:\bfig(?:ure)?s?\.?|图)\s*([sS]?\d+)(?!\d)|\bpanels?\b|面板|小图|[(（]([A-Z])[)）]|(?:[,，;；、&]|和|与|及|\band\b|\bor\b)\s*([sS]?\d+)(?=[a-z](?![a-z0-9]))/gi;
+    // Keep all offsets in the unmodified manuscript so updating a panel
+    // letter never replaces a character inside "Supp. Fig." or the number.
+    const marker=/((?:\bsupp(?:lementary|lemental)?\.?\s+)?\bfig(?:ure)?s?\.?|(?:(?:补充|附|补)\s*)?图)\s*(s\s*)?(\d+)|\bpanels?\b|面板|小图|[(（]([A-Z])[)）]|(?:[,，;；、&]|和|与|及|\band\b|\bor\b)\s*(s?\d+)(?=[a-z](?![a-z0-9]))/gi;
     const statistic=(letter,end)=>/^[npqrtufz]$/i.test(letter)&&/^\s*(?:[=＝<>＜＞≤≥≠≈]|[-‐‑– ]?values?\b|值|每组|per\s+(?:group|arm)\b)/i.test(line.slice(end));
-    const list=[];let m,figure='';
+    const list=[];let m,figure='',supplement=false;
     while((m=marker.exec(line))){
-      if(m[3]&&!figure)continue;
-      if(m[1]||m[3])figure=(m[1]||m[3]).toUpperCase();
+      const [,lead,s,digits,single,short]=m;
+      if(lead){
+        supplement=/^(?:supp|补|附)/i.test(lead);
+        figure=(supplement||s?'S':'')+digits;
+        if(scopes)addFigureList(scopes,figure,line.slice(marker.lastIndex),lead,supplement);
+      }else if(short){
+        if(!figure)continue;
+        figure=(supplement&&!/^s/i.test(short)?'S':'')+short.toUpperCase();
+        scopes?.add(figure);
+      }
       const group={figure,labels:[],start:m.index,end:marker.lastIndex};
       const add=v=>{v=v.toUpperCase();if(!group.labels.includes(v))group.labels.push(v);};
-      if(m[2]){
+      if(single){
         // Standalone lowercase parentheticals such as (n) are not panel IDs.
-        if(!/^[A-Z]$/.test(m[2])||statistic(m[2],group.end))continue;
-        add(m[2]);group.at=m.index+1;
+        if(!/^[A-Z]$/.test(single)||statistic(single,group.end))continue;
+        add(single);group.at=m.index+1;
       }else{
         const head=/^\s*[(（]?([a-z])(?![a-z0-9])[)）]?/i.exec(line.slice(group.end));
-        if(head&&!statistic(head[1],group.end+head[0].length)&&!(/^\s+[a-z](?:\s|$)/.test(head[0])&&m[1]&&head[1]==='a')){
+        if(head&&!statistic(head[1],group.end+head[0].length)&&!(/^\s+[a-z](?:\s|$)/.test(head[0])&&lead&&head[1]==='a')){
           add(head[1]);group.at=group.end+head[0].indexOf(head[1]);group.end+=head[0].length;
         }
       }
@@ -49,6 +60,28 @@
   }
   function references(line,number=''){
     return [...new Set(spans(line,number).filter(g=>g.active).flatMap(g=>g.labels))];
+  }
+  function figureScopes(line){
+    const scopes=new Set();
+    spans(line,'',scopes);
+    return [...scopes];
+  }
+  // Include bare numbers and ranges in figure-specific plan exports without
+  // treating a following sample size as another figure.
+  function addFigureList(numbers,prev,rest,lead,supplement){
+    numbers.add(prev);
+    const plural=/fig(?:ure)?s\b/i.test(lead);
+    for(;;){
+      const next=/^(?:\s*[(（]?[a-z][)）]?(?![a-z0-9])(?:\s*[-–—]\s*[a-z](?![a-z0-9]))?)?\s*(,|，|、|&|和|与|及|至|[-–—]|\band\b|\bor\b|\bto\b)\s*(?:and\s+)?(s?\d+)(?!\d|\.\d)/i.exec(rest);
+      if(!next)break;
+      if(!plural&&/^[,，]$/.test(next[1])&&!/^s/i.test(next[2])&&!/^[a-z](?![a-z0-9])/i.test(rest.slice(next[0].length)))break;
+      const value=(supplement&&!/^s/i.test(next[2])?'S':'')+next[2].toUpperCase();
+      if(/^(?:[-–—至]|to)$/i.test(next[1])&&prev.startsWith('S')===value.startsWith('S')){
+        const prefix=value.startsWith('S')?'S':'',a=Number(prev.slice(prefix.length)),b=Number(value.slice(prefix.length));
+        if(Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&b-a<=100)for(let i=a+1;i<b;i++)numbers.add(prefix+i);
+      }
+      numbers.add(value);prev=value;rest=rest.slice(next[0].length);
+    }
   }
   function draft(records,english){
     return records.map(r=>{
@@ -139,6 +172,17 @@
   const newUid=()=>globalThis.crypto?.randomUUID?.()||require('node:crypto').randomUUID();
   const select=rs=>rs.map(({id,label,revision,method,pending,groups})=>({id,label,revision,method,pending,groups:groups.map(({name,n})=>({name,n}))}));
   const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  // R1, R2, ... are stable comment IDs, not reviewer assignments.
+  // Guess only from a single explicit reviewer prefix on this very line.
+  function reviewerPrefix(line){
+    const text=line.normalize('NFKC').trim();
+    const m=/^(?:reviewer\s*(?:(?:no\.?|number|#)\s*)?|审稿(?:人|专家)\s*#?\s*)([1-9]\d{0,2}|[一二三四五六七八九十])(?=[\s.:,、)）\-–—]|$)/i.exec(text);
+    if(!m)return '';
+    const rest=text.slice(m[0].length);
+    if(/^\s*(?:[,，&、\/]|and\b|和|与|及)\s*#?(?:\d|[一二三四五六七八九十])/i.test(rest)||
+       /(?:reviewer|审稿(?:人|专家))\s*(?:no\.?|number|#)?\s*(?:\d|[一二三四五六七八九十])/i.test(rest))return '';
+    return /^\d/.test(m[1])?m[1]:String('一二三四五六七八九十'.indexOf(m[1])+1);
+  }
   function parseLog(raw,projectId){
     const fail=code=>{throw Error(code);};
     if(typeof raw!=='string'||new Blob([raw]).size>MAX_BYTES)fail('invalid-log');
@@ -169,6 +213,10 @@
         entry.original=str(v.original,30000);
         if(!entry.original.trim()||/[\r\n]/.test(entry.original))fail('invalid-log');
       }
+      const prefix=reviewerPrefix(entry.original??entry.comment);
+      entry.reviewer=v.reviewer==null?prefix:str(v.reviewer,3);
+      if(entry.reviewer&&!/^[1-9]\d{0,2}$/.test(entry.reviewer))fail('invalid-log');
+      if(prefix&&entry.reviewer!==prefix)entry.reviewer=prefix;
       if(v.bound!=null)entry.bound=snapshots(v.bound);
       if(v.after||v.lastConfirmed){
         entry.lastConfirmed=snapshots(v.after||v.lastConfirmed);
@@ -208,9 +256,10 @@
       if(rows[i])return;
       const prev=previous[i],match=compare(comment,records,figure);
       const retain=pool.has(prev)&&lines.length===previous.length&&prev.figure===figure&&
+        reviewerPrefix(comment)===reviewerPrefix(prev.comment)&&
         same(match.labels,references(prev.comment,prev.figure))&&match.labels.length>0;
       if(retain){rows[i]=amend(prev,comment,figure);pool.delete(prev);if(prev.note||prev.reply||prev.after||prev.lastConfirmed)inferred.push(prev.id);}
-      else rows[i]={id:nextId(),uid:newUid(),comment,figure,before:select(match.targets),note:'',reply:''};
+      else rows[i]={id:nextId(),uid:newUid(),comment,figure,before:select(match.targets),note:'',reply:'',reviewer:reviewerPrefix(comment)};
     });
     return {rows,inferred,removed:[...pool]};
   }
@@ -224,6 +273,29 @@
     const changed=!same(now,previous);
     if(changed)resetConfirmation(entry);
     return {match,now,redirected,changed,bound,missing:targetIds.filter(id=>!stable.some(s=>s.id===id))};
+  }
+  function responseRows(entries,records){
+    return entries.map(entry=>{
+      const {now,missing,redirected,match}=resolve(entry,records);
+      const ready=!!(entry.reviewer&&entry.after&&entry.reply.trim()&&!missing.length&&!redirected&&
+        !match.missing.length&&!match.ambiguous.length&&!now.some(r=>r.pending));
+      return {entry,now,missing,redirected,ready};
+    });
+  }
+  function responseDraft(rows,scope,t){
+    if(!scope)return '';
+    const author=scope==='author';
+    const place=(e,list)=>list.map(r=>r.label?(e.figure?'Fig. '+e.figure:'')+r.label:'').filter(Boolean).join(', ');
+    return rows.filter(r=>author||r.ready&&r.entry.reviewer===scope).map(({entry:e,now,missing,redirected})=>{
+      const before=place(e,e.before),current=place(e,now);
+      const location=missing.length||!current?t('待确认','Unconfirmed'):current+(redirected?t('（请确认）',' (check)'):'');
+      const reviewer=e.reviewer?t('审稿人 ','Reviewer ')+e.reviewer:t('未分配','Unassigned');
+      const state=t(e.after?'已核对':e.note.trim()?'有修改说明，待核对':'待处理',e.after?'Reviewed':e.note.trim()?'Change noted, pending review':'Pending');
+      return e.id+' · '+reviewer+(author?' · '+state:'')+'\n'+
+        t('意见　','Comment  ')+(e.original??e.comment)+'\n'+
+        (before||current?t('位置　','Location  ')+(before&&before!==location?before+' → ':'')+location+'\n':'')+
+        t('回复　','Response  ')+(e.reply.trim()||t('［待填写］','[To complete]'));
+    }).join('\n\n');
   }
   function mount(host){
     const doc=host.document,t=(zh,en)=>host.language()==='en'?en:zh;
@@ -293,7 +365,7 @@
       }
       lastState=state;lastData=generation;
       if(language!==host.language()){
-        language=host.language();
+        language=host.language();resetProposal();
         for(const [n,zh,en]of translations)if(n.firstChild?.nodeType===3)n.firstChild.nodeValue=t(zh,en);
         if(cached&&!edited)draw(cached);
       }
@@ -385,6 +457,16 @@
         const note=el('textarea','',item);note.rows=2;note.maxLength=1000;note.value=entry.note;
         note.placeholder=t('处理说明（可选）','Revision note (optional)');note.setAttribute('aria-label',note.placeholder);
         const response=el('details','',item);el('summary','',response).textContent=t('给审稿人的回复','Response to reviewer');
+        const assign=el('select','',response);
+        assign.setAttribute('aria-label',t('分配审稿人','Assign reviewer')+' · '+entry.id);
+        const numbers=new Set(['1','2','3','4','5','6','7','8','9','10',...entries.map(e=>e.reviewer).filter(Boolean)]);
+        for(const id of ['',...[...numbers].sort((a,b)=>a-b)]){
+          const opt=el('option','',assign);opt.value=id;
+          opt.textContent=id?t('审稿人 ','Reviewer ')+id:t('选择审稿人 · 未分配','Choose reviewer · Unassigned');
+        }
+        assign.value=entry.reviewer||'';
+        assign.disabled=!!reviewerPrefix(entry.original??entry.comment);
+        assign.onchange=()=>{entry.reviewer=assign.value;notesChanged();};
         const reply=el('textarea','',response);reply.rows=4;reply.maxLength=4000;reply.value=entry.reply;
         reply.setAttribute('aria-label',t('回复草稿','Response draft'));
         button(response,'复制本条回复','Copy this response',async()=>{
@@ -400,6 +482,7 @@
         box.type='checkbox';box.checked=!!entry.after;
         flag.append(t('已人工核对','Reviewed manually'));
         box.onchange=async()=>{
+          resetProposal();
           const requested=box.checked;box.checked=false;
           if(!requested){resetConfirmation(entry);item.dataset.status='todo';updateFilter();return;}
           await run(latest=>{
@@ -503,22 +586,47 @@
     undo.onclick=()=>run(records=>{
       if(undoImport)ask(t('恢复替换前的列表？当前列表修改将被替换。','Restore the previous list and replace edits in this one?'),()=>replace(undoImport,records,false));
     });
-    replies.onclick=()=>run(async records=>{
+    replies.onclick=()=>run(records=>{
       checked(records);
-      const content=entries.map(e=>{
-        const {now,missing,redirected}=resolve(e,records);
-        const place=rows=>rows.map(r=>r.label?(e.figure?'Fig. '+e.figure:'')+r.label:'').filter(Boolean).join(', ');
-        const before=place(e.before),current=place(now);
-        const location=missing.length||!current?t('待确认','Unconfirmed'):current+(redirected?t('（请确认）',' (check)'):'');
-        return e.id+' · '+t(e.after?'已核对':e.note.trim()?'有修改说明，待核对':'待处理',e.after?'Reviewed':e.note.trim()?'Change noted, pending review':'Pending')+'\n'+
-          t('意见　','Comment  ')+(e.original??e.comment)+'\n'+
-          (before||current?t('位置　','Location  ')+(before||'—')+' → '+location+'\n':'')+
-          t('回复　','Response  ')+(e.reply.trim()||t('［待填写］','[To complete]'));
-      }).join('\n\n');
-      await host.downloadText(content,'figure-responses.txt');
+      resetProposal();proposal.hidden=false;
+      const rows=responseRows(entries,records);
+      const ids=[...new Set(rows.map(r=>r.entry.reviewer).filter(Boolean))].sort((a,b)=>a-b);
+      const choice=el('select','captionAudience',proposal);
+      choice.setAttribute('aria-label',t('回复导出范围','Response export scope'));
+      const option=(value,text)=>{const n=el('option','',choice);n.value=value;n.textContent=text;};
+      option('',t('选择要导出的回复','Choose responses to export'));
+      for(const id of ids){
+        const count=rows.filter(r=>r.ready&&r.entry.reviewer===id).length;
+        option(id,t('审稿人 ','Reviewer ')+id+t(' · 可导出 ',' · Ready ')+count);
+      }
+      option('author',t('作者总表 · 全部意见 ','Author copy · All comments ')+rows.length);
+      const hint=el('p','',proposal),preview=el('textarea','captionResponsePreview',proposal);
+      preview.rows=7;preview.readOnly=true;preview.setAttribute('aria-label',t('回复预览','Response preview'));
+      const saveDraft=button(proposal,'下载预览内容','Download preview',()=>run(async latest=>{
+        if(!choice.isConnected)return;
+        checked(latest);
+        const content=responseDraft(responseRows(entries,latest),choice.value,t);
+        if(!content||preview.value!==content){
+          resetProposal();status.textContent=t('内容有变化，请重新预览。','Content changed. Preview again.');return;
+        }
+        await host.downloadText(content,choice.value==='author'?'figure-responses.txt':'figure-reviewer-'+choice.value+'.txt');
+      }));
+      saveDraft.id='captionResponseDownload';
+      button(proposal,'取消','Cancel',resetProposal);
+      choice.onchange=()=>{
+        const scope=choice.value,author=scope==='author';
+        const ready=rows.filter(r=>r.ready&&r.entry.reviewer===scope);
+        hint.textContent=author?t('仅供作者核对，包含所有审稿人的原话和待处理项。','For internal review. Includes all reviewers and pending items.'):
+          !scope||!ready.length?t('在各条回复中选择审稿人，填写回复并核对后可分开下载。','Choose a reviewer in each response, write a reply and check the item to download it separately.'):
+          t('仅含已核对的回复 · ','Reviewed replies only · ')+ready.map(r=>r.entry.id).join(', ');
+        preview.value=responseDraft(rows,scope,t);
+        preview.hidden=saveDraft.disabled=!preview.value;
+      };
+      choice.value=ids.length===1?ids[0]:'';
+      choice.onchange();choice.focus();proposal.scrollIntoView({block:'center'});
     });
     root.ontoggle=refresh;refresh();
     return {element:root,refresh};
   }
-  return {references,spans,draft,compare,parseLog,reconcile,resolve,mount};
+  return {references,spans,figureScopes,draft,compare,parseLog,reconcile,resolve,responseRows,responseDraft,mount};
 });

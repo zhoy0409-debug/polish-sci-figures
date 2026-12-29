@@ -25,8 +25,10 @@ def import_pdf(payload):
     if not isinstance(payload,dict) or not {'data','action'}<=set(payload):
         raise ValueError('PDF import requires data and action, with an optional page')
     action=payload['action']
-    if action not in ('inspect','page','review'):raise ValueError('Unknown PDF import action')
-    if action == 'review':
+    if action not in ('inspect','page','review','review-page'):raise ValueError('Unknown PDF import action')
+    if action == 'review-page':
+        if set(payload) != {'data','action','minPt','page'}:raise ValueError('Expected file, page and minimum text size.')
+    elif action == 'review':
         if set(payload) != {'data','action','minPt'}:raise ValueError('PDF review requires a file and minimum text size.')
     elif set(payload)-{'data','action','page'}:
         raise ValueError('PDF import requires data and action, with an optional page')
@@ -41,6 +43,9 @@ def import_pdf(payload):
         return review_pdf(raw,payload['minPt'])
     page=payload.get('page',0)
     if isinstance(page,bool) or not isinstance(page,int) or page<0:raise ValueError('Invalid PDF page number')
+    if action == 'review-page':
+        from studio_pdf import review_page_preview
+        return review_page_preview(raw,page,payload['minPt'])
     from studio_pdf import inspect_pdf,import_pdf_page
     return inspect_pdf(raw) if action=='inspect' else import_pdf_page(raw,page)
 

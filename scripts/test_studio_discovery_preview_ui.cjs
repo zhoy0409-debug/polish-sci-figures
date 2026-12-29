@@ -47,7 +47,10 @@ const filter=process.argv.find(value=>value.startsWith('--filter='))?.slice(9);l
   const f=fixture();try{
    f.doc.body.classList.add('studio-drawers');f.doc.querySelector('main').innerHTML='<div id="viewport"></div>';
    f.ui.open();f.ui.loadInput({text:'unit,pre,post\nA,2,5\nB,0,7\nC,4,5'});
-   for(const index of [0,1,0,0,0])f.doc.querySelectorAll('.sheet-options button')[index].click();
+   for(const [field,value] of Object.entries({data_level:'raw',design:'paired',outcome_type:'continuous',technical_replicates:'no',nesting:'none'})){
+     const control=f.field(field);control.value=value;f.event(control,'input');f.event(control,'change');
+   }
+   await tick();
    const delta=()=>f.doc.querySelector('.pair-table tr:nth-child(2) td:nth-child(4)').textContent;
    assert.equal(delta(),'+3');
    f.doc.querySelector('.pair-controls button').click();
@@ -94,7 +97,10 @@ const filter=process.argv.find(value=>value.startsWith('--filter='))?.slice(9);l
    const source='group,unit,value\nBefore,P01,3\nBefore,P02,5\nBefore,P03,2\nBefore,P04,6\nBefore,P05,4\nAfter,P01,2\nAfter,P02,0\nAfter,P03,3\nAfter,P04,\nAfter,P05,2';
    const q=s=>f.doc.querySelector(s),select=(s,v)=>{q(s).value=v;f.event(q(s),'change');};
    f.ui.loadInput({text:source});
-   for(const index of [0,1,0,0,0])f.doc.querySelectorAll('.sheet-options button')[index].click();
+   for(const [field,value] of Object.entries({data_level:'raw',design:'paired',outcome_type:'continuous',technical_replicates:'no',nesting:'none'})){
+     const control=f.field(field);control.value=value;f.event(control,'input');f.event(control,'change');
+   }
+   await tick();
    assert.match(q('#sheetPreview').textContent,/4 complete · 1 to review/);
    assert.match(q('.pair-table tr:nth-child(3)').textContent,/P0250-5/);
    q('.pair-warning button').click();assert.match(q('#sheetSourceRecord').textContent,/Record 9 · imported row 10/);

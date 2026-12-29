@@ -14,7 +14,7 @@ async function run(browser,mode){
   await page.goto(H.localUrl(process.argv[2]),{timeout:60000});
   await page.waitForFunction(()=>!document.body.inert);await q('#language').selectOption('zh-CN');
   await click('#startDiscovery');await read(isPair?paired:source);
-  for(const i of [0,isPair?1:0,0,0,0])await page.locator('#sheetPreview .sheet-options button').nth(i).click();
+  for(const [key,value] of Object.entries({data_level:'raw',design:isPair?'paired':'independent',outcome_type:'continuous',technical_replicates:'no',nesting:'none'}))await page.locator('#discovery-'+key).selectOption(value);
   if(isPair){
    assert.match(await q('.pair-totals').innerText(),/4 对完整.*1 对待核对/);
    assert.equal(await q('.pair-table tr:nth-child(3) td:nth-child(3)').innerText(),'0');

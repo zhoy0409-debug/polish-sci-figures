@@ -61,6 +61,38 @@ function tiff(name,seed=1,z=0){
   assert.equal(await page.locator('.fl-histogram').count(),4);
   const coloured=await pixels();
   const group=page.locator('.fl-group[data-sample="WT"]');
+  const compactPreview=page.locator('#fluoColumnLabels');
+  await compactPreview.check();
+  await page.waitForFunction(()=>document.querySelectorAll('.fl-tile-label')[5]?.textContent==='');
+  assert.deepEqual(await page.locator('.fl-tile-label').allTextContents(),['WT · DAPI','FITC','Merge','KO','','']);
+  await compactPreview.uncheck();
+  await page.waitForFunction(()=>document.querySelectorAll('.fl-tile-label')[5]?.textContent==='Merge');
+  const loupe=group.locator('.fl-lens-toggle');
+  await loupe.click();await loupe.press('ArrowRight');
+  assert.equal(await group.locator('.fl-lens canvas').count(),2);
+  assert.match(await group.locator('.fl-crop-scope').innerText(),/65, 48 px/);
+  const centre=await group.locator('.fl-lens canvas').first().evaluate(n=>n.getContext('2d').getImageData(12,12,1,1).data[0]);
+  const firstPixel=f1.buffer.readUInt32LE(10+5*12+8);
+  assert.equal(centre,Math.round(f1.buffer.readUInt16LE(firstPixel+2*(48*128+65))*255/65535));
+  await shot('native-loupe');await loupe.click();assert.deepEqual(await pixels(),coloured);
+  const secondInk=page.locator('.fl-channel input[type=color]').nth(1),originalInk=await secondInk.inputValue();
+  const setInk=value=>secondInk.evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));},value);
+  await setInk('#447bff');
+  const tryInk=page.locator('#fluoTryColours');
+  await tryInk.waitFor();const sameInk=await pixels();await shot('merge-colours');
+  await page.locator('#fluoMerged').uncheck();await tryInk.waitFor({state:'hidden'});
+  await page.locator('#fluoMerged').check();await tryInk.waitFor();
+  await tryInk.click();assert.ok(await page.locator('#fluoConfirm').isDisabled());
+  assert.equal(await secondInk.inputValue(),'#447bff');
+  const sampleInk=await pixels();assert.notEqual(sampleInk[2],sameInk[2]);
+  await shot('preview-merge-colours');
+  await page.locator('#fluoKeepColours').click();assert.deepEqual(await pixels(),sameInk);
+  await tryInk.click();await page.locator('#fluoAcceptColours').click();
+  assert.ok(await tryInk.isHidden());assert.notEqual(await secondInk.inputValue(),'#447bff');
+  assert.deepEqual(await pixels(),sampleInk);
+  await setInk(originalInk);
+  await page.waitForFunction(uri=>document.querySelectorAll('.fl-tile canvas')[2]?.toDataURL()===uri,coloured[2]);
+  assert.deepEqual(await pixels(),coloured);
   await group.locator('.fl-compare').click();
   const raw=await pixels();assert.notEqual(raw[0],coloured[0]);assert.notEqual(raw[1],coloured[1]);
   assert.deepEqual(raw.slice(2),coloured.slice(2));
@@ -375,7 +407,7 @@ function tiff(name,seed=1,z=0){
   },rgb.project);
   assert.ok(tampered);
   assert.deepEqual(errors,[]);assert.deepEqual(remote,[]);
-  console.log('PASS offline 16-bit fluorescence, missing/duplicate files, decoded reuse, title rebind and SVG, session drafts, synchronized crop, row bars, OME Z/C mapping, RGB split and recolor, save/reopen, tamper detection, cancel, edit and undo');
+  console.log('PASS offline 16-bit fluorescence, missing/duplicate files, decoded reuse, compact titles, native pixel loupe, merge colour preview, title rebind and SVG, session drafts, synchronized crop, row bars, OME Z/C mapping, RGB split and recolor, save/reopen, tamper detection, cancel, edit and undo');
  }catch(e){await shot('fluo-failure');console.error(errors,await dlg.count()?await dlg.innerText():await page.locator('#status').innerText());throw e;}
  finally{await context.close();await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

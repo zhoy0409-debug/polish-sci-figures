@@ -16,7 +16,7 @@ from matplotlib.ticker import MaxNLocator
 from scipy import stats
 from figure_workbench import style, resolve_palette
 from data_family_workbench import _save_bundle, _relative_input
-from gallery_marks import tag_stat_group
+from gallery_marks import bind_records, tag_stat_group
 
 # key: Chinese title, English title, category, required columns, numeric columns.
 CONTRACTS = {
@@ -248,7 +248,13 @@ def render(data,view,colors=None,figsize=(4.8,3.6)):
     elif view in {'paired_dumbbell','study_gantt'}:
         if view=='paired_dumbbell':
             labels=data.attrs.get('pair_labels',['Before','After'])
-            q=d.assign(delta=d.after-d.before).sort_values('delta');yy=np.arange(len(q));ax.hlines(yy,q.before,q.after,color='#c3ccd8',lw=1.7);ax.scatter(q.before,yy,s=25,color=colors[0],label=labels[0]);ax.scatter(q.after,yy,s=25,color=colors[1],label=labels[1]);ax.set_yticks(yy,q.unit);_top_legend(ax);finish(ax,'Value')
+            q=d.assign(delta=d.after-d.before).sort_values('delta',kind='stable')
+            yy=np.arange(len(q))
+            ax.hlines(yy,q.before,q.after,color='#c3ccd8',lw=1.7,gid='studio-pair-links')
+            for i,values in enumerate((q.before,q.after)):
+                dots=ax.scatter(values,yy,s=25,color=colors[i],label=labels[i])
+                bind_records(dots,d,q)
+            ax.set_yticks(yy,q.unit);_top_legend(ax);finish(ax,'Value')
         else:ax.barh(range(len(d)),d.end-d.start,left=d.start,color=colors[0],alpha=.75,height=.5);ax.set_yticks(range(len(d)),d.task);ax.invert_yaxis();finish(ax,'Time')
     elif view in {'superplot','grouped_observations'}:
         if view=='superplot':

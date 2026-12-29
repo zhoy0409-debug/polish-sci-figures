@@ -4028,7 +4028,7 @@ if (typeof document !== 'undefined') (async () => {
     return !!mark&&!mark.summary&&mark.indexes.length===1;
   }
   function explainAnchor(){
-    say(localText("样本点的位置由数据决定。可调整样式，或在原表中修改读数。","Position follows the data. Edit the style or change the source value."));
+    say(localText("样本点和配对连线的位置由数据决定。可调整样式，或在原表中修改读数。","Data determine point and pair-line positions. Edit the style or change the source value."));
   }
   let nudgeGesture=null,nudgeFrame=0;
   const nudgeSelectionKey=()=>JSON.stringify({groups:selectionGroups(),content:contentSelection,panels:panelSelection,annotations:selectedAnnotations,labels:selectedLabelIds(),guide:selectedAlignmentGuide});
@@ -4326,7 +4326,9 @@ if (typeof document !== 'undefined') (async () => {
       const meta=el?.closest('g[id*="studio-category-"],g[id*="studio-mark-"],g[id*="studio-bar-"]')?.id||'';
       const bar=/studio-bar-/.test(meta)&&asset.variants[ps.variant]?.name==='bar_raw_points';
       const error=/-ci\d*$|-cap\d*$|-stem-\d+$|-cap-\d+$/.test(meta);
-      const point=row||/-points$/.test(meta);
+      const paired=mark?.paired&&StudioDataTrace.identity(asset,mark);
+      const connector=mark?.paired?.field==='link';
+      const point=row&&!connector||/-points$/.test(meta);
       const stat=el?.closest('[data-stat-result],[data-stat-top],[data-statistical-line],[data-evidence-kind]');
       const axis=el?.closest('[id*="matplotlib.axis_"],[id*="xtick_"],[id*="ytick_"],[data-role="axis"]');
       const nav=make('nav',null,'focus-tabs');
@@ -4381,10 +4383,13 @@ if (typeof document !== 'undefined') (async () => {
       }
       box.dataset.focus='chart';
       if(draft){action(box,t('数据待更新 · 查看草稿','Data pending · Review draft'),data,'focus-source');return;}
+      if(asset.variants[ps.variant]?.name==='paired_dumbbell'){
+        action(box,t("预览轴上替代编号","Preview substitute axis IDs"),()=>reviewPairLabels(id),'focus-source').id='pairLabelPreview';
+      }
       if(!el)return;
       const cols=asset.table.rows[0],values=asset.table.rows[row],recipe=asset.recipe||{};
       const value=name=>{const idx=cols.indexOf(recipe[name]);return idx>=0?values?.[idx]:null;};
-      const group=value('group'),sample=value('subject')||value('sample')||value('unit');
+      const group=paired?.group||value('group'),sample=paired?.sample||value('subject')||value('sample')||value('unit');
       // Each visible control forwards to the original form, keeping its preview,
       // limits, lock checks and single undo transaction.
       function rangeControl(src,label,unit,initial,resetValue,disabled=false,mixed=false){
@@ -4440,19 +4445,21 @@ if (typeof document !== 'undefined') (async () => {
         input.onpointercancel=()=>{src.dispatchEvent(new Event('pointercancel'));input.value=src.value;paint();};
         input.onkeydown=e=>{if(e.key==='Escape'){src.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));input.value=src.value;paint();}};
       }
-      if(row&&values&&point&&!error&&!bar){
+      if(row&&values&&(point||connector)&&!error&&!bar){
         const header=make('div',null,'focus-identity');
         box.insertBefore(header,nav);
         const heading=make('div',null,'focus-title',header);
         make('strong',sample||t('样本','Sample')+' '+row,null,heading);
         if(group)make('span',group,'focus-badge',heading);
         const metaLine=make('div',null,'focus-title',header);
-        const cellValue=value('value')??value('y');
+        const cellValue=paired?.value??value('value')??value('y');
         const info=make('span',t('数据记录 ','Record ')+row+(cellValue==null?'':'　·　'+cellValue),null,metaLine);
         info.title=t('绘图表第 ','Plot table row ')+(row+1)+t(' 行（含表头）',' (including header)');
         action(metaLine,t('查看原表 ›','View table ›'),()=>trace.select(id,[row],false,true)).id='focusSource';
       }
-      if(point||error||bar){
+      if(connector){
+        action(box,t("配对连线颜色与线宽","Pair line colour and width"),()=>drawer.runShortcut('colour-lines'),'focus-source');
+      }else if(point||error||bar){
         box.dataset.focus=bar?'bar':error?'error':'point';
         const title=make('div',null,'focus-title');
         if(row&&!bar&&!error)make('strong',t('散点样式','Point style'),null,title);
@@ -6593,22 +6600,12 @@ if (typeof document !== 'undefined') (async () => {
   function sameDataRows(left,right){
     return !!left&&!!right&&left.length===right.length&&left.every((a,i)=>a.length===right[i].length&&a.every((c,j)=>c===right[i][j]));
   }
-  function linkedDiff(before,after,recipe){
-    // Only use declared, complete and unique unit keys. Otherwise compare row positions explicitly.
-    const key=recipe.subject||recipe.unit||recipe.parameters?.unit;
-    const index=(table,byKey)=>{
-      const col=table[0].indexOf(key),out=new Map();
-      for(let i=1;i<table.length;i++){
-        const id=byKey?table[i][col]:i;
-        if(!String(id??'').trim()||out.has(id))return null;
-        out.set(id,table[i]);
-      }
-      return out;
-    };
-    const unique=key&&index(before,true)&&index(after,true);
-    const a=index(before,!!unique),b=index(after,!!unique);
-    let added=0,removed=0,changed=0,scaleOnly=0;
-    const measure=recipe.value&&before[0].indexOf(recipe.value);
+  function linkedDiff(before,after,asset,external=false){
+    const {a,b,columns,names,unmatched}=StudioDataSources.compareRows(before,after,asset,external);
+    const unique=columns.length>0,key=names.join(' + '),recipe=asset.recipe;
+    let added=0,removed=0,changed=0,cells=0,scaleOnly=0;
+    const field=external&&asset.discovery?.tableKey===asset.table.sha256?asset.discovery?.declarations?.roles?.value:recipe.value;
+    const measure=field?before[0].indexOf(field):-1;
     const decimal=x=>/^[+-]?\d+(?:\.\d+)?$/.test(x);
     const trimScale=x=>x.replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'');
     const samples=[];
@@ -6617,18 +6614,23 @@ if (typeof document !== 'undefined') (async () => {
       if(!next){removed++;continue;}
       if(sameDataRows([row],[next]))continue;
       changed++;
-      if(measure>=0&&after[0][measure]===recipe.value&&row.length===next.length&&
+      if(measure>=0&&after[0][measure]===field&&row.length===next.length&&
           row.every((v,i)=>v===next[i]||i===measure&&typeof v==='string'&&typeof next[i]==='string'&&
             decimal(v)&&decimal(next[i])&&trimScale(v)===trimScale(next[i])))scaleOnly++;
-      if(samples.length<4){
-        const j=row.findIndex((v,k)=>v!==next[k]),col=j<0?row.length:j;
+      for(let col=0;col<Math.max(row.length,next.length);col++){
+        if(row[col]===next[col])continue;
+        cells++;
+        if(samples.length>=4)continue;
         const short=v=>String(v??'∅').slice(0,40);
-        samples.push((unique?key+' '+short(id):T('数据行 {0}',id))+' · '+short(after[0][col]||before[0][col])+'   '+short(row[col])+' → '+short(next[col]));
+        const record=unique?columns.map((c,k)=>names[k]+' '+short(row[c])).join(' · '):T('数据行 {0}',id);
+        samples.push(record+' · '+short(after[0][col]||before[0][col])+'   '+short(row[col])+' → '+short(next[col]));
       }
     }
     for(const id of b.keys())if(!a.has(id))added++;
     if(unique&&JSON.stringify([...a.keys()].filter(k=>b.has(k)))!==JSON.stringify([...b.keys()].filter(k=>a.has(k))))samples.push(StudioDataSources.text.order());
-    return [T('按 {0} 比较 · 新增 {1} 行，移除 {2} 行，变更 {3} 行',unique?key:T('行位置'),added,removed,changed),
+    return [T('按 {0} 比较 · 新增 {1} 行，移除 {2} 行，变更 {3} 行',unique?key:T('行位置'),added,removed,changed)+
+      (cells?' · '+cells+localText(" 格有变化"," changed cell(s)"):''),
+      ...(unmatched?[localText("编号或条件缺失、重复或不规范，无法逐条匹配。请核对行顺序。","Missing, duplicate or invalid identifiers or conditions. Check row order before proceeding.")]:[]),
       ...(scaleOnly?[localText('其中 '+scaleOnly+' 行仅调整测量值末尾的零，数值不变。','Only trailing zeros changed in '+scaleOnly+' rows. Their numeric values are unchanged.')]:[]),
       ...(!sameDataRows([before[0]],[after[0]])?[T('表头有变化，请核对字段对应关系。')]:[]),...samples];
   }
@@ -6786,12 +6788,12 @@ if (typeof document !== 'undefined') (async () => {
           const asset=panel(k),item=put('details','',diff);
           put('summary',dataChartLabel(k)+' · '+input.source.sheet,item);
           for(const line of ds.reviewLines(asset,input.source,input.sourceRows))put('div',line,item);
-          for(const line of linkedDiff(ds.originalRows(asset),input.sourceRows,{subject:asset.discovery?.declarations?.roles?.unit||asset.recipe.subject||asset.recipe.unit}))put('div',line,item);
+          for(const line of linkedDiff(ds.originalRows(asset),input.sourceRows,asset,true))put('div',line,item);
         }
       }else if(external&&!external.repeat){
         for(const line of StudioDataSources.reviewLines(source,external.source,external.sourceRows))put('div',line,diff);
-        for(const line of linkedDiff(StudioDataSources.originalRows(source),external.sourceRows,{subject:source.discovery?.declarations?.roles?.unit||source.recipe.subject||source.recipe.unit}))put('div',line,diff);
-      }else for(const line of linkedDiff(source.table.rows,draft,source.recipe))put('div',line,diff);
+        for(const line of linkedDiff(StudioDataSources.originalRows(source),external.sourceRows,source,true))put('div',line,diff);
+      }else for(const line of linkedDiff(source.table.rows,draft,source))put('div',line,diff);
       put('p',T('各图沿用自己的图型与分析设置。全部成功才替换，可一次撤销。'));
     }else put('p',T('选择数据完全相同的小图，或从本表新增一张图后切换图型。取消勾选可解除联动。'));
     const choices=new Map(),blocked=[],title=k=>(displayedPanelLabel(base,k)?.text||base.order.indexOf(k)+1)+' · '+panel(k).name+' · '+chartName(variant(k).name);
@@ -7682,8 +7684,10 @@ if (typeof document !== 'undefined') (async () => {
     'This page has too many path segments for interactive editing.':'这一页的路径过于复杂，请先导出需要的小图，再单独导入。',
     'This page has too many characters for interactive editing.':'这一页的文字过多，请先导出需要的小图，再单独导入。'};return T(messages[message]||message);}
   async function pdfRequest(session,action,page=0){
-    const request=action==='review'?{data:session.data,action,minPt:session.minPt}:{data:session.data,action,page};
-    const endpoint=action==='review'?'/api/import-pdf':localEngine.pdfEndpoint||'/api/import-pdf';
+    const request={data:session.data,action};
+    if(action!=='review')request.page=page;
+    if(action==='review'||action==='review-page')request.minPt=session.minPt;
+    const endpoint=action.startsWith('review')?'/api/import-pdf':localEngine.pdfEndpoint||'/api/import-pdf';
     const response=await engineFetch(endpoint,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json','X-Studio-Token':localEngine.token},body:JSON.stringify(request)}),result=await response.json();
     if(!response.ok)throw Error(pdfImportError(result.error));return result.pdf;
   }
@@ -8028,6 +8032,10 @@ if (typeof document !== 'undefined') (async () => {
       const next={id};revisions.set(state(),next);return next;
     }
     const reviewHost={document,reviewEvidence,trigger,t:T,quality:StudioFigureQuality,planning:StudioFigurePlanning,language:()=>StudioI18n.language,identity:reviewIdentity,snapshot,
+      previewReviewedPage:async(file,minPt,index)=>{
+        const data=(await readFileDataUrl(file)).split(',')[1];
+        return pdfRequest({data,minPt},'review-page',index);
+      },
       reviewPdf:localEngine&&localEngine.mode!=='browser'&&location.hostname==='127.0.0.1'?async(file,minPt)=>{
         const data=(await readFileDataUrl(file)).split(',')[1];
         return pdfRequest({data,minPt},'review');
@@ -8038,7 +8046,7 @@ if (typeof document !== 'undefined') (async () => {
       keptProfile:()=>state().submissionProfile,
       journal:typeof StudioSubmissionProfiles==='undefined'?null:StudioSubmissionProfiles,
       currentOutput,
-      openImage:format=>openImageExport(null,format),
+      openImage:(format,scope)=>openImageExport(scope?.panel||null,format,scope),
       submissionPlan(profile,widthMm){
         if(Object.keys(dataDrafts).length||dataBusy||axisBusy||exportBusy)throw Error(T('有未完成的数据或坐标轴计算，请完成后再检查。'));
         const next=copy(state());
@@ -8075,7 +8083,7 @@ if (typeof document !== 'undefined') (async () => {
         return records;
       },
       dialogScope:()=>exportRequest&&exportRequest.projectId===project.id&&exportRequest.snapshot===state()?{
-        panel:exportRequest.panelId,widthMm:+$('imageExportWidth').value,dpi:+$('imageExportDpi').value,format:$('imageExportFormat').value
+        panel:exportRequest.panelId,ratio:exportRequest.ratio,widthMm:+$('imageExportWidth').value,dpi:+$('imageExportDpi').value,format:$('imageExportFormat').value
       }:null,
       onReviewComplete:()=>experienceTools?.journeyEvent('reviewed'),
       async capture(scope=null){
@@ -8102,6 +8110,15 @@ if (typeof document !== 'undefined') (async () => {
           else links.set(link,rows);
         }
         const fields=scaleFields(s),titles=fluorescenceTitles(s,only);
+        const mergeWarnings=new Map();
+        for(const [id,info] of titles||[]){
+          const ref=panel(id)?.analysis?.fluorescence;
+          const batch=project.fluorescence?.batches?.[info.batch];
+          if(batch?.merged&&ref?.channel===null){
+            const conflicts=StudioFluorescence.mergeColours(batch.channels).conflicts;
+            if(conflicts.length)mergeWarnings.set(id,conflicts.map(names=>names.join(' / ')).join(' · '));
+          }
+        }
         const panels=ids.map(id=>{
           const source=panel(id),p=s.panels[id],record=p.statistics,analysis=statisticalAnalysisFor(id,s),rows=source.table?.rows;
           const bound=!!rows&&!!analysis&&Object.keys(analysis).length>0;
@@ -8110,7 +8127,7 @@ if (typeof document !== 'undefined') (async () => {
           const pairView=source.variants?.[p.variant]?.name;
           return {id,bound,stale:!!record&&(!!record.stale||(record.tableKey??'')!==(source.table?.sha256||'')),
             fieldConflict:fields.get(id)?.conflict&&(only||fields.get(id).entries[0].panelId===id)?fields.get(id).label:null,
-            fluorescence:titles?.has(id)?{...titles.get(id),filter:StudioImageColor.coefficients(p.imageAdjustments?.[0]?.e1||{})}:null,
+            fluorescence:titles?.has(id)?{...titles.get(id),mergeWarning:mergeWarnings.get(id),filter:StudioImageColor.coefficients(p.imageAdjustments?.[0]?.e1||{})}:null,
             displacedPoints:pointOverrides(id,p,()=>editableSourceSnapshot(id,p.variant,s)).length,
             draft:!!dataDrafts[id],linkChanged:different.has(p.dataLink),
             contrastConflict:!!contrast?.conflict,
@@ -8872,14 +8889,60 @@ if (typeof document !== 'undefined') (async () => {
     const show=()=>{dlg.append(actions);document.body.append(dlg);dlg.addEventListener('close',()=>dlg.remove(),{once:true});dlg.showModal();};
     return {dlg,add,actions,show};
   }
+  function reviewPairLabels(id){
+    const snapshot=state(),asset=panel(id),record=snapshot.panels[id],vi=record.variant;
+    if(record.locked||original||dataDrafts[id]||asset.variants[vi]?.name!=='paired_dumbbell')return;
+    const svg=editableSourceSnapshot(id,vi),rows=asset.table.rows,col=rows[0].indexOf('unit');
+    const order=StudioDataTrace.recordIndex(svg,asset,vi)?.pairOrder;
+    const ui=evidenceDialog(localText("预览轴上替代编号","Preview substitute axis IDs"));
+    const t=localText,ids=rows.slice(1).map(r=>String(r[col])),width=String(ids.length).length;
+    const ticks=new Map([...svg.querySelectorAll('[id]')].filter(n=>/(?:^|-)ytick_\d+$/.test(n.id)).map(n=>[+n.id.split('_').pop(),n.querySelector('text[data-key]')]));
+    const existing=new Set(ids);
+    const prefixes=new Set(ids.map(v=>v.replace(/\d+$/,'')));
+    let prefix='S';
+    for(let i=1;prefixes.has(prefix);i++)prefix='S'+i+'-';
+    const alias=i=>prefix+String(i).padStart(Math.max(2,width),'0');
+    const labels=(order||[]).map((row,j)=>{
+      const text=ticks.get(j+1),key=text?.dataset.key,edit=record.edits?.[vi]?.[key];
+      return {key,source:ids[row-1],alias:alias(row),current:text?.textContent,
+        locked:!key||record.lockedElements?.[vi]?.includes(key)||edit?.['rich-text']||edit?.hidden};
+    });
+    const restore=labels.length&&labels.every(l=>l.current===l.alias);
+    if(!labels.length||labels.length!==ids.length||existing.size!==ids.length||
+        labels.some(l=>l.locked||!restore&&l.current!==l.source)){
+      ui.add(t("轴标签已改动、被锁定或无法匹配，请先核对原表和标签。","Review the source and axis labels first. Labels have been edited, locked or cannot be matched."));ui.show();return;
+    }
+    ui.add(t("仅替换当前图型的纵轴文字。工程与源表保留原编号，切换图型或刷新数据后请重新核对。分享前仍需检查其余图文和文件信息。","Only the vertical labels in this view change. The project and source retain the original IDs. Recheck after changing views or data, and review other labels and file information before sharing."));
+    const preview=document.createElement('div');
+    preview.style.cssText='max-height:32vh;overflow:auto;line-height:2;overflow-wrap:anywhere;font-variant-numeric:tabular-nums';
+    for(const label of [...labels].reverse()){
+      const line=document.createElement('div');line.textContent=label.current+'  →  '+(restore?label.source:label.alias);preview.append(line);
+    }
+    ui.dlg.append(preview);
+    const title=restore?t("恢复轴上原编号","Restore original axis IDs"):t("应用替代编号","Apply substitute IDs");
+    const apply=button(title,()=>{
+      ui.dlg.close();
+      if(state()!==snapshot||panel(id)!==asset||original||dataDrafts[id])return;
+      const next=copy(snapshot);
+      for(const {key,alias} of labels){
+        if(!restore)setEdit(next,id,vi,key,'text',alias);
+        else{
+          const edits=next.panels[id].edits[vi];delete edits[key].text;
+          if(!Object.keys(edits[key]).length)delete edits[key];
+        }
+      }
+      commit(next,title);
+    });
+    apply.id='pairLabelApply';apply.className='primary';ui.actions.append(apply);ui.show();
+  }
   function reviewEvidence(id){
     const snapshot=state(),p=snapshot.panels[id],issues=evidenceConflicts(editableSourceSnapshot(id,p.variant),p,id);
     if(!issues.length)return;
     const ui=evidenceDialog(issues.every(i=>i.record)?localText("核对样本位置","Check point positions"):T('核对图中数值'));
     ui.add((panel(id).name||id)+' · '+T('图中存在手动覆盖。恢复后可撤销，原始数据不会改变。'));
-    const records=issues.filter(i=>i.record).map(i=>i.record);
+    const records=[...new Set(issues.filter(i=>i.record).map(i=>i.record))];
     if(records.length){
-      ui.add(localText("样本点有手动位移，恢复后将按原数据定位。数据记录 ","Restore positions from source data for displaced points. Records ")+records.slice(0,10).join(', ')+(records.length>10?'…':''));
+      ui.add(localText("样本点或配对连线有手动位移，恢复后将按原数据定位。数据记录 ","Restore displaced points or pair lines to their data positions. Records ")+records.slice(0,10).join(', ')+(records.length>10?'…':''));
     }
     for(const issue of issues){
       if(issue.record)continue;
@@ -8888,7 +8951,7 @@ if (typeof document !== 'undefined') (async () => {
         ui.add(T('来源　')+issue.expected).style.fontWeight='600';
       }else ui.add(T('比例尺位置或大小与标定设置分离。'));
     }
-    const restore=button(records.length===issues.length?localText("恢复样本位置","Restore point positions"):T('恢复来源值'),()=>{
+    const restore=button(issues.every(i=>i.record)?localText("恢复样本位置","Restore point positions"):T('恢复来源值'),()=>{
       ui.dlg.close();if(state()!==snapshot)return;
       const next=copy(snapshot);clearEvidenceOverrides(next.panels[id],issues);
       commit(next,T('已恢复来源值'));
@@ -9012,7 +9075,7 @@ if (typeof document !== 'undefined') (async () => {
       const overrides=typeof evidenceConflicts==='function'&&Object.keys(p.edits?.[p.variant]||{}).length?evidenceConflicts(editableSourceSnapshot(id,p.variant),p,id):[];
       if(overrides.length){
         if(!document.querySelector('dialog[open]'))reviewEvidence(id);
-        if(overrides.some(i=>i.record))throw Error(localText("样本点有手动位移。请先核对并恢复位置。","Check and restore manually displaced sample points before export."));
+        if(overrides.some(i=>i.record))throw Error(localText("样本点或配对连线有手动位移。请先核对并恢复位置。","Check and restore displaced points or pair lines before export."));
         throw Error(T('图中数值与来源不一致。请点击“核对”恢复标定或分析结果。'));
       }
       if(record&&(record.stale||(record.tableKey??'')!==(panel(id).table?.sha256||''))){
@@ -9052,15 +9115,16 @@ if (typeof document !== 'undefined') (async () => {
     const pending=exportRequest.projectId!==project.id||exportRequest.snapshot!==state()||exportRequest.panelId&&!state().order.includes(exportRequest.panelId)||Object.keys(dataDrafts).some(id=>state().order.includes(id)&&(!exportRequest.panelId||id===exportRequest.panelId));
     if(exceeds||preserveStatus!==true)$('imageExportStatus').textContent=exceeds?T('输出超过浏览器画布容量，请保留投稿尺寸并导出 SVG 后转换。'):pending?T('请先完成或撤销数据修改，再导出图形'):'';
     $('downloadImageExport').disabled=exportBusy||!valid||exceeds||pending;
+    $('downloadImageExport').textContent=T('下载文件')+(valid?' · '+widthMm+' mm':'');
   }
-  async function openImageExport(panelId=null,format='svg'){
+  async function openImageExport(panelId=null,format='svg',scope=null){
     if($('imageExportCheck'))$('imageExportCheck').hidden=true;
     assertExportReady(panelId);const projectId=project.id;await ensureCurrentReflows();await document.fonts.ready;
     if(project.id!==projectId)throw Error(T('目标已变化，请重新选择导入位置'));
-    const target=exportTarget(panelId);exportRequest={panelId,projectId,snapshot:target.snapshot,ratio:target.output.widthMm/target.output.heightMm};
+    const target=exportTarget(panelId,scope);exportRequest={panelId,projectId,snapshot:target.snapshot,ratio:target.output.widthMm/target.output.heightMm};
     $('imageExportTitle').textContent=T(panelId?'单图另存为…':'导出整张组图');
     $('imageExportScope').textContent=panelId?T('按当前格子边界导出，保留图号、统计标注和编辑；不含网格与操作手柄。'):T('导出整张组图，保留当前排版；不含网格与操作手柄。');
-    $('imageExportPreview').replaceChildren(target.svg);$('imageExportFormat').value=format;$('imageExportWidth').value=target.output.widthMm.toFixed(2);$('imageExportDpi').value=String(target.output.dpi);updateImageExport();$('imageExportDialog').showModal();
+    $('imageExportPreview').replaceChildren(target.svg);$('imageExportFormat').value=format;$('imageExportWidth').value=scope?String(scope.widthMm):target.output.widthMm.toFixed(2);$('imageExportDpi').value=String(target.output.dpi);updateImageExport();$('imageExportDialog').showModal();
   }
   // Encode a detached snapshot. The paper collection and single-figure paths
   // share dimension limits, DPI metadata, white background and memory cleanup.

@@ -91,6 +91,10 @@ class TestSources(unittest.TestCase):
         for invalid in [['','Post','8'],original[1],[' 1','Post','8']]:
             self.assertEqual(source_changes(original, [*new,invalid], key_columns=key)['matching'], 'position')
         self.assertEqual(source_key({}, original[0]), ())
+        for view in ("paired_dumbbell", "compare_paired_lines", "compare_paired_change"):
+            chart = {"recipe":{"family":"gallery", "parameters":{"view":view}}}
+            self.assertEqual(source_key(chart, ["before","unit","after"]), (1,))
+            self.assertEqual(source_key(chart, ["unit","unit","before","after"]), ())
 
     def test_continuous_comparison_rejects_event_codes_on_refresh(self):
         from studio_server import validate_table

@@ -2,7 +2,20 @@
 'use strict';
 const StudioI18n = (() => {
   const fontReplacementEnglish={"原字体：{0}":"Source font: {0}","混合字体":"Mixed fonts","快速替换字体":"Quick font replacement","以 Arial 替换当前范围字体":"Replace fonts in the current scope with Arial","以 Times New Roman 替换当前范围字体":"Replace fonts in the current scope with Times New Roman","原字体缺失或字距异常时，可一键替换；保留字号、位置及上下标。":"Replace missing fonts or unusual spacing in one click; retain size, position and superscripts/subscripts."};
-  const en = {"格式刷设置":"Format painter settings","加粗与斜体":"Bold and italic","字体来源":"Font source","保留原字体":"Keep source font","可复制导入文件的原字体；本机缺少该字体时，可选择 Arial 或 Times New Roman。":"Copy the imported font family. If it is missing on this device, choose Arial or Times New Roman.","已复制可用的文字格式；不支持的样式将保留目标原样。":"Available text styles copied; unsupported styles keep the target unchanged.","请至少选择一种文字格式":"Select at least one text style.","粘贴元素":"Paste elements","粘贴文字":"Pasted text","已粘贴可编辑元素；原图与母版尺寸保持不变":"Editable elements pasted; original artwork and paper size preserved","已剪切 {0} 个元素；可直接粘贴，撤销可恢复。":"Cut {0} objects; paste directly or undo to restore.","已复制 {0} 个元素；可在当前小图或其他格子粘贴。":"Copied {0} objects; paste in this panel or another cell.","顶对齐":"Align top","底对齐":"Align bottom","水平分布":"Distribute horizontally","垂直分布":"Distribute vertically",
+  const en = {
+  "编号或条件缺失、重复或不规范，无法逐条匹配。请核对行顺序。": "Missing, duplicate or invalid identifiers or conditions. Check row order before proceeding.",
+  "样本点和配对连线的位置由数据决定。可调整样式，或在原表中修改读数。": "Data determine point and pair-line positions. Edit the style or change the source value.",
+  "配对连线颜色与线宽": "Pair line colour and width",
+  "样本点或配对连线有手动位移，恢复后将按原数据定位。数据记录 ": "Restore displaced points or pair lines to their data positions. Records ",
+  "预览轴上替代编号": "Preview substitute axis IDs",
+  "轴标签已改动、被锁定或无法匹配，请先核对原表和标签。": "Review the source and axis labels first. Labels have been edited, locked or cannot be matched.",
+  "仅替换当前图型的纵轴文字。工程与源表保留原编号，切换图型或刷新数据后请重新核对。分享前仍需检查其余图文和文件信息。": "Only the vertical labels in this view change. The project and source retain the original IDs. Recheck after changing views or data, and review other labels and file information before sharing.",
+  "恢复轴上原编号": "Restore original axis IDs",
+  "应用替代编号": "Apply substitute IDs",
+  " 个样本点或配对连线有手动位移，导出前请恢复原始位置。": " point(s) or pair lines have manual position overrides. Restore their positions before export.",
+  " 格有变化": " changed cell(s)",
+  "样本点或配对连线有手动位移。请先核对并恢复位置。": "Check and restore displaced points or pair lines before export.",
+"格式刷设置":"Format painter settings","加粗与斜体":"Bold and italic","字体来源":"Font source","保留原字体":"Keep source font","可复制导入文件的原字体；本机缺少该字体时，可选择 Arial 或 Times New Roman。":"Copy the imported font family. If it is missing on this device, choose Arial or Times New Roman.","已复制可用的文字格式；不支持的样式将保留目标原样。":"Available text styles copied; unsupported styles keep the target unchanged.","请至少选择一种文字格式":"Select at least one text style.","粘贴元素":"Paste elements","粘贴文字":"Pasted text","已粘贴可编辑元素；原图与母版尺寸保持不变":"Editable elements pasted; original artwork and paper size preserved","已剪切 {0} 个元素；可直接粘贴，撤销可恢复。":"Cut {0} objects; paste directly or undo to restore.","已复制 {0} 个元素；可在当前小图或其他格子粘贴。":"Copied {0} objects; paste in this panel or another cell.","顶对齐":"Align top","底对齐":"Align bottom","水平分布":"Distribute horizontally","垂直分布":"Distribute vertically",
 "文字 ":"Text ",
 "比较来源无效":"Invalid comparison origin",
 "图上标注":"Figure annotation",

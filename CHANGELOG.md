@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.19.0 — Figure Studio 0.15.0
+
+- Confirm study design and column roles beside the table preview. Find paired designs from search, or jump directly to a selected point’s colour and size controls.
+- Keep mapped paired observations and connecting lines at data coordinates. Restore legacy offsets without losing styles and distinguish overlapping endpoints by ID, condition and value. Display aliases on a dumbbell axis leave original IDs in the project and source data.
+- Compare paired records by unique unit and condition. Show value changes separately from reordered rows and flag ambiguous mappings for review.
+- Review area-averaged fluorescence thumbnails and local detail at native resolution. Reuse compact titles on the canvas. Preview distinct display colours for channels with identical merge colours without altering the source readings.
+- Keep the chosen output scope, format, size and resolution across preflight. Locate findings on rendered PDF pages. Reuse the editor’s minimum type size in the CLI with `--studio-report`. The general review threshold defaults to 8 pt.
+- Distinguish main and supplementary citations and flag missing panel labels. Preview and export checked responses for one reviewer at a time.
+
 ## v1.18.0 — Figure Studio 0.14.0
 
 - Keep arrow-key edits in the style inspector, support direct sizes and hex colours, and protect mapped observations from movement. Flag and restore displaced points in existing projects.

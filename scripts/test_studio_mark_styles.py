@@ -22,6 +22,29 @@ class MarkGeometry(unittest.TestCase):
         root = ET.fromstring(embed_marks(output.getvalue(), fig))
         return json.loads(root.find(".//*[@id='studio-mark-styles']").text), root
 
+    def test_paired_endpoints_and_lines_keep_source_order_after_sorting(self):
+        source = pd.DataFrame({'unit': ['a', 'b', 'c', 'd'],
+                               'before': [5, 7, 7, 9], 'after': [1, 2, 3, 4]})
+        for view, engine in [('paired_dumbbell', gallery_workbench),
+                             ('compare_paired_lines', gallery_compare),
+                             ('compare_paired_change', gallery_compare)]:
+            with self.subTest(view=view):
+                fig = engine.render(source, view)
+                try:
+                    meta, root = self.metadata(fig)
+                    order = [2, 4, 1, 3] if view == 'paired_dumbbell' else [1, 2, 3, 4]
+                    self.assertGreaterEqual(len(meta['pointColors']), 2)
+                    for points in meta['pointColors']:
+                        self.assertEqual(points['recordRows'], order)
+                    if view == 'paired_dumbbell':
+                        group = root.find(".//*[@id='studio-pair-links']")
+                        self.assertEqual(len(group.findall('./{*}path')), len(source))
+                    else:
+                        for i in order:
+                            self.assertIsNotNone(root.find(f".//*[@id='studio-pair-link-{i}']/{{*}}path"))
+                finally:
+                    wb.plt.close(fig)
+
     def test_asymmetric_negative_and_log_centers(self):
         for log, values, lower, upper in [(False, [-12, 30], [2, 3], [7, 9]), (True, [10, 100], [6, 50], [30, 900])]:
             fig, ax = wb.plt.subplots()
