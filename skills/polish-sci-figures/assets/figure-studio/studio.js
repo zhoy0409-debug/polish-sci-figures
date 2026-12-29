@@ -1408,6 +1408,16 @@ if (typeof document !== 'undefined') (async () => {
     if(typeof StudioExperienceTools!=='undefined')experienceTools=StudioExperienceTools.create({document,language,say,images:imageColorSources,selectedImage:()=>insetSelection().source,selectImage,
       westernBlot:()=>openWBWorkspace(),savePicture:guard(()=>openImageExport(null,state().submissionProfile?.ruleId?StudioSubmissionProfiles.recommendFormat(state().submissionProfile):'png')),
       printFigure:guard(printFigure),
+      previewWidth:guard(widthMm=>openImageExport(null,'svg',{widthMm,dpi:currentOutput().dpi})),
+      previewVariant:views=>{
+        const id=selectedPanel,asset=panel(id);
+        const view=views.find(name=>asset?.variants?.some(v=>v.name===name));
+        if(!view||original||state().panels[id]?.locked)return null;
+        return {name:chartName(view),run:guard(()=>{
+          if(id!==selectedPanel||asset!==panel(id))return say(T('目标已变化，请重新选择'));
+          return previewLiteratureChart(view);
+        })};
+      },
       savePanelPicture:guard(query=>{
         const name=String(query).normalize('NFKC').match(/(?:导出|保存)\s*(?:图|面板)?\s*([a-z]|\d{1,2})(?:\s*图)?\s*$/i)?.[1];
         const matches=name?state().order.filter(id=>String(displayedPanelLabel(state(),id)?.text||'').replace(/[().、]/g,'').trim().toLowerCase()===name.toLowerCase()):[selectedPanel].filter(Boolean);
@@ -4337,11 +4347,12 @@ if (typeof document !== 'undefined') (async () => {
       const tab=(title,fn)=>action(nav,title,fn);
       // Give the selection a read-only view of the saved analysis and the
       // mapped record. Do not estimate missing values or parse plotted text.
-      function switchView(view){
+      box._showCounts=()=>{if(valid())switchView('result',true);};
+      function switchView(view,countsFirst=false){
         if(dataDrafts[id]){data();return;}
         const selected=nav.querySelector('[data-view="'+view+'"]');
         if(view==='data'&&!row){data();return;}
-        if(view==='result'&&!cleanResult){
+        if(view==='result'&&!cleanResult&&!countsFirst&&!asset.analysis?.group_n){
           if(stat&&el?.localName==='text')showBoundText(stat,id);else stats();
           return;
         }
@@ -4363,19 +4374,33 @@ if (typeof document !== 'undefined') (async () => {
           action(details,t('查看原表','View source table'),()=>trace.select(id,[row],false,true),'focus-source');
           return;
         }
+        const review=StudioFigureQuality.sampleReview(asset.analysis,asset.recipe,asset.table.rows);
+        function counts(){
+          if(!countsFirst&&review.status==='unavailable')return;
+          make('strong',T('样本量'),null,details);
+          for(const group of review.groups||[]){
+            const count=entry(group.name,'');
+            make('i','n',null,count);count.append(' = '+group.n);
+          }
+          const note=review.status==='independent'?T('不同编号')+' · '+review.units+' ('+review.subject+')':
+            review.status==='paired'?T('完整配对')+' · '+review.pairs+' ('+review.subject+')':
+            review.status==='conflict'?T('分析记录与原表无法对应。请检查编号、缺失值和重复测量。'):
+            review.status==='recorded'?T('仅显示分析记录，请核对实验单位。'):
+            T('没有分组样本量记录，请核对原表。');
+          make('p',note,'focus-count-note',details);
+          const index=review.issue?.row;
+          action(details,index?T('定位待核对记录'):t('查看原表','View source table'),
+            ()=>index&&trace?trace.select(id,[index],false,true):data(),'focus-source');
+        }
+        if(countsFirst||!cleanResult)counts();
+        if(!cleanResult)return;
         const fmt=n=>String(Number(n.toPrecision(6)));
         make('strong',summary.name||t('点估计','Estimate'),null,details);
         entry(t('点估计','Estimate'),fmt(summary.estimate)).title=String(summary.estimate);
         const ci=summary.ci95;
         if(Array.isArray(ci)&&ci.length===2&&ci.every(Number.isFinite))entry('95% CI',ci.map(fmt).join(' – ')).title=ci.join(' – ');
         if(summary.ci_method)entry(t('区间方法','CI method'),summary.ci_method);
-        for(const group of asset.analysis.group_order||[]){
-          const n=asset.analysis.group_n?.[group];
-          if(Number.isSafeInteger(n)&&n>=0){
-            const count=entry(group,'');
-            make('i','n',null,count);count.append(' = '+n);
-          }
-        }
+        if(!countsFirst)counts();
         action(details,t('查看分析','View analysis'),stats,'focus-source');
       }
       for(const [view,name] of [['style',t('样式','Style')],['data',t('数据','Data')],['result',t('结果','Results')]]){
@@ -4837,12 +4862,42 @@ if (typeof document !== 'undefined') (async () => {
     const source=panel(selectedPanel),current=variant(selectedPanel),index=source.variants.findIndex(v=>v.name===view&&(v.size||'original')===(current.size||'original'));
     const vi=index<0?source.variants.findIndex(v=>v.name===view):index;if(vi<0||dataDrafts[selectedPanel])return say(T('请先完成当前数据更新'));if(state().panels[selectedPanel].locked)return say(T('小图已锁定'));
     const pending={owner:project,source,id:selectedPanel,vi};literaturePreview=pending;$('literaturePreviewTitle').textContent=chartName(view);
-    const dialog=$('literaturePreviewDialog');dialog.classList.add('literature-preview-docked');document.querySelector('aside.inspector').prepend(dialog);if(!dialog.open)dialog.show();if(mobileWorkspace?.enabled)mobileWorkspace.showTab('adjustments');dialog.scrollIntoView({block:'nearest'});
+    const dialog=$('literaturePreviewDialog');dialog.classList.add('literature-preview-docked');
+    // The inspector is a grid. Its narrow first column holds the collapse
+    // control, not the preview. Keep the preview in the scrollable body.
+    const host=$('drawerToolBody')||document.querySelector('aside.inspector');
+    if(dialog.parentElement!==host)host.prepend(dialog);
+    experienceTools?.workbench?.openRight?.();
+    if(!dialog.open)dialog.show();
+    if(mobileWorkspace?.enabled)mobileWorkspace.showTab('adjustments');
+    host.scrollTop=0;
+    $('closeLiteraturePreview').focus({preventScroll:true});
+    dialog.querySelector('.same-data-choices')?.remove();
+    const choices=document.createElement('section');choices.className='same-data-choices';
+    const purpose=chartInsight(view)?.[0];
+    if(purpose){
+      const hint=document.createElement('p');hint.textContent=T(purpose);choices.append(hint);
+    }
+    const seen=new Set();
+    // Only offer variants from this asset. Render the chosen variant on
+    // the canvas, not an approximation built from a subset of observations.
+    for(const v of source.variants){
+      if(seen.has(v.name))continue;
+      seen.add(v.name);
+      const option=button(chartName(v.name),guard(async()=>{
+        if(project!==pending.owner||selectedPanel!==pending.id||panel(pending.id)!==source||dataDrafts[pending.id])return say(T('目标已变化，请重新选择'));
+        await previewLiteratureChart(v.name);
+        if(dialog.open)dialog.querySelector('.same-data-choices [aria-pressed="true"]')?.focus();
+      }));
+      option.dataset.view=v.name;option.setAttribute('aria-pressed',String(view===v.name));
+      choices.append(option);
+    }
+    if(seen.size>1)dialog.append(choices);
     const note=$('literatureFigurePreview'),apply=$('applyLiteraturePreview');apply.disabled=true;
     const meta={isCurrent:()=>literaturePreview===pending,onState:s=>{if(literaturePreview!==pending)return;apply.disabled=s.status!=='previewing'||!s.hasDraft||!!s.error;note.textContent=s.error?T('设置未应用。')+' '+s.error:professionalAxisText(s.status==='pending-heavy'?'正在用当前数据准备画布预览…':'主画布预览尚未应用；可取消或保留。',s.status==='pending-heavy'?'Preparing the canvas with current data…':'The canvas preview is not applied. Cancel or keep it.');}};
     await requestResourcePreview({kind:'literature',key:pending,meta,produce:async(box,work)=>{const prepared=await activateVariant(vi,{prepareOnly:true,signal:work.signal});if(!prepared)throw Error(T('目标已变化，请重新选择'));return prepared;},commit:value=>{selected=[];return value.asset?installAsset(copy(value.asset),pending.id,null,T('已切换候选图'),true,true,false,null,{rollbackOnFailure:true}):commitPreviewState(copy(value.state),T('已切换候选图'));}});
   }
-  const closeLiteratureCanvasPreview=()=>{cancelResourcePreview('literature','close');literaturePreview=null;};
+  const closeLiteratureCanvasPreview=()=>{$('literaturePreviewDialog').querySelector('.same-data-choices')?.remove();cancelResourcePreview('literature','close');literaturePreview=null;};
   $('closeLiteraturePreview').onclick=()=>{closeLiteratureCanvasPreview();$('literaturePreviewDialog').close();};
   $('literaturePreviewDialog').addEventListener('close',closeLiteratureCanvasPreview);
   $('literaturePreviewDialog').addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.isComposing){event.preventDefault();event.stopPropagation();$('closeLiteraturePreview').click();}});
@@ -8082,9 +8137,11 @@ if (typeof document !== 'undefined') (async () => {
         if(state()!==s||project!==owner||dataSerial!==generation)throw Error(T('导出期间图形已更新，请重新导出'));
         return records;
       },
-      dialogScope:()=>exportRequest&&exportRequest.projectId===project.id&&exportRequest.snapshot===state()?{
-        panel:exportRequest.panelId,ratio:exportRequest.ratio,widthMm:+$('imageExportWidth').value,dpi:+$('imageExportDpi').value,format:$('imageExportFormat').value
-      }:null,
+      dialogScope:()=>{
+        if(!exportRequest||exportRequest.projectId!==project.id||exportRequest.snapshot!==state())return null;
+        const {valid,widthMm,h,dpi,format}=imageOutputSize();
+        return valid?{panel:exportRequest.panelId,ratio:exportRequest.ratio,widthMm,dpi,format,...(exportRequest.axis==='height'?{heightMm:h}:{})}:null;
+      },
       onReviewComplete:()=>experienceTools?.journeyEvent('reviewed'),
       async capture(scope=null){
         if(previewSessions.active)throw Error(T('请先保留或取消当前预览，再检查已保存的图形。'));
@@ -9100,22 +9157,37 @@ if (typeof document !== 'undefined') (async () => {
     const label=panelId?displayedPanelLabel(snapshot,panelId)?.text:null,name=panelId?'figure-studio-panel-'+(label||String(snapshot.order.indexOf(panelId)+1)):'figure-studio';
     return {svg,output,snapshot,projectId:project.id,name:name.replace(/[<>:"/\\|?*\x00-\x1F]/g,'_').slice(0,100)};
   }
-  function updateImageExport(preserveStatus=false){
-    if(!exportRequest)return;const format=$('imageExportFormat').value,widthMm=+$('imageExportWidth').value,dpi=+$('imageExportDpi').value,h=widthMm/exportRequest.ratio;
-    $('imageExportHeight').value=Number.isFinite(h)?h.toFixed(2):'';$('imageExportDpiLabel').hidden=format==='svg';
+  // Only the last edited axis is authoritative. Never round it through the
+  // companion field, even when switching format or returning from preflight.
+  function imageOutputSize(){
+    const {axis,ratio}=exportRequest,byHeight=axis==='height';
+    const mm=+$(byHeight?'imageExportHeight':'imageExportWidth').value;
+    const widthMm=byHeight?mm*ratio:mm,h=byHeight?mm:mm/ratio;
+    const dpi=+$('imageExportDpi').value,format=$('imageExportFormat').value;
+    const valid=[widthMm,h].every(x=>Number.isFinite(x)&&x>=1&&x<=2000)&&[300,600,900,1200].includes(dpi);
+    return {valid,widthMm,h,dpi,format};
+  }
+  function updateImageExport(preserveStatus=false,axis=preserveStatus===true?exportRequest?.axis:'width'){
+    if(!exportRequest)return;
+    exportRequest.axis=axis;
+    const {valid,widthMm,h,dpi,format}=imageOutputSize();
+    const other=axis==='height'?widthMm:h;
+    $(axis==='height'?'imageExportWidth':'imageExportHeight').value=Number.isFinite(other)&&other>0?String(+other.toFixed(3)):'';
+    if(!preserveStatus&&$('imageExportCheck'))$('imageExportCheck').hidden=true;
+    $('imageExportDpiLabel').hidden=format==='svg';
     const profile=state().submissionProfile,advice=$('imageExportAdvice');
     if(advice){
-      const issues=profile?.ruleId?StudioSubmissionProfiles.checkRule(profile,{format,widthMm,heightMm:h,dpi}):[];
+      const issues=valid&&profile?.ruleId?StudioSubmissionProfiles.checkRule(profile,{format,widthMm,heightMm:h,dpi}):[];
       advice.textContent=issues.map(issue=>localText(issue.zh,issue.en)).join(' · ');
       advice.hidden=!issues.length;
     }
-    const wpx=Math.round(widthMm/25.4*dpi),hpx=Math.round(h/25.4*dpi),valid=Number.isFinite(widthMm)&&widthMm>=1&&widthMm<=2000;
-    const exceeds=format!=='svg'&&(wpx*hpx>(format==='tif'?64000000:120000000)||Math.max(wpx,hpx)>32767);
-    $('imageExportDetail').textContent=format==='svg'?T('矢量图形与文字保持可编辑；放大不降低矢量清晰度。'):T('{0} × {1} px · {2} dpi · 锁定纵横比',wpx,hpx,dpi)+(format==='tif'?T(' · RGB TIFF 约 {0} MB',(wpx*hpx*3/1000000).toFixed(1)):'');
+    const wpx=Math.round(widthMm/25.4*dpi),hpx=Math.round(h/25.4*dpi);
+    const exceeds=valid&&format!=='svg'&&(wpx*hpx>(format==='tif'?64000000:120000000)||Math.max(wpx,hpx)>32767);
+    $('imageExportDetail').textContent=!valid?T('宽度和高度须在 1–2000 mm 之间。'):format==='svg'?T('矢量图形与文字保持可编辑；放大不降低矢量清晰度。'):T('{0} × {1} px · {2} dpi · 锁定纵横比',wpx,hpx,dpi)+(format==='tif'?T(' · RGB TIFF 约 {0} MB',(wpx*hpx*3/1000000).toFixed(1)):'');
     const pending=exportRequest.projectId!==project.id||exportRequest.snapshot!==state()||exportRequest.panelId&&!state().order.includes(exportRequest.panelId)||Object.keys(dataDrafts).some(id=>state().order.includes(id)&&(!exportRequest.panelId||id===exportRequest.panelId));
     if(exceeds||preserveStatus!==true)$('imageExportStatus').textContent=exceeds?T('输出超过浏览器画布容量，请保留投稿尺寸并导出 SVG 后转换。'):pending?T('请先完成或撤销数据修改，再导出图形'):'';
     $('downloadImageExport').disabled=exportBusy||!valid||exceeds||pending;
-    $('downloadImageExport').textContent=T('下载文件')+(valid?' · '+widthMm+' mm':'');
+    $('downloadImageExport').textContent=T('下载文件')+(valid?' · '+ +widthMm.toFixed(3)+' × '+ +h.toFixed(3)+' mm':'');
   }
   async function openImageExport(panelId=null,format='svg',scope=null){
     if($('imageExportCheck'))$('imageExportCheck').hidden=true;
@@ -9124,7 +9196,10 @@ if (typeof document !== 'undefined') (async () => {
     const target=exportTarget(panelId,scope);exportRequest={panelId,projectId,snapshot:target.snapshot,ratio:target.output.widthMm/target.output.heightMm};
     $('imageExportTitle').textContent=T(panelId?'单图另存为…':'导出整张组图');
     $('imageExportScope').textContent=panelId?T('按当前格子边界导出，保留图号、统计标注和编辑；不含网格与操作手柄。'):T('导出整张组图，保留当前排版；不含网格与操作手柄。');
-    $('imageExportPreview').replaceChildren(target.svg);$('imageExportFormat').value=format;$('imageExportWidth').value=scope?String(scope.widthMm):target.output.widthMm.toFixed(2);$('imageExportDpi').value=String(target.output.dpi);updateImageExport();$('imageExportDialog').showModal();
+    $('imageExportPreview').replaceChildren(target.svg);$('imageExportFormat').value=format;$('imageExportDpi').value=String(target.output.dpi);
+    if(scope?.heightMm!=null)$('imageExportHeight').value=String(scope.heightMm);
+    else $('imageExportWidth').value=String(scope?.widthMm??+target.output.widthMm.toFixed(6));
+    updateImageExport(false,scope?.heightMm!=null?'height':'width');$('imageExportDialog').showModal();
   }
   // Encode a detached snapshot. The paper collection and single-figure paths
   // share dimension limits, DPI metadata, white background and memory cleanup.
@@ -9172,15 +9247,39 @@ if (typeof document !== 'undefined') (async () => {
       }
       if(await download(blob,filename)===false){if($('imageExportDialog').open)$('imageExportStatus').textContent=T('保存已取消');return;}
       const checked=proof?' · '+StudioExportProof.publish(proof,{name:filename,language:()=>StudioI18n.language,download}):'';
-      const status=(format==='svg'?T('已导出可编辑 SVG。'):T('已导出 {0} × {1} px，{2} dpi；物理尺寸 {3} × {4} mm。',w,h,dpi,output.widthMm.toFixed(2),output.heightMm.toFixed(2)))+(notice?' '+notice:'')+checked;say(status);if($('imageExportDialog').open)$('imageExportStatus').textContent=status;
+      const measured=proof?.actual||output;
+      const status=(format==='svg'?T('已导出可编辑 SVG。'):T('已导出 {0} × {1} px，{2} dpi；物理尺寸 {3} × {4} mm。',w,h,dpi,+measured.widthMm.toFixed(3),+measured.heightMm.toFixed(3)))+(notice?' '+notice:'')+checked;say(status);if($('imageExportDialog').open)$('imageExportStatus').textContent=status;
       if(!panelId)experienceTools?.journeyEvent('exported');
     }finally{exportBusy=false;refreshDataExport();updateImageExport(true);}
   }
   $('closeImageExport').onclick=()=>{if(!exportBusy)$('imageExportDialog').close();};
   $('imageExportDialog').addEventListener('cancel',e=>{if(exportBusy)e.preventDefault();});
-  for(const id of ['imageExportWidth','imageExportFormat','imageExportDpi'])$(id).oninput=updateImageExport;
-  $('imageExportHeight').oninput=()=>{if(exportRequest){$('imageExportWidth').value=(+$('imageExportHeight').value*exportRequest.ratio).toFixed(2);updateImageExport();}};
-  $('downloadImageExport').onclick=async()=>{if(!exportRequest||exportBusy)return;$('downloadImageExport').disabled=true;$('imageExportStatus').textContent=T('正在生成文件… {0}%',0);try{if(project.id!==exportRequest.projectId)throw Error(T('目标小图已不存在，请重新选择'));if(state()!==exportRequest.snapshot)throw Error(T('图形已更新，请关闭后重新打开导出预览'));await exportFigure($('imageExportFormat').value,exportRequest.panelId,{widthMm:+$('imageExportWidth').value,dpi:+$('imageExportDpi').value},exportRequest.snapshot);}catch(e){$('imageExportStatus').textContent=T('未完成：')+T(e.code==='TIFF_CAPACITY'?'输出超过浏览器画布容量，请保留投稿尺寸并导出 SVG 后转换。':e.message);say($('imageExportStatus').textContent);}finally{updateImageExport(true);}};
+  for(const id of ['imageExportFormat','imageExportDpi'])$(id).oninput=()=>updateImageExport(false,exportRequest?.axis);
+  for(const [id,axis]of [['imageExportWidth','width'],['imageExportHeight','height']]){
+    const field=$(id);
+    field.step='any';
+    field.oninput=field.onchange=()=>updateImageExport(false,axis);
+    field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();field.blur();}};
+  }
+  $('downloadImageExport').onclick=async()=>{
+    if(!exportRequest||exportBusy)return;
+    const {valid,widthMm,dpi,format}=imageOutputSize();
+    if(!valid)return updateImageExport(false,exportRequest.axis);
+    const fields=['imageExportWidth','imageExportHeight','imageExportFormat','imageExportDpi'].map(id=>$(id));
+    for(const field of fields)field.disabled=true;
+    $('downloadImageExport').disabled=true;$('imageExportStatus').textContent=T('正在生成文件… {0}%',0);
+    try{
+      if(project.id!==exportRequest.projectId)throw Error(T('目标小图已不存在，请重新选择'));
+      if(state()!==exportRequest.snapshot)throw Error(T('图形已更新，请关闭后重新打开导出预览'));
+      await exportFigure(format,exportRequest.panelId,{widthMm,dpi},exportRequest.snapshot);
+    }catch(e){
+      $('imageExportStatus').textContent=T('未完成：')+T(e.code==='TIFF_CAPACITY'?'输出超过浏览器画布容量，请保留投稿尺寸并导出 SVG 后转换。':e.message);
+      say($('imageExportStatus').textContent);
+    }finally{
+      for(const field of fields)field.disabled=false;
+      updateImageExport(true);
+    }
+  };
   async function printFigure(){
     if(exportBusy)return;
     const base=state(),owner=project;

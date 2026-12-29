@@ -449,7 +449,7 @@ const StudioExperienceTools=(()=>{
     }
     function openCommands(){
       commands.replaceChildren();const header=doc.createElement('div');header.className='command-heading';const h=doc.createElement('h2');h.textContent=t('功能检索','Find a function');header.append(h,button(t('关闭','Close'),()=>commands.close()));
-      const input=doc.createElement('input');input.type='search';input.id='commandQuery';input.placeholder=t('输入想做的事：拉直图片、调字距、加比例尺…','Describe the task: straighten a photo, text spacing, scale bar…');input.setAttribute('aria-label',t('搜索功能','Search commands'));
+      const input=doc.createElement('input');input.type='search';input.id='commandQuery';input.placeholder=t('试试“改成 85 mm”“显示样本量”“加比例尺”…','Try “width 85 mm”, “show sample size”, “scale bar”…');input.setAttribute('aria-label',t('搜索功能','Search commands'));
       const categoryBar=doc.createElement('div');categoryBar.className='command-categories';categoryBar.setAttribute('role','group');categoryBar.setAttribute('aria-label',t('功能分类','Function categories'));
       const results=doc.createElement('div');results.className='command-results';results.setAttribute('aria-label',t('检索结果','Search results'));let currentCategory='common';
       const common=['discovery','fonts','border','rectify','layout','review','export','usage-guide'];
@@ -536,10 +536,11 @@ const StudioExperienceTools=(()=>{
         const variant=/^(?:改成|换成|改为|更换为|画|做|切换成)?(?:柱状图|柱形图|条形图|散点图?|箱线图|小提琴图|雨云图|折线图|barplot|barchart|boxplot|scatterplot)$/.test(term);
         // Match the requested operation before generic words such as “image” or “text”.
         // A sentence suggests a tool only. Numbers never apply measurements or edits.
-        const pointColour=/^(?:调整|设置|改|改变|修改|换|更换)?(?:样本点|散点|点|圆点)(?:的)?(?:颜色|色|配色)$|^(?:change)?(?:point|marker|dot)colou?r$/.test(term);
+        const pointColour=(!!byId('focus-hex')&&/^(?:换颜色|改颜色|改色|换色|修改颜色|changecolou?r)$/.test(term))||/^(?:调整|设置|改|改变|修改|换|更换)?(?:样本点|散点|点|圆点)(?:的)?(?:颜色|色|配色)$|^(?:change)?(?:point|marker|dot)colou?r$/.test(term);
         const pointSize=/^(?:调大|调小|放大|缩小|调整|设置|改变|修改)?(?:样本点|散点|圆点|点)(?:的)?(?:大小|尺寸)?$|^(?:pointsize|largerpoints|smallerpoints)$/.test(term)&&term!=='点'&&term!=='散点';
         function intent(value){
           if(pointColour)return 'marks';
+          if(/(?:显著性|差异|统计|比较|星号)(?:标注)?(?:横线|连线|括号|横杠)|(?:significance|statistical|comparison)(?:bar|line|bracket)s?|^p值(?:显示|保留|小数)/.test(value))return 'stat-annotation';
           if(/^(统一颜色|统一配色|改变配色|统一组别颜色)$/.test(value)&&context.chart)return 'palette';
           if(/^(更改组名|修改组名|更换组名|改组名|重命名组别)$/.test(value))return context.chart?'data-table':'discovery';
           if(/(?:原始?数据|源数据).*(?:在哪|哪里|查看|位置)|(?:查看|定位|找到)(?:原始?数据|原表)|source(?:row|table)/.test(value))return context.chart?'data-table':'discovery';
@@ -585,15 +586,68 @@ const StudioExperienceTools=(()=>{
         const matches=workbench?(()=>{const rows=new Map();for(const a of found){const item=workbench.menus.find(x=>x.aliases.includes(a.id)),id=item?.id||a.id;if(!rows.has(id))rows.set(id,{...(item?.action||a),id,category:item?.owner||a.category,run:a.run});}return [...rows.values()];})():found.map(a=>({...a}));
         const preferred=colorAliases.has(term)?colorAction(host.context?.().color,q==='改色'):null;
         if(preferred)matches.unshift(preferred);
+        // Bind requests to a preview, never to a download or a destructive edit.
+        if(!pinning&&q){
+          const width=term.match(/^(?:(?:把|将)?(?:整张图|整图|组图|图|figure)?(?:导出|输出|保存|export)?(?:宽度|宽|图宽|width)?(?:改成|改为|设为|设置为|调到|调成|设置|为|到|to|=|:)?)(\d{1,4}(?:\.\d{1,4})?)(mm|毫米|cm|厘米)$/);
+          const mm=width&&Number((Number(width[1])*(/cm|厘米/.test(width[2])?10:1)).toFixed(4));
+          if(host.previewWidth&&mm>=1&&mm<=2000){
+            matches.unshift({id:'preview-width',category:'export',dialogOnly:true,
+              zh:'预览整图 · 宽 '+mm+' mm',en:'Preview figure · '+mm+' mm wide',
+              hint:t('按比例计算高度，可在预览中选择导出格式','Height follows the aspect ratio. Choose the format in preview.'),
+              run:()=>host.previewWidth(mm)});
+          }
+          const samples=/^(?:查看|核对|看|显示|标注|检查|列出|添加|show|check|view|display|add)?(?:各组|每组|组别|group)?(?:样本量|样本数|每组例数|samplesizes?|groupcounts?|n值|n)$/.test(term);
+          if(samples&&context.chart){
+            matches.unshift({id:'sample-counts',category:'data',dialogOnly:true,
+              zh:'核对样本量与来源',en:'Review sample sizes and source',
+              hint:t('查看当前小图的分析记录和原表，不添加图内文字','Inspect the saved analysis and table without adding labels'),
+              run:()=>{
+                const show=()=>{
+                  const box=byId('focusInspector'),b=box?.querySelector('[data-view="result"]');
+                  if(!b?.getClientRects().length||!box._showCounts)return workbench?.runShortcut('data-table');
+                  box._showCounts();b.focus({preventScroll:true});b.scrollIntoView({block:'nearest'});
+                };
+                if(!byId('focusInspector')?.getClientRects().length&&workbench){
+                  workbench.openCategory('data');doc.defaultView.requestAnimationFrame(show);
+                }else show();
+              }});
+          }else if(samples&&!context.chart){
+            const item=matches.find(x=>x.id==='discovery')||catalog.find(x=>x.id==='discovery');
+            if(item){
+              if(matches.includes(item))matches.splice(matches.indexOf(item),1);
+              matches.unshift({...item,zh:'导入数据并核对实验单位',en:'Import data and check experimental units'});
+            }
+          }
+          if(context.chart&&host.previewVariant){
+            const type=term.replace(/^(?:改成|换成|改为|换为|更换为|画|做|切换成|切换为|预览|changeto|switchto|preview)/,'');
+            const candidates=[
+              [/^(箱线图?|箱形图|箱须图|盒须图|boxplot|boxandwhiskerplot)$/,['box_raw_points','compare_box_points','compare_box']],
+              [/^(小提琴图?|violinplot)$/,['violin_raw_points','compare_violin']],
+              [/^(柱状图|柱形图|条形图|barplot|barchart)$/,['bar_raw_points','compare_bar_points']],
+              [/^(雨云图|raincloudplot)$/,['raincloud','compare_raincloud']],
+              [/^(散点图|scatterplot)$/,['raw_points_estimate_ci','compare_strip_median']],
+              [/^(配对轨迹图?|pairedtrajectories)$/,['paired_trajectories']]
+            ].find(([pattern])=>pattern.test(type))?.[1];
+            const suggestion=candidates&&host.previewVariant(candidates);
+            if(suggestion){
+              const i=matches.findIndex(x=>x.id==='chart-variants');if(i>=0)matches.splice(i,1);
+              matches.unshift({id:'chart-variants',category:'data',dialogOnly:true,
+                zh:'预览 · '+suggestion.name,en:'Preview · '+suggestion.name,
+                hint:t('使用当前小图的数据，确认后再切换','Uses this panel’s data. Confirm to switch.'),
+                run:suggestion.run});
+            }
+          }
+        }
         // Use the inspector already bound to this selection. Search never changes data or style.
         const field=pointColour?'focus-hex':pointSize?'focus-value-pointScale':'';
         const fieldNode=field&&byId(field);
-        if(fieldNode&&!fieldNode.disabled&&fieldNode.closest('#focusInspector')&&fieldNode.getClientRects().length&&!pinning){
+        if(fieldNode&&!fieldNode.disabled&&fieldNode.closest('#focusInspector')?.getClientRects().length&&!pinning){
           const target=byId('focusInspector').querySelector('.focus-scope [aria-pressed="true"]')?.textContent;
           matches.unshift({id:pointColour?'point-color':'point-size',category:'style',dialogOnly:true,
             zh:pointColour?'修改散点颜色':'调整散点大小',en:pointColour?'Point colour':'Point size',
             hint:target||t('当前选择','Current selection'),run:()=>{
               const active=byId(field);if(!active||active.disabled)return;
+              if(!active.getClientRects().length)byId('focusInspector')?.querySelector('[data-view="style"]')?.click();
               active.scrollIntoView({block:'nearest'});active.focus();active.select();
             }});
         }
@@ -619,6 +673,10 @@ const StudioExperienceTools=(()=>{
         }else for(const [id] of categories)sections.push({id,items:matches.filter(a=>a.category===id)});
         for(const {id,items}of sections){if(!items.length)continue;const [,zh,eng]=categories.find(c=>c[0]===id);const group=doc.createElement('section');group.className='command-category-results';const heading=doc.createElement('h3');heading.textContent=t(zh,eng);group.append(heading);
           for(const a of items){const b=button('',a,'command-'+a.id),name=doc.createElement('strong');name.textContent=en()?a.en:a.zh;b.setAttribute('aria-label',name.textContent);b.append(name);
+            if(destination==='stat-annotation'&&a.id===destination&&/^p值(?:显示|保留|小数)/.test(term)&&!pinning){
+              b.onclick=()=>{launch(a);const field=byId('annotationPFormat');field?.scrollIntoView({block:'center'});field?.focus();};
+              a.hint=t('标准格式保留三位小数，极小值显示为 P < 0.001','Standard shows three decimal places and uses P < 0.001 for small values');
+            }
             if(a.id==='fonts'&&destination==='fonts'&&!pinning){
               const match=term.match(/(?:字号|字体大小)(?:改成|设置为|调到|改为)?(\d+(?:\.\d+)?)(?:pt|磅)?$/);
               if(match&&+match[1]>=.1&&+match[1]<=1000){

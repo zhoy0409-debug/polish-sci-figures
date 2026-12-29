@@ -19,6 +19,23 @@ for(const results of ['',shared+shared,'其他句子。','前缀'+shared]){
   assert.equal(R.updateImpact({...paired,results},['panel-1']).count,null);
 }
 const revision='4'.repeat(64);
+{
+  const record={...refs[0],revision,groups:[{name:'Control',n:12},{name:'Treatment',n:12}],
+    estimand:{name:'mean(Treatment) - mean(Control)',estimate:2.475,ci95:[1.948615,3.001385]}};
+  const result='Fig. 2A: Control (n = 10). Fig. 2A: Treatment − Control = 2.48 (95% CI 1.95–3.00).';
+  const inspect=(source,records=[record],results=source)=>R.excerptFindings({results,number:'2'},R.entry(record.id,source),records,(_,en)=>en);
+  assert.deepEqual(inspect(result),[{excerpt:0,reason:'Control count differs. Text 10, record 12'}]);
+  assert.deepEqual(inspect(result.replace('10','12')),[]);
+  assert.match(inspect(result.replace('2.48','2.81'))[1].reason,/interval mismatch/);
+  assert.match(inspect('Fig. 2A: Control − Treatment = −2.48 (95% CI −3.00 to −1.95).')[0].reason,/Reversed/);
+  assert.match(inspect('Control (n = 10) (Fig. 2A).')[0].reason,/precede/);
+  assert.match(inspect('Fig. 2A: Control (n = 10), sensitivity analysis.')[0].reason,/analysis/);
+  assert.match(inspect(result,[record,record])[0].reason,/analysis/);
+  assert.deepEqual(inspect(result,[{...record,pending:true}]),[]);
+  assert.deepEqual(inspect(result,[record],result.replace('10','12')),[]);
+  assert.deepEqual(inspect(result.replaceAll('2A','S2A')),[]);
+  assert.deepEqual(inspect('Fig. 2A: Control (n = 10)',[record],result),[]);
+}
 scoped.rows.forEach(row=>row.revision=revision);
 const approved=()=>scoped.rows.map((r,i)=>R.bindingVerified(scoped,r,{...refs[i],revision}));
 assert.deepEqual(approved(),[true,true]);
@@ -133,6 +150,21 @@ if(!process.argv[2]){console.log('Research contract OK');process.exit(0);}
   labelled.state.panels['panel-0'].label={text:'A',x:5,y:12,size:10,font:'Arial',color:'#000000',bold:true,manual:true};
   labelled.project.initialState=structuredClone(labelled.state);
   await H.loadProject(p,labelled);await open();
+  const claim='Fig. 2A: Control (n = 10).';
+  await $('#researchNumber').fill('2');await $('#researchResults').fill('Fig. 2A. '+claim);
+  await click('researchSuggest');await click('researchUse');
+  const warning=$('#researchDialog .rs-checks .rs-issue');
+  await warning.waitFor();assert.match(await warning.innerText(),/文中 10，记录 12/);
+  await $('#researchDialog .rs-list input[type=checkbox]').first().check();
+  await shot('evidence');
+  await click('researchTab2');
+  assert.match(await $('#researchLegend').inputValue(),/待核对/,'a confirmed link does not override numeric findings');
+  await click('researchCheckValues');
+  assert.equal(await $('#researchResults').evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),claim);
+  await click('researchTab1');
+  await $('#researchDialog .rs-issue').filter({hasText:'文中 10'}).getByText('定位原句').click();
+  assert.equal(await $('#researchResults').evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),claim);
+  await click('researchClose');await click('researchDiscard');await open();
   await $('#researchNumber').fill('2');await $('#researchQuestion').fill('TRAINING-QUESTION-491');
   await $('#researchResults').fill('Fig. 2A 展示组间差异。另有未准备的显微照片。');await click('researchSuggest');
   assert.equal(await p.locator('#researchDialog .rs-order button').count(),2);

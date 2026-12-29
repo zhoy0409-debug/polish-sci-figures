@@ -118,7 +118,7 @@
     const same=direction(...order),inverse=direction(order[1],order[0]);
     const original=[e.estimate,...e.ci95],fmt=n=>Number(n.toPrecision(6));
     unknown.display=order.join(' − ')+' = '+fmt(original[0])+' (95% CI '+fmt(original[1])+' – '+fmt(original[2])+')';
-    if(same===inverse||/(?:adjusted|standardized|standardised|校正|调整后|标准化)/i.test(body))return unknown;
+    if(same===inverse||/(?:adjusted|standardized|standardised|校正|调整后|标准化|sensitivity|bootstrap|敏感性|自助法|自举法)/i.test(body))return unknown;
     const numeric='([+−-]?(?:\\d{1,12}(?:\\.\\d{1,12})?|\\.\\d{1,12}))';
     const pairs=new RegExp(numeric+'\\s*[（(,，;；]?\\s*95\\s*[%％]\\s*(?:CI\\b|confidence\\s+interval\\b|置信区间)\\s*[:：=＝]?\\s*[\\[(（]?\\s*'+numeric+
       '\\s*(?:to|至|到|[-–—−,，])\\s*'+numeric+'(?![\\deE%％]|\\.\\d)','gi');
@@ -156,7 +156,11 @@
       const effect=compareEffect(body,panel);
       if(effect)effects.push(effect);
       let matched=0;
-      if(panel&&!panel.pending)for(const g of panel.groups){
+      const groups=panel&&!panel.pending?panel.groups:[];
+      const names=new Map();
+      for(const g of groups)names.set(g.name,(names.get(g.name)||0)+1);
+      for(const g of groups){
+        if(!g.name||names.get(g.name)!==1||!body.includes(g.name))continue;
         const name=g.name.replace(/[.*+?^$()|[\]\\]/g,'\\$&');
         const rx=new RegExp('(?:^|[),，;；:：）·。]|\\band\\b|[和与及])\\s*'+name+'\\s*[(（]\\s*[nN]\\s*[=＝]\\s*(\\d+)\\s*[)）]','gu');
         for(const match of body.matchAll(rx)){
@@ -168,10 +172,68 @@
     }
     return {labels,targets,missing,ambiguous,counts,effects,unassigned};
   }
+  function effectMessage(effect,t){
+    const names={mismatch:['均值差方向、数值或区间不符','Mean difference or interval mismatch'],
+      reversed:['相减方向相反，按反向核算数值相符，请确认方向','Reversed contrast matches numerically. Confirm direction'],
+      consistent:['均值差和区间与显示精度相符，仍需核实单位','Mean difference and interval match at displayed precision. Verify units'],
+      unverified:['未能核实效应量和区间，请核对分组、方向及来源','Estimate and interval unverified. Check groups, direction and source']};
+    return t(...names[effect.status])+(effect.display?' · '+effect.display:'');
+  }
   const SCHEMA='figure-studio-revisions/1',MAX_BYTES=8*1024*1024;
   const newUid=()=>globalThis.crypto?.randomUUID?.()||require('node:crypto').randomUUID();
-  const select=rs=>rs.map(({id,label,revision,method,pending,groups})=>({id,label,revision,method,pending,groups:groups.map(({name,n})=>({name,n}))}));
+  // Compact, language-independent snapshots. Never store source tables, free
+  // text from the worksheet or one P value on behalf of multiple contrasts.
+  function evidence(r){
+    const e=r.estimand,a=r.annotation;
+    const mean=!r.pending&&e&&typeof e.name==='string'&&compareEffect('mean difference',r)?.display?
+      {name:e.name,estimate:e.estimate,ci95:e.ci95.slice(),ciMethod:(e.ciMethod||'').slice(0,100)}:null;
+    const mark=!r.pending&&a&&['primary','sensitivity'].includes(a.role)&&typeof a.method==='string'?
+      {role:a.role,active:!!a.active,method:a.method.slice(0,120),p:Number.isFinite(a.p_value)&&a.p_value>=0&&a.p_value<=1?a.p_value:null}:null;
+    return {mean,mark};
+  }
+  const select=rs=>rs.map(r=>({id:r.id,label:r.label,revision:r.revision,method:r.method,pending:r.pending,
+    groups:r.groups.map(({name,n})=>({name,n})),evidence:evidence(r)}));
   const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  function markText(a,t,exact=false){
+    if(!a)return '—';
+    return [a.active?t('图上标注','Figure annotation'):t('未标注','Not annotated'),
+      a.role==='sensitivity'?t('敏感性分析','Sensitivity analysis'):t('主分析','Primary analysis'),
+      a.method,a.p===null?'':'P = '+(exact?a.p:Number(a.p.toPrecision(6)))].filter(Boolean).join(' · ');
+  }
+  function meanText(e,exact=false){
+    const fmt=n=>exact?n:Number(n.toPrecision(6));
+    return e?[e.name+' = '+fmt(e.estimate)+' (95% CI '+e.ci95.map(fmt).join(' – ')+')',e.ciMethod].filter(Boolean).join(' · '):'—';
+  }
+  // A revision hash includes presentation changes. Only describe differences
+  // actually observed in two comparable snapshots of the same panel.
+  function differences(before,now,t){
+    const lines=[];
+    for(const r of now){
+      const prev=before.find(b=>r.id===b.id);
+      if(!prev||prev.pending||r.pending)continue;
+      const change=(name,a,b)=>{if(a!==b)lines.push((r.label||r.id)+' · '+name+'  '+a+' → '+b);};
+      change(t('主分析方法','Primary method'),prev.method||'—',r.method||'—');
+      const byName=groups=>new Map(groups.map(g=>[g.name,g.n]));
+      const old=byName(prev.groups),next=byName(r.groups);
+      if(old.size===prev.groups.length&&next.size===r.groups.length){
+        for(const name of new Set([...old.keys(),...next.keys()]))change(name+' · n',old.get(name)??'—',next.get(name)??'—');
+      }else if(!same(prev.groups,r.groups))lines.push((r.label||r.id)+t(' · 组名重复，请对照两版分组。',' · Duplicate group names. Compare both group lists.'));
+      if(!prev.evidence||!r.evidence)continue;
+      // Expand precision only when the usual display would hide a change.
+      const compareValues=(key,label,format)=>{
+        const a=prev.evidence[key],b=r.evidence[key];
+        if(same(a,b))return;
+        const exact=format(a)===format(b);
+        change(label,format(a,exact),format(b,exact));
+      };
+      const a=prev.evidence.mean,b=r.evidence.mean,label=t('主分析均值差','Primary mean difference');
+      if(a&&b&&a.name===b.name&&a.ciMethod===b.ciMethod&&same(a.ci95,b.ci95)){
+        compareValues('mean',label+' · '+a.name,(e,exact)=>exact?e.estimate:Number(e.estimate.toPrecision(6)));
+      }else compareValues('mean',label,meanText);
+      compareValues('mark',t('标注设置','Annotation'),(a,exact)=>markText(a,t,exact));
+    }
+    return lines;
+  }
   // R1, R2, ... are stable comment IDs, not reviewer assignments.
   // Guess only from a single explicit reviewer prefix on this very line.
   function reviewerPrefix(line){
@@ -196,8 +258,22 @@
       return rows.map(r=>{
         if(!/^panel-\d+$/.test(str(r?.id,48))||seen.has(r.id)||!/^[a-f0-9]{64}$/.test(str(r.revision,64))||!Array.isArray(r.groups)||r.groups.length>1000)fail('invalid-log');
         seen.add(r.id);
-        return {id:r.id,label:str(r.label,512),revision:r.revision,method:str(r.method||'',120),pending:!!r.pending,
+        const row={id:r.id,label:str(r.label,512),revision:r.revision,method:str(r.method||'',120),pending:!!r.pending,
           groups:r.groups.map(g=>({name:str(g?.name,500),n:Number.isSafeInteger(g.n)&&g.n>=0?g.n:fail('invalid-log')}))};
+        // Older v1 files have no evidence fields. Preserve this distinction
+        // from a new snapshot with no applicable mean or figure annotation.
+        if(r.evidence!==undefined){
+          const {mean,mark}=r.evidence||{};
+          if(mean!==null&&(!mean||!str(mean.name,240)||!Number.isFinite(mean.estimate)||!Array.isArray(mean.ci95)||
+             mean.ci95.length!==2||!mean.ci95.every(Number.isFinite)||mean.ci95[0]>mean.ci95[1]||
+             typeof mean.ciMethod!=='string'||mean.ciMethod.length>100))fail('invalid-log');
+          if(mark!==null&&(!mark||!['primary','sensitivity'].includes(mark.role)||typeof mark.active!=='boolean'||
+             typeof mark.method!=='string'||mark.method.length>120||
+             mark.p!==null&&(!Number.isFinite(mark.p)||mark.p<0||mark.p>1)))fail('invalid-log');
+          row.evidence=evidence({...row,estimand:mean,annotation:mark&&{...mark,p_value:mark.p}});
+          if(Boolean(mean)!==Boolean(row.evidence.mean)||Boolean(mark)!==Boolean(row.evidence.mark))fail('invalid-log');
+        }
+        return row;
       });
     };
     if(data.sequence!=null&&(!Number.isSafeInteger(data.sequence)||data.sequence<0||data.sequence>99999999))fail('invalid-log');
@@ -270,7 +346,8 @@
     const now=select(bound.length?stable:match.targets);
     const redirected=!!bound.length&&!same(targetIds,match.targets.map(r=>r.id));
     const previous=entry.after||entry.lastConfirmed||entry.before;
-    const changed=!same(now,previous);
+    const comparable=now.map(({evidence,...panel},i)=>previous[i]?.evidence?{...panel,evidence}:panel);
+    const changed=!same(comparable,previous);
     if(changed)resetConfirmation(entry);
     return {match,now,redirected,changed,bound,missing:targetIds.filter(id=>!stable.some(s=>s.id===id))};
   }
@@ -405,18 +482,20 @@
         if(match.ambiguous.length)info('图号重复 '+match.ambiguous.join(', '),'Duplicate labels · '+match.ambiguous.join(', '));
         if(match.unassigned)info('有跨图或不能唯一归属的引用或样本量，请人工核实。','Some references or counts cannot be assigned unambiguously. Check manually.');
         if(!redirected)for(const n of match.counts)info(n.label+' · '+n.name+' 样本量不符，文中 '+n.text+'，记录 '+n.record,n.label+' · '+n.name+' count differs. Text '+n.text+', record '+n.record);
-        if(!redirected)for(const effect of match.effects){
-          const names={mismatch:['均值差方向、数值或区间不符','Mean difference or interval mismatch'],
-            reversed:['相减方向相反，按反向核算数值相符，请确认方向','Reversed contrast matches numerically. Confirm direction'],
-            consistent:['均值差和区间与显示精度相符，仍需核实单位','Mean difference and interval match at displayed precision. Verify units'],
-            unverified:['未能核实效应量和区间，请核对分组、方向及来源','Estimate and interval unverified. Check groups, direction and source']};
-          const suffix=effect.display?' · '+effect.display:'';
-          info(names[effect.status][0]+suffix,names[effect.status][1]+suffix);
-        }
+        if(!redirected)for(const effect of match.effects)el('p','',item).textContent=effectMessage(effect,t);
         if(now.some(r=>r.pending))info('含草稿或过期统计，未引用该图结果。','Results omitted for pending data or outdated statistics.');
         if(missing.length)info('原小图已移除 · '+missing.join(', '),'Original panel removed · '+missing.join(', '));
         if(redirected)info('图号指向已变化。保留原面板关联，请核对引用。','Reference changed. The original panel link has been kept.');
-        if(changed)info('目标面板或绑定记录已变化，请重新复核。','Target panel or binding changed. Review again.');
+        if(changed){
+          const changes=differences(entry.lastConfirmed||entry.before,now,t);
+          if(!changes.length)info('目标面板或绑定记录已变化，请重新复核。','Target panel or binding changed. Review again.');
+          else{
+            const delta=el('details','',item);delta.className='rs-changes';delta.open=changes.length<=3;
+            el('summary','',delta).textContent=(entry.lastConfirmed?t('与上次核对相比','Since last review'):t('与初次记录相比','Since first check'))+
+              t(' · '+changes.length+' 项变化',' · Changes '+changes.length);
+            for(const line of changes)el('p','',delta).textContent=line;
+          }
+        }
         for(const r of now){
           const first=bound.find(b=>b.id===r.id);
           const current=first&&first.label!==r.label?first.label+' → '+r.label:r.label;
@@ -444,15 +523,13 @@
         if(entry.before.length||now.length||entry.lastConfirmed){
           const log=el('details','',item);
           el('summary','',log).textContent=t('初次记录与当前版本','First check and current version');
-          const describe=rows=>rows.map(r=>[caption(r),String(r.revision).slice(0,10),r.method,...r.groups.map(g=>g.name+' (n = '+g.n+')')].filter(Boolean).join(' · ')).join(' / ')||'—';
+          const describe=rows=>rows.map(r=>[caption(r),String(r.revision).slice(0,10),r.pending?t('统计待更新','Pending statistics'):'',
+            !r.pending&&r.method&&t('主分析 · ','Primary analysis · ')+r.method,
+            ...(r.pending?[]:r.groups.map(g=>g.name+' (n = '+g.n+')')),
+            r.evidence?.mean&&meanText(r.evidence.mean),r.evidence?.mark&&markText(r.evidence.mark,t)].filter(Boolean).join(' · ')).join(' / ')||'—';
           el('p','',log).textContent=t('初次 · ','Before · ')+describe(entry.before);
           if(entry.lastConfirmed)el('p','',log).textContent=t('上次核对 · ','Last reviewed · ')+describe(entry.lastConfirmed);
           el('p','',log).textContent=t('当前 · ','Now · ')+describe(now);
-          for(const r of records.filter(r=>!r.pending&&now.some(n=>n.id===r.id))){
-            const effect=estimateLine(r,t('中','en')==='en');
-            if(effect)el('p','',log).textContent=(r.label||'—')+' · '+effect;
-            if(r.annotationText)el('p','',log).textContent=(r.label||'—')+' · '+r.annotationText;
-          }
         }
         const note=el('textarea','',item);note.rows=2;note.maxLength=1000;note.value=entry.note;
         note.placeholder=t('处理说明（可选）','Revision note (optional)');note.setAttribute('aria-label',note.placeholder);
@@ -628,5 +705,5 @@
     root.ontoggle=refresh;refresh();
     return {element:root,refresh};
   }
-  return {references,spans,figureScopes,draft,compare,parseLog,reconcile,resolve,responseRows,responseDraft,mount};
+  return {references,spans,figureScopes,draft,compare,effectMessage,estimateLine,differences,parseLog,reconcile,resolve,responseRows,responseDraft,mount};
 });

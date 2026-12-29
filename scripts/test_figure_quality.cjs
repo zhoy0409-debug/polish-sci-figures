@@ -1,5 +1,20 @@
 'use strict';
 const assert=require('node:assert/strict'),quality=require('../skills/polish-sci-figures/assets/figure-studio/figure-quality.js');
+{
+  const spec={group:'condition',subject:'unit',value:'y',design:'paired'};
+  const result={design:'paired',group_order:['A','B'],group_n:{A:2,B:2}};
+  const rows=[['unit','condition','y'],['01','A','5'],['01','B','4'],['02','B','1'],['02','A','3']];
+  const check=(r=result,s=spec,t=rows)=>quality.sampleReview(r,s,t);
+  assert.equal(check().pairs,2);
+  assert.equal(check({...result,group_n:{A:1,B:2}}).status,'conflict');
+  assert.equal(check(result,spec,[...rows,rows[1]]).issue.row,5);
+  assert.equal(check(result,spec,rows.slice(0,-1)).status,'conflict');
+  assert.equal(check(result,{...spec,subject:null}).status,'recorded');
+  assert.equal(check({...result,group_n:{A:2}}).status,'unavailable');
+  const independent={...result,design:'independent'},cfg={...spec,design:'independent'};
+  assert.equal(check(independent,cfg).status,'conflict');
+  assert.equal(check(independent,cfg,rows.map((r,i)=>i?[String(i),...r.slice(1)]:r)).units,4);
+}
 const target={panel:'panel-0',variant:0,key:'e1'},text=(id,x,sizePt=10)=>({id,kind:'text',target:{...target,key:'e'+id},text:'Measured text',sizePt,box:{x,y:10,width:30,height:12},color:'#999999'});
 const manifest={paper:{x:0,y:0,width:180,height:120},items:[text('1',10,6),text('2',20),text('3',175)],panels:[{id:'panel-0',bound:false}]},result=quality.inspect(manifest);
 assert.equal(result.issues.filter(i=>i.code==='small-text').length,1);

@@ -1,7 +1,7 @@
 // Run with python scripts/test_studio_workbook.py --browser
 'use strict';
 const {chromium}=require('playwright'),H=require('./test_studio_carbon_helpers.cjs'),{assert,fs}=H;
-const [multiple,single,missing,cached]=JSON.parse(fs.readFileSync(0,'utf8'));
+const [multiple,single,missing,cached,followup]=JSON.parse(fs.readFileSync(0,'utf8'));
 const data=base64=>({name:'private.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(base64,'base64')});
 (async()=>{
  const browser=await chromium.launch({headless:true,channel:process.env.STUDIO_TIFF_BROWSER||'chrome'});
@@ -63,6 +63,30 @@ const data=base64=>({name:'private.xlsx',mimeType:'application/vnd.openxmlformat
   assert(await run.isDisabled());assert.equal(await review.textContent(),'');
   await page.locator('#discoveryData').fill('a,b');
   assert(!(await page.locator('#discoveryFilename').textContent()).includes('private.xlsx'));
+  await file.setInputFiles(data(followup));await sheet.selectOption('初诊');
+  await page.locator('#sheetSuggestPaired').click();
+  const design=page.locator('#discovery-design'),unit=page.locator('#discovery-measurement_unit');
+  assert.equal(await design.inputValue(),'paired');
+  await page.locator('#discoveryBackground summary').click();await unit.fill('g/L');
+  await sheet.selectOption('随访');await header.fill('3');await header.press('Enter');
+  await hidden.selectOption('exclude');await status.getByText(/已读取 8 行/).waitFor();
+  assert.equal(await design.inputValue(),'');assert.equal(await unit.inputValue(),'');
+  await page.locator('#discoveryReuseDesign').click();
+  assert.equal(await design.inputValue(),'paired');assert.equal(await unit.inputValue(),'g/L');
+  assert.equal(await page.locator('#discovery-unit_confirmed').isChecked(),false);
+  const locate=page.locator('#sheetLocateRecord');
+  assert.equal(await locate.innerText(),'定位到 随访!C11');
+  await locate.click();
+  const source=page.locator('#sheetSourceRecord');
+  assert.match(await source.innerText(),/随访!C11/);
+  assert.equal(await source.locator('td.pair-cell-target').innerText(),'空白');
+  assert.equal(await source.locator('tr:last-child th').innerText(),'11');
+  await page.locator('.pair-table [data-column="第8周"]').selectOption('before');
+  assert.match(await page.locator('.pair-totals').innerText(),/基线 − 第8周/);
+  assert.equal(await locate.innerText(),'定位到 随访!C11');
+  await page.locator('#sheetToggleRaw').click();
+  assert.equal(await page.locator('#sheetPreview [data-column="第8周"]').inputValue(),'before');
+  await page.locator('#sheetToggleRaw').click();
   await open(process.argv[2],'en');await file.setInputFiles(data(missing));
   await review.getByText(/no cached result/).waitFor();assert((await review.innerText()).includes('hidden rows'));
   assert(await run.isDisabled());assert(await review.evaluate(n=>n.scrollWidth<=n.clientWidth+1));

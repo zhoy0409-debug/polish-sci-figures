@@ -22,6 +22,9 @@ async function run(browser,mode){
    await click('.pair-warning button');assert.match(await q('#sheetSourceRecord').innerText(),/记录 9 .* 10 行/);
    assert.equal(await page.locator('#sheetRecommend').count(),0);
    await click('#sheetSourceRecord button');await read(paired.replace('P04\t\n','P04\t1\n').replaceAll('Before','Placebo').replaceAll('After','Drug'));
+   assert.equal(await q('#discovery-design').inputValue(),'');
+   await click('#discoveryReuseDesign');
+   assert.equal(await q('#discovery-design').inputValue(),'paired');
    await q('#sheetPairBefore').selectOption('Placebo');
    assert.equal(await q('#sheetPairAfter').inputValue(),'Drug');
    assert.match(await q('.pair-totals').innerText(),/Drug − Placebo/);
@@ -31,7 +34,7 @@ async function run(browser,mode){
    assert.equal(await q('#discovery-reference_group').inputValue(),'Control');
    if(swap)await click('#sheetPreview .pair-controls button');
   }
-  await click('#sheetConfirmRoles');await click('#sheetRecommend');
+  await click('#sheetConfirmRoles');assert(await q('#discovery-unit_confirmed').isChecked());
   const tile='#sheetPreview .sheet-tiles button';
   await q(tile).waitFor({timeout:180000});
   if(isPair){

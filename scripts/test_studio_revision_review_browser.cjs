@@ -35,6 +35,7 @@ function project(){
     await item.locator('input').click();await p.waitForFunction(()=>document.querySelector('#captionResults input').checked);
     const first=JSON.parse(await download(()=>click('captionSave')));
     assert.equal(first.entries[0].after[0].id,'panel-0');assert(first.entries[0].confirmedAt);
+    assert.deepEqual(first.entries[0].after[0].evidence.mean.ci95,demo.project.panels[0].analysis.primary_estimand.ci95);
     await $('#captionInput').fill('Fig. 2A: Review legend');await click('captionCheck');await note.waitFor();
     assert.equal(await note.inputValue(),'Local note');assert(!await item.locator('input').isChecked());
     await click('captionKeep');await p.waitForFunction(()=>!document.querySelector('#captionRestore').disabled);
@@ -57,9 +58,17 @@ function project(){
     await click('openQualityWorkspace');
     const changed=clone(demo);changed.state.panels['panel-0'].label.text='B';changed.project.initialState=clone(changed.state);
     await H.loadProject(p,changed);await review();
-    await importLog(first);await $('#captionProposed button').first().click();await note.waitFor();
+    const earlier=clone(first),snapshot=earlier.entries[0].after[0];
+    snapshot.groups[0].n=8;
+    snapshot.evidence.mean.estimate=2.4;
+    snapshot.evidence.mark={active:true,role:'sensitivity',method:'Rank test',p:0.012};
+    await importLog(earlier);await $('#captionProposed button').first().click();await note.waitFor();
     assert.equal(await note.inputValue(),'Local note');assert(!await item.locator('input').isChecked());
     assert.match(await item.innerText(),/A → B/);
+    const differences=item.locator('.rs-changes');
+    assert.match(await differences.innerText(),/Control · n\s+8 → 12/);
+    assert.match(await differences.innerText(),/主分析均值差.*2\.4 .*→ .*2\.475/);
+    assert.match(await differences.innerText(),/敏感性分析.*Rank test.*0\.012/);
     await shot(p,'relinked');
     await item.getByText('按新图号更新引用').click();await $('#captionProposed button').first().click();
     assert.match(await $('#captionInput').inputValue(),/Fig\. 2B/);
@@ -69,6 +78,7 @@ function project(){
     assert.equal(edited.entries[0].reply,'Addressed in the legend.');
     assert.equal(edited.entries[0].uid,first.entries[0].uid);
     const revisedReply=await authorCopy();
+    assert(!revisedReply.includes('Rank test'));
     assert.match(revisedReply,/意见　Fig\. 2A: review legend/);
     assert.match(revisedReply,/Fig\. 2A → Fig\. 2B/);
     assert(!revisedReply.includes('Local note'));

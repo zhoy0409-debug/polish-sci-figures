@@ -15,6 +15,9 @@ import figure_studio as studio
 
 VIEWS = {"raw_points_estimate_ci": "points", "raincloud": "distribution",
          "estimation_graphic": "difference"}
+# Keep the three published examples in their original slots. Additional
+# views are embedded in the editable example so they work offline.
+EXTRA_VIEWS = ["box_raw_points", "violin_raw_points"]
 
 
 def build():
@@ -33,18 +36,23 @@ def build():
         analysis["font"].pop("font_file", None)
         wb.write_json(plan, analysis)
         for path in bundle.glob("*.svg"):
-            if path.stem not in VIEWS:
+            if path.stem not in VIEWS and path.stem not in EXTRA_VIEWS:
                 path.unlink()
                 continue
             svg = path.read_text(encoding="utf-8")
             svg = re.sub(r" *<dc:date>[^<]*</dc:date>\n", "", svg)
             svg = re.sub(r"<dc:title>Matplotlib [^<]*</dc:title>", "<dc:title>a</dc:title>", svg)
             path.write_bytes(svg.encode("utf-8"))
-            shutil.copyfile(path, HERE / (VIEWS[path.stem] + ".svg"))
+            if path.stem in VIEWS:
+                shutil.copyfile(path, HERE / (VIEWS[path.stem] + ".svg"))
 
         project = studio.build_project([bundle], "First figure · Synthetic data", view="estimation_graphic")
         panel = project["panels"][0]
-        assert len(panel["variants"]) == 3 and len(panel["table"]["rows"]) == 25
+        order = sorted(VIEWS) + EXTRA_VIEWS
+        panel["variants"].sort(key=lambda v: order.index(v["name"]))
+        panel["initialVariant"] = project["initialState"]["panels"][panel["id"]]["variant"] = 0
+        assert panel["variants"][0]["name"] == "estimation_graphic"
+        assert len(panel["variants"]) == 5 and len(panel["table"]["rows"]) == 25
         assert panel["table"]["source"]["sha256"] == panel["table"]["sha256"]
         assert panel["table"]["sha256"] == panel["recipe"]["source_sha256"] == analysis["source_sha256"]
         payload = {"project": project, "state": project["initialState"], "checkpoints": [], "dataDrafts": {}}

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.20.0 — Figure Studio 0.16.0
+
+- Set paired column roles in table headers. Preview signed changes, reverse the contrast or isolate incomplete records. Check each new worksheet separately and trace flagged values to Excel cells when original coordinates are available.
+- Find group counts and check IDs or complete pairs with “show sample size”. Search for significance brackets or edit a selected point’s colour directly.
+- Preview compatible views before switching charts. The editable example adds box and violin plots for the same 24 synthetic observations.
+- Search for “width 85 mm” to open export preview. Keep dimensions consistent through multi-digit entry, decimal edits and preflight. Compare the rendered size with the target.
+- Rerun PDF checks on the same file when type thresholds or journal rules change. Superseded reports cannot be saved as current.
+- Review sample sizes, contrast direction and intervals against linked passages. Locate the original sentence and compare saved analyses and annotations during revision without rewriting the manuscript.
+
 ## v1.19.0 — Figure Studio 0.15.0
 
 - Confirm study design and column roles beside the table preview. Find paired designs from search, or jump directly to a selected point’s colour and size controls.

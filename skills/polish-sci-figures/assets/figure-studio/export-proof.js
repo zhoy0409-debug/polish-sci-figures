@@ -135,7 +135,16 @@
         note('raster','栅格文件无法回读文字和字体，请查导出前的预检。','Text and font information is flattened. Refer to preflight.');
       }
       const tolerance=format==='svg'?.005:.51*25.4/a.dpi+.005;
-      if(['widthMm','heightMm'].some(k=>Math.abs(expected[k]-a[k])>tolerance))fail('size','文件物理尺寸与目标不符。','Physical dimensions differ from the target.');
+      const axes=['widthMm','heightMm'];
+      const mismatch=axes.some(k=>Math.abs(expected[k]-a[k])>tolerance);
+      if(axes.every(k=>Number.isFinite(expected[k])&&Number.isFinite(a[k]))){
+        result.dimensions={
+          requested:{widthMm:expected.widthMm,heightMm:expected.heightMm},
+          difference:{widthMm:round(a.widthMm-expected.widthMm),heightMm:round(a.heightMm-expected.heightMm)},
+          toleranceMm:tolerance,withinTolerance:!mismatch
+        };
+      }
+      if(mismatch)fail('size','文件物理尺寸与目标不符。','Physical dimensions differ from the target.');
       if(format!=='tif')await pixels(blob,format,a);
       if(a.content!=='varied')fail('blank','成图可能空白或为纯色，请目视核对。','Output appears blank or flat. Check visually.');
       note('content','仅筛查空白或纯色。请按最终尺寸核对裁切、字符与科学内容。','Blank or flat output screening only. Check clipping, glyphs and scientific content at final size.');
@@ -162,7 +171,17 @@
       if(proof.reviewBasis&&typeof StudioQualityWorkspace!=='undefined')el('p',StudioQualityWorkspace.basisText(proof.reviewBasis,t));
       el('p',name+' · '+(proof.bytes/1e6).toFixed(2)+' MB · '+new Date(proof.checkedAt).toLocaleString());
       const a=proof.actual;
-      if(a.widthMm)el('p',a.widthMm+' × '+a.heightMm+' mm'+(a.dpi?' · '+a.widthPx+' × '+a.heightPx+' px · '+a.dpi+' × '+a.dpiY+' dpi · '+a.colour+' '+a.depth+' bit':''));
+      if(a.widthMm){
+        const size=x=>round(x.widthMm)+' × '+round(x.heightMm)+' mm';
+        el('p',(proof.dimensions?t('目标 ','Target ')+size(proof.dimensions.requested)+' · ':'')+t('实测 ','Measured ')+size(a));
+        if(proof.dimensions){
+          const {difference,withinTolerance}=proof.dimensions;
+          const signed=n=>(n>0?'+':'')+n+' mm';
+          el('p',t('宽度偏差 ','Width difference ')+signed(difference.widthMm)+' · '+t('高度偏差 ','Height difference ')+signed(difference.heightMm)+
+            (withinTolerance?t(' · 在容差内',' · Within tolerance'):t(' · 超出容差',' · Outside tolerance')));
+        }
+        if(a.dpi)el('p',a.widthPx+' × '+a.heightPx+' px · '+a.dpi+' × '+a.dpiY+' dpi · '+a.colour+' '+a.depth+' bit');
+      }
       if(a.textCount!=null)el('p',a.textCount+t(' 个文字对象',' text objects')+' · '+a.embeddedImages+'/'+a.imageCount+t(' 个图片对象已嵌入',' images embedded')+(a.declaredFonts.length?' · '+a.declaredFonts.join(', '):''));
       if(a.content)el('p',(a.sample?t('渲染抽查 ','Rendered sample ')+a.sample.join(' × '):t('逐条带读取','All strips read'))+' · '+(a.content==='varied'?t('有像素变化','Pixel variation found'):t('未见像素变化','No pixel variation')));
       for(const issue of [...proof.issues,...(proof.guidance||[])])el('p','! '+t(issue.zh,issue.en));

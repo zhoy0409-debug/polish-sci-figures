@@ -10,7 +10,7 @@
 ## 在编辑器中试用
 
 1. 下载上面的 JSON 文件。如果浏览器直接显示文字，按 Ctrl+S 或 ⌘S 保存为 `first-figure.json`。
-2. 在 Figure Studio 中选择 **项目 → 打开工程**。工程内含数据和三张候选图，打开时先显示右侧的估计图。
+2. 在 Figure Studio 中选择 **项目 → 打开工程**。工程内含数据和五张候选图，打开时先显示右侧的估计图。按 Ctrl K 或 ⌘ K 搜“改成箱线图”，还可试用小提琴图。
 3. 切换图形，试着改颜色或字号。选择 **保存** 可留下一份能继续编辑的工程，导出 SVG 可得到矢量图。
 
 表中有 24 个合成观测值，两组各 12 个独立单位。`Control` 是参照组。估计图右侧给出 `Treatment` 减 `Control` 的均值差 **2.48**，95% 置信区间为 **1.95–3.00**，采用 Welch 方法。换图时可以核对差值方向和单位数。示例仅用于演示软件。
@@ -22,7 +22,7 @@
 ## Try it in English
 
 1. [Save the editable JSON project](https://github.com/zhoy0409-debug/polish-sci-figures/raw/refs/heads/main/demo/first-figure/first-figure.json). If it opens as text, save the page as `first-figure.json`.
-2. In Figure Studio, choose **Project → Open project**. Start with the estimation plot, then compare the other two views. All observations are embedded.
+2. In Figure Studio, choose **Project → Open project**. Start with the estimation plot, then compare the other four views. Press Ctrl K or ⌘ K and search for “box plot” to preview it. All observations are embedded.
 3. Change a color or a label. Save a copy to keep editing, or export an SVG for a vector figure.
 
 The table contains 12 independent synthetic units per group. The difference in means (Treatment minus Control) is **2.48** with a Welch 95% confidence interval of **1.95–3.00**. These data illustrate the software only.

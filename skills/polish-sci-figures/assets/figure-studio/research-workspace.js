@@ -6,7 +6,7 @@
 })(globalThis,function(){
 'use strict';
 const PLAN='figure-studio-research/1',EXCHANGE='figure-studio-evidence/1';
-const {figureScopes,references}=typeof module==='object'&&module.exports?require('./figure-caption.js'):globalThis.StudioFigureCaption;
+const {figureScopes,references,spans,compare,effectMessage,estimateLine}=typeof module==='object'&&module.exports?require('./figure-caption.js'):globalThis.StudioFigureCaption;
 const ROLES={
   unknown:['待定','Undecided'],primary:['主要结果','Main result'],context:['研究概况','Overview'],
   image:['代表性图像','Representative image'],quant:['定量比较','Quantification'],
@@ -104,6 +104,36 @@ function bindingVerified(plan,row,panel){
   return !!(panel&&!panel.blank&&row&&row.panel===panel.id&&row.revision&&row.revision===panel.revision&&!panel.pending&&
     !unmatchedReference(plan,row,panel)&&sourceMatches(plan,row));
 }
+// Confirming the panel link is separate from checking numbers. Only compare
+// complete, traceable quotes, never a former excerpt or an inferred subgroup.
+function excerptFindings(plan,row,records,t){
+  const panel=row&&records.find(r=>r.id===row.panel);
+  if(!panel||panel.blank||panel.pending||!row.source.trim()||!plan.results.trim()||
+      unmatchedReference(plan,row,panel)||!sourceMatches(plan,row))return [];
+  const number=plan.number.trim().toUpperCase(),out=[];
+  const full=new Set(sentences(plan.results));
+  const numeric=/(?:\bn\s*[=＝]\s*\d+|95\s*[%％]\s*(?:CI\b|confidence\s+interval\b|置信区间)|\bmean difference\b|均值差|均数差)/i;
+  for(const [i,{line,index}] of anchors(plan,row).entries()){
+    if(index<0||!full.has(line)||!numeric.test(line))continue;
+    const hit=compare(line,records,number);
+    const issues=[];
+    const scope=figureScopes(line);
+    if(scope.length>1||scope.length&&!number||hit.targets.length!==1||hit.targets[0].id!==panel.id||
+        hit.missing.length||hit.ambiguous.length||/(?:sensitivity|敏感性|subgroup|亚组)/i.test(line)){
+      issues.push(t('请核对数值所属的面板和分析范围。','Check which panel and analysis these values describe.'));
+    }else{
+      for(const n of hit.counts)issues.push(n.name+t(' 样本量不符，文中 '+n.text+'，记录 '+n.record,' count differs. Text '+n.text+', record '+n.record));
+      if(hit.unassigned)issues.push(t('样本量无法唯一归组。','Group count could not be assigned.'));
+      for(const e of hit.effects)if(e.status!=='consistent')issues.push(effectMessage(e,t));
+      // Measurements preceding a trailing figure reference are deliberately
+      // outside the caption parser's scope. Never report them as a match.
+      if(!issues.length&&numeric.test(line.slice(0,spans(line,number)[0]?.start)))
+        issues.push(t('数值在图号之前，请对照原句。','Values precede the panel reference. Check the excerpt.'));
+    }
+    if(issues.length)out.push({excerpt:i,reason:issues.join(' · ')});
+  }
+  return out;
+}
 function scopedSentences(text){
   // Conservatively carry the figure context over unnumbered trailing
   // sentences so a following private note cannot escape a figure filter.
@@ -148,6 +178,7 @@ function audit(plan,records,t){
     if(row.role==='unknown'||!row.source.trim())push('science',r.id,t('补充面板作用和结果依据。','Confirm the role and supporting result.'));
     if(!sourceMatches(plan,row))
       push('science',r.id,t('原句与当前结果段不完全相符，请对照。','Compare this excerpt with the updated Results.'));
+    for(const issue of excerptFindings(plan,row,records,t))findings.push({group:'science',id:r.id,...issue});
     const wrong=unmatchedReference(plan,row,r);
     if(wrong)push('science',r.id,t('原文图号与当前面板不符，原为 ','Panel reference has changed from ')+wrong);
     if(r.table&&!row.unit.trim())push('science',r.id,t('区分独立单位和重复测量，不能直接按行计数。','Confirm independent units versus repeated measurements.'));
@@ -429,6 +460,14 @@ function mount(host){
     return box;
   }
 
+  function selectExcerpt(start,line){
+    const results=by('researchResults');
+    results.focus();results.setSelectionRange(start,start+line.length);
+    const mirror=results.cloneNode(false);mirror.removeAttribute('id');
+    mirror.style.cssText='position:absolute;opacity:0;pointer-events:none;width:'+results.offsetWidth+'px;height:0;min-height:0';
+    mirror.value=results.value.slice(0,start);results.after(mirror);
+    results.scrollTop=Math.max(0,mirror.scrollHeight-results.clientHeight/2);mirror.remove();
+  }
   function planning(){
     const intro=el('div','','rs-grid');
     const no=input('researchNumber',plan.number,12,v=>{plan.number=v;suggestion.replaceChildren();});no.autocomplete="off";no.placeholder='2 / S1';
@@ -525,6 +564,7 @@ function mount(host){
           msg.append(check,message);
           const links=jump(panel);
           const locate=el('div','','rs-actions'),conflict=el('div','','rs-warn');
+          const checks=el('div','','rs-checks');checks.setAttribute('aria-live','polite');
           refreshSource=()=>{
             const matches=sourceMatches(plan,row),wrong=unmatchedReference(plan,row,panel);
             check.disabled=panel.pending||!matches||!!wrong;
@@ -533,20 +573,20 @@ function mount(host){
               wrong&&!panel.label?t('画布未显示 '+wrong+'，请补上标号或核对原句','Panel '+wrong+' has no visible label. Add it or check the excerpt.'):
               wrong?t('原文与面板编号不符，请重新关联','Panel label changed. Reassign this excerpt.'):
               !matches?t('请先解决原句差异','Resolve excerpt changes first'):t('已核对当前关联','Binding reviewed');
-            locate.replaceChildren();conflict.replaceChildren();
+            locate.replaceChildren();conflict.replaceChildren();checks.replaceChildren();
             const parts=anchors(plan,row);
+            const findings=excerptFindings(plan,row,records,t);
             for(const [j,a] of parts.entries()){
               const starts=a.index>=0?[a.index]:a.starts;
               for(const [k,start] of starts.slice(0,12).entries()){
                 const label=t('定位原句','Find excerpt')+(parts.length>1?' '+(j+1):'')+(starts.length>1?t(' · 候选 ',' · candidate ')+(k+1):'');
-                const b=button(label,()=>{
-                  results.focus();results.setSelectionRange(start,start+a.line.length);
-                  const mirror=results.cloneNode(false);
-                  mirror.style.cssText='position:absolute;opacity:0;pointer-events:none;width:'+results.offsetWidth+'px;height:0;min-height:0';
-                  mirror.value=results.value.slice(0,start);results.after(mirror);
-                  results.scrollTop=Math.max(0,mirror.scrollHeight-results.clientHeight/2);mirror.remove();
-                });
-                b.title=a.line;locate.append(b);
+                const b=button(label,()=>selectExcerpt(start,a.line));
+                b.title=a.line;
+                const issue=findings.find(x=>x.excerpt===j);
+                if(issue){
+                  const line=el('div','','rs-issue');
+                  line.append(el('span',issue.reason),b);checks.append(line);
+                }else locate.append(b);
               }
             }
             if(!matches){
@@ -564,10 +604,12 @@ function mount(host){
           };
           refreshSource();links.append(locate);
           details.append(msg,links);
-          const summary=[panel.origin,panel.sheet,panel.method,!panel.pending&&panel.annotationText,...panel.groups.map(g=>g.name+' × '+g.n)].filter(Boolean).join(' · ');
-          if(summary)card.append(el('p',summary));
+          const summary=[panel.origin,panel.sheet,...panel.groups.map(g=>g.name+' × '+g.n)].filter(Boolean).join(' · ');
+          const primary=[panel.method,estimateLine(panel,en())].filter(Boolean).join(' · ');
+          const facts=[summary,!panel.pending&&primary&&t('主分析 · ','Primary analysis · ')+primary,!panel.pending&&panel.annotationText].filter(Boolean);
+          if(facts.length)card.append(el('p',facts.join('\n')));
           if(row.revision&&!check.checked)card.append(el('p',t('面板或数据有变化，请重新核对。','Panel or data changed. Review again.'),'rs-warn'));
-          card.append(conflict,details);
+          card.append(conflict,checks,details);
         }
         list.append(card);
       }
@@ -619,7 +661,9 @@ function mount(host){
       card.append(el('h3',title+' · '+hits.length),el('p',note));
       for(const finding of hits){
         const r=records.find(rec=>rec.id===finding.id);
-        const line=el('div','','rs-issue');line.append(el('span',(r?r.title+' · ':'')+finding.reason),jump(r));card.append(line);
+        const line=el('div','','rs-issue'),links=jump(r);
+        if(finding.excerpt!=null)links.prepend(button(t('定位原句','Find excerpt'),()=>focusExcerpt(r.id,finding.excerpt)));
+        line.append(el('span',(r?r.title+' · ':'')+finding.reason),links);card.append(line);
       }
       body.append(card);
     }
@@ -671,17 +715,21 @@ function mount(host){
       }catch(e){if(epoch===session)status.textContent=e.message;}
     };
     transfer.append(options,proposed);body.append(transfer);
-    const draft=el('article','','rs-card'),text=el('textarea');
+    const draft=el('article','','rs-card'),text=el('textarea'),flagged=[];
     text.readOnly=true;text.rows=6;text.id='researchLegend';
     text.value=records.map(r=>{
       const row=plan.rows.find(y=>y.panel===r.id);
       const desc=row?.source||t('[补充结果与来源]','[Describe result and source]');
       const method=r.pending?t('[统计待更新]','[Pending statistics]'):StudioFigureCaption.draft([{...r,label:''}],en());
-      const verified=bindingVerified(plan,row,r);
+      const issues=excerptFindings(plan,row,records,t);
+      if(issues.length)flagged.push({panel:r.id,excerpt:issues[0].excerpt});
+      const verified=bindingVerified(plan,row,r)&&!issues.length;
       return [(r.label?'('+r.label+') ':'')+desc,row?.unit,r.groups.length||r.pending?method:r.method,verified?'':t('[待核对]','[Check]')].filter(Boolean).join(' ');
     }).join('\n');
     draft.append(el('h3',t('图注草稿','Legend draft')),el('p',t('包含结果原句。请核对单位、误差线、图号和表述，避免把草稿直接作为定稿。','Check units, error bars, references and wording before reuse.')),text,
       button(t('保存图注草稿','Save legend draft'),()=>host.download(new Blob([text.value],{type:'text/plain;charset=utf-8'}),'figure-legend-draft.txt'),'researchSaveLegend'));
+    if(flagged.length)text.before(button(t('核对正文数值 · '+flagged.length+' 个面板','Check Results values · '+flagged.length+' panels'),
+      ()=>focusExcerpt(flagged[0].panel,flagged[0].excerpt),'researchCheckValues'));
     body.append(draft);
     const source=el('article','','rs-card');
     source.id='researchDataSection';source.tabIndex=-1;
@@ -834,11 +882,14 @@ function mount(host){
     StudioDelivery.comments({box:body,records,projectId,t,el,button,save:json,locate:id=>leave(()=>host.focus(id)),current,readPreview:()=>sharingFile(host,false),status,memory});
   }
   for(const [id,index] of [['researchOpen',0],['researchStart',0],['shareOpen',3]])if(by(id))by(id).onclick=()=>open(index);
-  function focusExcerpt(panel){
+  function focusExcerpt(panel,excerpt){
     const index=plan?.rows.findIndex(row=>row.panel===panel);
     if(!(index>=0))return;
     if(tab!==0){tab=0;render();}
-    const field=body.querySelectorAll('.rs-list article')[index]?.querySelector('textarea');
+    const card=body.querySelectorAll('.rs-list article')[index];
+    const target=excerpt!=null&&anchors(plan,plan.rows[index])[excerpt];
+    if(target&&target.index>=0){selectExcerpt(target.index,target.line);return;}
+    const field=card?.querySelector('textarea');
     field?.focus({preventScroll:true});field?.scrollIntoView({block:'center'});
   }
   by('researchOpen')?.addEventListener('studio-review-excerpt',async event=>{
@@ -865,5 +916,5 @@ function mount(host){
   doc.addEventListener('studio:open-source-data',openSources);
   by('shareOpen')?.addEventListener('studio-comments',async()=>{await open(3);const box=by('researchNewNotes')?.closest('details');if(box){box.open=true;box.scrollIntoView({block:'nearest'});}});
 }
-return {PLAN,EXCHANGE,validate,propose,entry,anchors,updateImpact,bindingVerified,scopePlan,audit,inventory,importPlan,exportPlan,sharingFile,mount};
+return {PLAN,EXCHANGE,validate,propose,entry,anchors,updateImpact,bindingVerified,excerptFindings,scopePlan,audit,inventory,importPlan,exportPlan,sharingFile,mount};
 });

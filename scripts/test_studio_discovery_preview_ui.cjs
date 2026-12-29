@@ -43,6 +43,118 @@ const filter=process.argv.find(value=>value.startsWith('--filter='))?.slice(9);l
    assert.equal(f.field('unit_confirmed').checked,false);
   }finally{f.close();}
  });
+ await test('paired aliases are suggestions only and competing visits stay unassigned',async()=>{
+  for(const header of [['样本编号','治疗前','治疗后'],['受试者','基线','第8周'],['ID','Baseline','Week 8']]){
+   const input=[header,['A','1','3'],['B','4','2'],['C','5','1']];
+   const p=Core.profile(input);
+   assert.deepEqual([p.roles.unit,p.roles.before,p.roles.after],header);
+   assert.equal(p.design.source,'unknown');
+   for(const key of ['unit','before','after'])assert.equal(p.role_sources[key],'inferred_unverified');
+   const d={data_level:'raw',design:'paired',outcome_type:'continuous',technical_replicates:'no',nesting:'none'};
+   assert.equal(Core.discover({rows:input,declarations:d},registry).candidates.length,0);
+   assert.equal(Core.discover({rows:input,declarations:{...d,unit_confirmed:true}},registry).candidates.length,2);
+  }
+  const p=Core.profile([['ID','Baseline','Week 4','Week 8'],['A','1','2','3']]);
+  assert.equal(p.roles.after,null);
+  assert.equal(Core.profile([['unit','ID','Before','After'],['A','B','2','4']]).roles.unit,null);
+ });
+ await test('new table clears declarations, preserves an opt-in draft, never recycles thresholds or confirmation',async()=>{
+  const f=fixture();try{
+   f.doc.body.classList.add('studio-drawers');f.doc.querySelector('main').innerHTML='<div id="viewport"></div>';
+   await f.recommend();
+   const previous={research_question:'First condition',assay:'assay',sample_type:'plasma',outcome_label:'Protein',measurement_unit:'g/L',goal:'effect',positive_class:'yes',effect_threshold:'1',p_threshold:'0.05'};
+   for(const [key,val]of Object.entries(previous)){f.field(key).value=val;f.event(f.field(key));}
+   f.ui.loadInput({text:'ID,Baseline,Week 8\nP1,3,4\nP2,2,3\nP3,5,7'});
+   const q=selector=>f.doc.querySelector(selector);
+   for(const key of [...Object.keys(previous),'design','data_level','outcome_type','technical_replicates','nesting'])
+    assert.equal(f.field(key).value,key==='goal'?'auto':'',key);
+   assert.equal(f.field('unit_confirmed').checked,false);
+   assert.equal(q('#sheetConfirmRoles'),null);
+   assert.equal(q('#discoveryReuseDesign').hidden,false);
+   assert(!JSON.stringify(f.ui.snapshot()).includes('First condition'));
+   f.language='zh-CN';f.remount(f.ui.snapshot());
+   q('#discoveryReuseDesign').click();
+   for(const [key,val]of Object.entries(previous))assert.equal(f.field(key).value,['effect_threshold','positive_class','p_threshold'].includes(key)?'':val);
+   assert.equal(f.field('unit_confirmed').checked,false);
+   assert.equal(f.ui.snapshot().declarations.roles.before,'Baseline');
+   assert.equal(f.ui.snapshot().declarations.roles.group,undefined);
+  }finally{f.close();}
+ });
+ await test('sheet change resets old answers, header change preserves design, and a source issue opens the mapped cell',async()=>{
+  const f=fixture();try{
+   f.doc.body.classList.add('studio-drawers');f.doc.querySelector('main').innerHTML='<div id="viewport"></div>';
+   f.ui.open();
+   const q=selector=>f.doc.querySelector(selector),file=q('#discoveryFile'),sheet=q('#discoverySheet'),header=q('#discoveryHeaderRow');
+   Object.defineProperty(file,'files',{value:[{name:'test.xlsx',size:200}]});
+   const tables={A:[['ID','Before','After'],['01','80','71'],['02','72','67']],随访:[['样本编号','治疗前','治疗后'],['01','14','18'],['02','20',''],['03','32','40']]};
+   f.api.readWorkbook=async(file,params)=>params.action==='sheets'?{sheets:Object.keys(tables)}:{rows:tables[params.sheet],worksheetRows:[5,6,7,8]};
+   await file.onchange();sheet.value='A';await sheet.onchange();
+   q('#sheetSuggestPaired').click();assert.equal(f.field('design').value,'paired');
+   assert.equal(f.field('outcome_type').value,'');assert.equal(f.field('technical_replicates').value,'');
+   f.field('measurement_unit').value='g/L';f.field('unit_confirmed').click();
+   header.value='5';header.oninput();await header.onchange();
+   assert.equal(f.field('design').value,'paired');assert.equal(f.field('measurement_unit').value,'g/L');
+   assert.equal(f.field('unit_confirmed').checked,false);
+   sheet.value='随访';await sheet.onchange();header.value='5';await header.onchange();
+   assert.equal(f.field('design').value,'');assert.equal(f.field('measurement_unit').value,'');
+   q('#sheetSuggestPaired').click();
+   q('#sheetLocateRecord').click();
+   assert.match(q('#sheetSourceRecord').textContent,/随访!C7/);
+   assert.equal(q('#sheetSourceRecord td.pair-cell-target').textContent,'blank');
+   assert.equal(q('#sheetConfirmRoles'),null);assert.equal(f.calls.render,0);
+   const picker=q('.pair-table [data-column="治疗后"]');
+   picker.value='before';f.event(picker,'change');
+   assert.deepEqual([f.ui.snapshot().declarations.roles.before,f.ui.snapshot().declarations.roles.after],['治疗后','治疗前']);
+   assert.match(q('#sheetLocateRecord').textContent,/随访!C7/);
+   q('#sheetToggleRaw').click();
+   const current=q('[data-column="治疗前"]');
+   current.value='';f.event(current,'change');
+   const declarations=f.ui.snapshot().declarations;
+   assert.equal(Core.profile(tables.随访,declarations).roles.after,null);
+  }finally{f.close();}
+ });
+ await test('saved XLSX mappings retain their physical row and column after refresh and never guess old hidden offsets',async()=>{
+  const sourceAPI=require('../skills/polish-sci-figures/assets/figure-studio/data-sources.js');
+  const table=[['ID','Baseline','Week 8'],['01','4','0'],['02','3',''],['03','5','7']];
+  const input={name:'data.xlsx',arrayBuffer:async()=>new Uint8Array([1,2,3]).buffer};
+  const book={selected:"Trial's data",header:5,choices:{hidden:'exclude'},worksheetRows:[5,6,10,11]};
+  const first=await sourceAPI.snapshot(table,input,book);
+  book.worksheetRows[2]=8;
+  const second=await sourceAPI.snapshot(table,input,book);
+  assert.deepEqual(first.worksheetRows,[5,6,10,11]);assert.deepEqual(second.worksheetRows,[5,6,8,11]);
+  const mapping={targets:table[0],indices:[1,2,26]};
+  for(const [source,label]of [
+   [first,"'Trial''s data'!C10"],[{...second,mapping},"'Trial''s data'!AA8"],
+   [{...second,worksheetRows:undefined},'imported row 3'],[{...first,edited:true},'imported row 3']
+  ]){
+   const f=fixture();try{
+    f.doc.body.classList.add('studio-drawers');f.doc.querySelector('main').innerHTML='<div id="viewport"></div>';
+    Object.assign(f.context,{rows:table,source,provenance:'user-data',declarations:{data_level:'raw',design:'paired'}});
+    f.ui.open();f.doc.querySelector('#sheetLocateRecord').click();
+    assert(f.doc.querySelector('#sheetSourceRecord').textContent.includes(label),label);
+    assert.equal(f.doc.querySelector('#sheetSourceRecord tr:last-child td.pair-cell-target').textContent,'blank');
+   }finally{f.close();}
+  }
+ });
+ await test('paired shortcuts require explicit answers, then one confirmation starts a preview without applying',async()=>{
+  const f=fixture();try{
+   f.doc.body.classList.add('studio-drawers');f.doc.querySelector('main').innerHTML='<div id="viewport"></div>';
+   f.ui.open();f.ui.loadInput({text:'ID,Baseline,Week 8\nP1,3,4\nP2,2,3\nP3,5,7'});
+   const q=s=>f.doc.querySelector(s);
+   q('#sheetSuggestPaired').click();
+   assert.equal(f.field('outcome_type').value,'');
+   q('#sheetOutcome-continuous').click();
+   assert.equal(f.field('technical_replicates').value,'');assert.equal(f.field('nesting').value,'');
+   assert.equal(q('#sheetConfirmRoles'),null);
+   q('#sheetNoReplicatesOrNesting').click();
+   assert.equal(f.field('technical_replicates').value,'no');assert.equal(f.field('nesting').value,'none');
+   assert.equal(f.field('unit_confirmed').checked,false);
+   assert.equal(f.calls.render,0);assert.equal(f.calls.discover,0);
+   q('#sheetConfirmRoles').click();await tick();
+   assert.equal(f.field('unit_confirmed').checked,true);assert.equal(f.calls.discover,1);
+   assert.equal(f.calls.render,2);assert.equal(f.calls.commit.length,0);
+  }finally{f.close();}
+ });
  await test('wide paired tables swap the mapped columns and the displayed sign together',async()=>{
   const f=fixture();try{
    f.doc.body.classList.add('studio-drawers');f.doc.querySelector('main').innerHTML='<div id="viewport"></div>';
@@ -105,7 +217,10 @@ const filter=process.argv.find(value=>value.startsWith('--filter='))?.slice(9);l
    assert.match(q('.pair-table tr:nth-child(3)').textContent,/P0250-5/);
    q('.pair-warning button').click();assert.match(q('#sheetSourceRecord').textContent,/Record 9 · imported row 10/);
    assert.equal(f.ui.snapshot().rows.length,11);
-   f.ui.loadInput({text:source.replace('P04,\n','P04,1\n')});select('#sheetPairBefore','After');
+   f.ui.loadInput({text:source.replace('P04,\n','P04,1\n')});
+   assert.equal(f.field('design').value,'');
+   q('#discoveryReuseDesign').click();
+   select('#sheetPairBefore','After');
    assert.equal(q('#sheetPairAfter').value,'Before');assert.equal(f.field('unit_confirmed').checked,false);
    select('#sheetPairBefore','Before');assert.equal(q('#sheetPairAfter').value,'After');
    f.field('unit_confirmed').click();await q('#discoveryRun').onclick();
@@ -130,8 +245,13 @@ const filter=process.argv.find(value=>value.startsWith('--filter='))?.slice(9);l
  await test('legacy apply callback remains compatible without inventing canvas preview',async()=>{const f=fixture();try{delete f.api.previewCandidate;delete f.api.commitCandidate;let applied=null;f.api.apply=asset=>{applied=asset;};await f.recommend();assert.equal(f.doc.querySelector('.discovery-preview').disabled,true);assert.equal(await f.apply(0),true);assert.equal(f.host.open,false);assert.deepEqual(applied.discovery.sourceRows,rows);assert.equal(f.calls.preview.length,0);}finally{f.close();}});
  await test('language restore preserves last-valid A while failed B stays selected and cannot apply',async()=>{const f=fixture();try{await f.recommend();await f.show(0);const a=f.ui.snapshot().activeChartId;f.previewMode='fail';await f.show(1);const saved=f.ui.snapshot(),b=saved.selectedChartId;assert.notEqual(a,b);assert.equal(saved.previewPhase,'error');assert.equal(saved.activeChartId,a);f.previewMode='success';f.language='zh-CN';f.remount(saved);await tick();const restored=f.ui.snapshot();assert.equal(f.visual,a,'Language rebuild must restore the real last-valid A shadow, not committed baseline');assert.equal(restored.activeChartId,a);assert.equal(restored.selectedChartId,b);assert.equal(restored.previewPhase,'error');assert.equal(restored.previewFailed,true);assert.equal(f.doc.getElementById('discoveryApplyPreview').disabled,true);assert.equal(await f.apply(1),false);assert.equal(f.calls.commit.length,0);f.calls.preview.at(-1).meta.onState({status:'cancelled'});assert.equal(f.ui.snapshot().activeChartId,null,'Canvas cancellation of restored A must synchronize the failed B footer');}finally{f.close();}});
  await test('non-text dock shortcuts bubble, text editing stays local and handled Escape is consumed',async()=>{const f=fixture();try{await f.recommend();await f.show(0);let undo=0,escapes=0;f.doc.addEventListener('keydown',event=>{if(event.key==='Escape')escapes++;if(event.ctrlKey&&event.key==='z')undo++;});const button=f.doc.querySelector('.discovery-preview');button.focus();button.dispatchEvent(new f.dom.window.KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true,cancelable:true}));assert.equal(undo,1,'An eligible non-text button must not swallow editor Undo');f.field('research_question').focus();f.field('research_question').dispatchEvent(new f.dom.window.KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true,cancelable:true}));assert.equal(undo,1,'Text editing shortcuts stay inside the local field');button.focus();const event=new f.dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});button.dispatchEvent(event);assert.equal(event.defaultPrevented,true);assert.equal(escapes,0);assert.equal(f.ui.snapshot().activeChartId,null);}finally{f.close();}});
- await test('failed new file clears source, overview, roles and exclusions without falling back to old rows',async()=>{for(const mode of ['too-large','read-error','invalid-columns']){const f=fixture();try{await f.recommend();const oldDesign=f.field('design').value,renders=f.calls.render;f.context.rows=copy(rows);f.context.provenance='user-data';const input=f.doc.getElementById('discoveryFile'),file={name:'NEW-'+mode+'.csv',size:mode==='too-large'?2000001:100,text:async()=>{if(mode==='read-error')throw Error('Controlled local read failure');return 'same,same\n1,2';}};Object.defineProperty(input,'files',{configurable:true,value:[file]});await input.onchange();const saved=f.ui.snapshot();assert.equal(saved.rows,null,'A rejected new file cannot leave old measurements available');assert.equal(saved.profile,null);assert.equal(saved.assets.length,0);assert.equal(f.doc.querySelectorAll('.discovery-card').length,0);assert.equal(f.doc.querySelectorAll('#discoverySummary p').length,1);assert.doesNotMatch(f.doc.getElementById('discoverySummary').textContent,/Control|Treatment|6 rows/);assert.equal(f.doc.querySelectorAll('details>label').length,0);assert.equal(f.field('unit_confirmed').checked,false);assert.equal(f.field('design').value,oldDesign,'Human design draft is retained');assert.equal(f.doc.getElementById('discoveryRun').disabled,true);await f.doc.getElementById('discoveryRun').onclick();assert.equal(f.calls.render,renders);assert.equal(f.ui.snapshot().result,null);assert.equal(f.ui.snapshot().privateFilename,file.name);f.host.close();f.ui.open();assert.equal(f.ui.snapshot().rows,null,'Reopen cannot auto-import old project rows after a failed user file');f.remount(f.ui.snapshot());assert.equal(f.ui.snapshot().rows,null,'Language snapshot cannot auto-import old rows either');}finally{f.close();}}});
- await test('editing pasted source clears old scientific overview but keeps raw draft and design',async()=>{const f=fixture();try{await f.recommend();const design=f.field('design').value,paste=f.doc.getElementById('discoveryData');paste.value='unfinished header,';f.event(paste);assert.equal(f.ui.snapshot().rows,null);assert.equal(f.ui.snapshot().profile,null);assert.equal(f.ui.snapshot().paste,'unfinished header,');assert.equal(f.field('unit_confirmed').checked,false);assert.equal(f.field('design').value,design);assert.equal(f.doc.querySelectorAll('.discovery-card').length,0);assert.doesNotMatch(f.doc.getElementById('discoverySummary').textContent,/Control|Treatment|6 rows/);assert.equal(f.doc.getElementById('discoveryRun').disabled,true);}finally{f.close();}});
+ await test('failed new file clears source, overview, roles and exclusions without falling back to old rows',async()=>{for(const mode of ['too-large','read-error','invalid-columns']){const f=fixture();try{await f.recommend();const oldDesign=f.field('design').value,renders=f.calls.render;f.context.rows=copy(rows);f.context.provenance='user-data';const input=f.doc.getElementById('discoveryFile'),file={name:'NEW-'+mode+'.csv',size:mode==='too-large'?2000001:100,text:async()=>{if(mode==='read-error')throw Error('Controlled local read failure');return 'same,same\n1,2';}};Object.defineProperty(input,'files',{configurable:true,value:[file]});await input.onchange();const saved=f.ui.snapshot();assert.equal(saved.rows,null,'A rejected new file cannot leave old measurements available');assert.equal(saved.profile,null);assert.equal(saved.assets.length,0);assert.equal(f.doc.querySelectorAll('.discovery-card').length,0);assert.equal(f.doc.querySelectorAll('#discoverySummary p').length,1);assert.doesNotMatch(f.doc.getElementById('discoverySummary').textContent,/Control|Treatment|6 rows/);assert.equal(f.doc.querySelectorAll('details>label').length,0);assert.equal(f.field('unit_confirmed').checked,false);assert.equal(f.field('design').value,'','The previous design is not an answer for a rejected file');assert(f.doc.getElementById('discoveryReuseDesign').hidden);assert.equal(f.doc.getElementById('discoveryRun').disabled,true);await f.doc.getElementById('discoveryRun').onclick();assert.equal(f.calls.render,renders);assert.equal(f.ui.snapshot().result,null);assert.equal(f.ui.snapshot().privateFilename,file.name);f.host.close();f.ui.open();assert.equal(f.ui.snapshot().rows,null,'Reopen cannot auto-import old project rows after a failed user file');f.remount(f.ui.snapshot());assert.equal(f.ui.snapshot().rows,null,'Language snapshot cannot auto-import old rows either');
+   f.ui.loadInput({text:rows.map(r=>r.join(',')).join('\n')});
+   assert.equal(f.field('design').value,'');
+   f.doc.getElementById('discoveryReuseDesign').click();
+   assert.equal(f.field('design').value,oldDesign,'The human design draft can be recovered explicitly');
+   assert.equal(f.field('unit_confirmed').checked,false);}finally{f.close();}}});
+ await test('editing pasted source preserves the raw draft and requires explicit design reuse',async()=>{const f=fixture();try{await f.recommend();const design=f.field('design').value,paste=f.doc.getElementById('discoveryData');paste.value='unfinished header,';f.event(paste);assert.equal(f.ui.snapshot().rows,null);assert.equal(f.ui.snapshot().profile,null);assert.equal(f.ui.snapshot().paste,'unfinished header,');assert.equal(f.field('unit_confirmed').checked,false);assert.equal(f.field('design').value,'');assert.notEqual(f.field('design').value,design);assert.equal(f.doc.querySelectorAll('.discovery-card').length,0);assert.doesNotMatch(f.doc.getElementById('discoverySummary').textContent,/Control|Treatment|6 rows/);assert.equal(f.doc.getElementById('discoveryRun').disabled,true);}finally{f.close();}});
  await test('optional background stays collapsed and retains its draft across language restore',async()=>{
   const f=fixture();
   try{

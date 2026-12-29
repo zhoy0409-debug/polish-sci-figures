@@ -299,7 +299,7 @@ const StudioDrawerWorkspace=(()=>{
     function refresh(){const language=adapter.language();if(language===previousLanguage)return;previousLanguage=language;for(const [n,zh,eng]of labels){n.textContent=t(zh,eng);if(n.id==='drawerImmersive')n.title=t('隐藏／恢复两侧面板，保留当前视图','Hide / restore side panels, keeping the current view');}updateBar();leftTitle.textContent=leftView==='layers'?t('图层与对象','Layers & objects'):t('工程与版本','Project & versions');if(view==='catalog')openCategory(category,expanded);else if(active)title.textContent=en()?menus.find(x=>x.id===active).action.en:menus.find(x=>x.id===active).action.zh;syncNavigation();const toggle=rail.firstElementChild;if(toggle)toggle.title=workspace.dataset.rightOpen==='true'?t('隐藏工具面板','Hide the tool panel'):t('展开工具面板，继续刚才的设置','Show the tool panel and resume your settings');}
     adapter.hierarchy.onReveal=revealControl;
     refresh();openLeft(false);openCategory('style');
-    return {runShortcut,openTool,openCategory,openLeft,prepare,revealControl,refresh,selection,paneFor,menus,bank,roots,destroy(){quickKindObserver?.disconnect();observer.disconnect();}};
+    return {runShortcut,openTool,openCategory,openLeft,openRight,prepare,revealControl,refresh,selection,paneFor,menus,bank,roots,destroy(){quickKindObserver?.disconnect();observer.disconnect();}};
   }
   return {create,catalog,canonical,SEARCH_ONLY};
 })();

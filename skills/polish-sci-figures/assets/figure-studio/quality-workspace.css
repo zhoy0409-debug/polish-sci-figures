@@ -46,7 +46,13 @@
 #qualityWorkspace .quality-preview-bar:not([hidden])~.quality-delivery-actions,
 #qualityWorkspace .quality-preview-bar:not([hidden])~.quality-results{display:none}
 #qualityWorkspace .quality-warning,#imageExportAdvice{background:var(--fs-surface-2);color:var(--fs-text-primary);border-left:3px solid #ca781b;padding:6px 9px;font-size:12px;line-height:1.45}
-#imageExportDialog #downloadImageExport{position:sticky;bottom:0;z-index:1}
+#imageExportDialog #downloadImageExport{position:sticky;bottom:0;z-index:1;height:auto;white-space:normal;min-height:38px}
+#qualityPdfStatus{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#qualityPdf{scroll-margin-block-start:78px}
+#qualityWidth[aria-invalid=true]{border-color:var(--fs-text-primary)}
+#qualityPdf .quality-actions button{height:auto;white-space:normal}
+#qualityPdfRecheck{flex:1 0 100%}
+#imageExportDialog .image-export-dimensions input{font-variant-numeric:tabular-nums}
 @media(max-height:640px){
   #imageExportDialog{padding:14px}
   #imageExportDialog label{margin-bottom:6px}
