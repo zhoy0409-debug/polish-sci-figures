@@ -30,6 +30,12 @@ const rules=load('submission-profiles'),quality=load('figure-quality'),proof=loa
   data[data.length-4]=20;
   const blob=encode(),pass=await proof.check(blob,expected);
   assert.equal(pass.ok,true);assert.equal(pass.actual.strips,2);assert.equal(pass.diskVerified,false);
+  assert.equal(pass.dimensions,undefined,'Missing target size must not be reported as an exact match');
+  const wrong=await proof.check(blob,{...expected,widthMm:pass.actual.widthMm+1,heightMm:pass.actual.heightMm});
+  assert.equal(wrong.dimensions.withinTolerance,false);
+  assert.equal(wrong.dimensions.difference.widthMm,-1);
+  assert.equal(wrong.dimensions.difference.heightMm,0);
+  assert(wrong.issues.some(issue=>issue.code==='size'));
   if(pass.sha256){assert(await proof.matchFile(blob,pass));assert(!await proof.matchFile(blob.slice(1),pass));}
   for(const alter of [{dpi:600},{widthPx:1},{widthMm:100},{format:'png'}])assert.equal((await proof.check(blob,{...expected,...alter})).ok,false);
   assert.equal((await proof.check(blob.slice(0,-1),expected)).issues[0].code,'decode');

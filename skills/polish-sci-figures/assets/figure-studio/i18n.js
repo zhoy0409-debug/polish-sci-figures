@@ -648,6 +648,8 @@ const StudioI18n = (() => {
     '此图只有原始尺寸。用受支持的绘图配方和源数据准备尺寸候选后，可直接切换。':'Only the original size is available. Prepare canvas variants with a supported recipe and source data to enable switching.',
     '来自同一上游绘图包；预览使用真实 SVG。不同形式的统计含义请查看分析记录。':'Real SVGs from the same upstream bundle. Consult the analysis record for the statistical meaning of each form.',
     '单独导入的 SVG 无数据驱动候选；需先用原 skill 生成候选图包。':'Standalone SVGs have no data-driven alternatives. Generate a candidate bundle with the original skill first.',
+    "样本量": "Sample sizes", "不同编号": "Distinct IDs", "完整配对": "Complete pairs", "分析记录与原表无法对应。请检查编号、缺失值和重复测量。": "Counts could not be reconciled. Check IDs, missing values and repeats.", "仅显示分析记录，请核对实验单位。": "Recorded counts only. Check the experimental units.", "没有分组样本量记录，请核对原表。": "No recorded group sizes. Check the source table.", "定位待核对记录": "Locate flagged record",
+    '宽度和高度须在 1–2000 mm 之间。':'Width and height must each be between 1 and 2000 mm.',
     '已切换候选图':'Chart candidate changed','整图预览：':'Composition preview: ','适合：':'Useful for: ','。':'. ',
     '由上游分析流程提供；请结合下方分析记录判断它适合回答的问题。':'Provided by the upstream workflow. Use the analysis record below to assess the question it answers.',
     '原始表只读，外观调整不改变分析。':'Source table is read-only. Appearance edits do not alter the analysis.',

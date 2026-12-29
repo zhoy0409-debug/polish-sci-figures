@@ -142,6 +142,54 @@ dialog.source-picker::backdrop{background:var(--fs-backdrop)}
 #artboard [data-trace-active="related"]{stroke:#2765ce!important;outline-color:#438be7;filter:drop-shadow(0 0 2px white) drop-shadow(0 0 3px #498af4)}
 #artboard path[data-trace-active="preview"]{outline:none;stroke-width:1.25px!important}
 
+/* Inline column assignments and source rows stay independent of the figure. */
+#sheetPreview .sheet-preview-header{flex-wrap:wrap}
+#sheetPreview .sheet-preview-header>:first-child{margin-inline-end:auto}
+#sheetPreview .sheet-preview-table th{position:sticky;top:0;vertical-align:top;background:var(--fs-surface-1)}
+#sheetPreview th select.sheet-column-role{
+ display:block;box-sizing:border-box;min-height:30px;width:clamp(86px,8.7vw,120px);max-width:144px;
+ margin-top:5px;padding:3px 5px;text-overflow:ellipsis;cursor:pointer;
+ color:var(--fs-text-secondary);background:var(--fs-surface-raised);font-size:12px;border:1px solid var(--fs-surface-outline);border-radius:7px
+}
+#sheetPreview th.sheet-mapped select.sheet-column-role{color:var(--fs-accent);border-color:color-mix(in srgb,var(--fs-accent) 35%,var(--fs-surface-outline))}
+#sheetPreview .pair-record .sheet-preview-table{background:var(--fs-surface-raised);margin-block:8px}
+#sheetPreview .pair-record .pair-cell-target{background:color-mix(in srgb,#e79a31 22%,var(--fs-surface-raised));font-weight:600;white-space:normal;overflow-wrap:anywhere}
+#sheetPreview .pair-totals .pair-controls{margin-top:0}
+#sheetPreview .sheet-checklist{flex-wrap:wrap}
+#sheetPreview .sheet-checklist button+button{margin-inline-start:0}
+#sheetPreview .sheet-checklist strong{margin-inline-end:auto}
+#sheetPreview .sheet-checklist button{margin-inline-start:0}
+#sheetPreview .pair-record :is(th,td){max-width:220px}
+#sheetPreview .pair-record .sheet-preview-table{max-height:18vh}
+#sheetPreview .sheet-decisions:empty{margin:0}
+#sheetPreview .sheet-first-issue{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding:7px 10px;border-radius:9px;background:color-mix(in srgb,#e79a31 13%,var(--fs-surface-raised))}
+#sheetPreview .sheet-first-issue span{flex:1 1 125px;color:var(--fs-text-primary)}
+#sheetPreview .sheet-first-issue button{min-height:32px;padding:5px 9px}
+#sheetPreview .pair-table{position:relative}
+#sheetPreview .pair-table .pair-source-row{background:color-mix(in srgb,#e79a31 25%,var(--fs-surface-raised))}
+#sheetPreview .sheet-contrast{display:block;margin-block:7px;font-size:14px;overflow-wrap:anywhere}
+#sheetPreview .sheet-decisions .sheet-pair-tiles button svg{height:clamp(136px,26vh,236px)}
+#sheetPreview .sheet-decisions .sheet-pair-tiles button{font-size:13px}
+#sheetPreview .sheet-decisions #sheetConfirmRoles{margin-inline-start:auto}
+#figureDiscoveryDialog #discoveryReviewSheet[hidden]{display:none}
+#figureDiscoveryDialog #discoveryReviewSheet{margin:4px 0}
+#sheetPreview :is(#sheetConfirmRoles,.sheet-column-role):focus-visible{outline:2px solid var(--fs-accent);outline-offset:2px}
+/* The main sheet already shows the loaded records. On narrow layouts
+   keep the inspector self-contained, including the original controls. */
+@media(min-width:760px){
+ #figureDiscoveryDialog.discovery-reviewing .discovery-sample,
+ #figureDiscoveryDialog.discovery-reviewing.reviewing-pairs .sheet-editing label:has(#discovery-unit_confirmed),
+ #figureDiscoveryDialog.discovery-reviewing.reviewing-pairs #discoveryRun{display:none}
+}
+#sheetPreview #sheetLocateRecord{max-width:100%;overflow-wrap:anywhere}
+#figureDiscoveryDialog #discoveryReuseDesign{width:100%;white-space:normal;margin-block:5px}
+#figureDiscoveryDialog #discoveryReuseDesign[hidden]{display:none}
+@media(max-width:1100px){
+ #sheetPreview .sheet-preview-table :is(td,th){padding:6px 7px}
+ #sheetPreview .sheet-content{padding:14px}
+ #sheetPreview .sheet-preview-header{gap:7px}
+ #sheetPreview .sheet-preview-header button{padding:7px 9px}
+}
 /* The inspector owns study design. The sheet previews column assignments. */
 #figureDiscoveryDialog.discovery-reviewing .sheet-editing{display:grid;gap:10px;padding:12px;border:1px solid var(--fs-surface-outline);background:var(--fs-surface-raised);border-radius:13px}
 #figureDiscoveryDialog.discovery-reviewing .sheet-editing label:not([hidden]){margin:0;gap:3px;min-width:0;line-height:1.45}

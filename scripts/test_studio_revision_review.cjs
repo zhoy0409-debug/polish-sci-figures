@@ -21,6 +21,8 @@ const C=from('figure-caption'),Q=from('figure-quality'),W=from('quality-workspac
   assert.equal(status(signed.replace('Fig. 2A','Fig. 3A')),undefined);
   assert.equal(status(signed.replace('2.48','2.48 mg')),'unverified');
   assert.equal(status(signed.replace('2.48','2.48e-5')),'unverified');
+  assert.equal(status(signed.replace('·','· Sensitivity analysis.')),'unverified');
+  assert.equal(status(signed.replace('95%','bootstrap 95%')),'unverified');
   const observed=M.inspect(M.quartoLines(opposite),[record],'2',C);
   assert.deepEqual(observed.find(x=>x.kind==='mismatch').targets,['panel-1']);
   console.log('PASS signed two-group mean differences and interval endpoints respect direction, precision and scope');
@@ -70,6 +72,42 @@ const relabel=C.resolve(next[1],flipped);assert(relabel.redirected);assert.equal
 assert.equal(C.resolve(next[1],records.slice(1)).missing[0],'panel-0');
 const log={projectId:'0123456789abcdef1234',schema:'figure-studio-revisions/1',entries:next};
 const read=data=>C.parseLog(JSON.stringify(data),log.projectId);
+{
+  const t=(_,english)=>english;
+  const panel={...records[0],method:'Welch',groups:[{name:'Control',n:12},{name:'Treatment',n:12}],
+    estimand:{name:'mean(Treatment) - mean(Control)',estimate:2.475,ci95:[1.948615,3.001385],ciMethod:'Welch-Satterthwaite'},
+    annotation:{role:'primary',method:'Welch',active:true,p_value:0.0000123,sets:[{private:'not part of a snapshot'}]}};
+  const row=C.reconcile([],['Reviewer 1: Fig. 2A'],'2',[panel],nextId).rows[0];
+  row.after=structuredClone(row.before);row.reply='Checked.';
+  const load=r=>read({...log,entries:[r]})[0];
+  const recovered=load(row);
+  assert.equal(recovered.after,undefined);
+  assert.deepEqual(recovered.lastConfirmed,row.before);
+  assert(!JSON.stringify(recovered).includes('private'));
+  assert(!C.resolve(recovered,[panel]).changed);
+  const data={...panel,method:'Paired',groups:[{name:'Treatment',n:10},{name:'Control',n:10}],
+    estimand:{name:'paired mean(Control - Treatment)',estimate:-3,ci95:[-4,-2],ciMethod:'paired'},
+    annotation:{role:'sensitivity',method:'Rank test',active:false,p_value:0.000015}};
+  const result=C.resolve(row,[data]);
+  assert(result.changed);assert(!row.after);
+  const delta=C.differences(row.lastConfirmed,result.now,t).join('\n');
+  assert.match(delta,/Control · n  12 → 10/);
+  assert.match(delta,/Welch → Paired/);
+  assert.match(delta,/mean\(Treatment\) - mean\(Control\).*→ paired mean\(Control - Treatment\)/);
+  assert.match(delta,/Figure annotation.*Primary analysis.*→ Not annotated.*Sensitivity analysis.*P = 0.000015/);
+  const tiny={...panel,estimand:{...panel.estimand,estimate:2.4750007}};
+  const numerical=C.differences(recovered.before,C.resolve(recovered,[tiny]).now,t);
+  assert.equal(numerical.length,1);assert.match(numerical[0],/2\.475 → 2\.4750007/);
+  const style=C.resolve(recovered,[{...panel,revision:'d'.repeat(64)}]);
+  assert(style.changed);assert.deepEqual(C.differences(recovered.before,style.now,t),[]);
+  assert.deepEqual(C.differences(recovered.before,C.resolve(recovered,[{...panel,pending:true}]).now,t),[]);
+  const legacy=structuredClone(row);delete legacy.lastConfirmed[0].evidence;delete legacy.before[0].evidence;
+  assert(!C.resolve(load(legacy),[panel]).changed,'old logs do not invent numerical changes');
+  for(const mutate of [e=>e.mean.ci95=[1,0],e=>e.mark.p=-1,e=>e.mark.role='unknown',e=>e.mean.estimate='3']){
+    const bad=structuredClone(row);mutate(bad.before[0].evidence);assert.throws(()=>load(bad),/invalid-log/);
+  }
+  console.log('PASS compact revision comparisons respect analysis roles, old logs and pending panels');
+}
 assert.equal(read(log)[1].reply,'Response');
 assert.throws(()=>read({...log,projectId:'other'}),/other-project/);
 for(const entries of [[next[0],next[0]],[{...next[0],id:'!!'}],[{...next[0],before:[{id:'invalid'}]}],[{...next[0],reply:'x'.repeat(4001)}]]){

@@ -448,13 +448,27 @@ body.studio-drawers>header .toolbar{width:100%;max-width:100%;flex-wrap:wrap;jus
  #focusInspector .focus-swatches{display:flex;justify-content:space-between;align-items:center;gap:4px;padding:0 5px 21px;border-bottom:1px solid var(--fs-surface-outline)}
  #focusInspector .focus-swatches button{flex:0 1 23px;aspect-ratio:1;height:auto;min-height:0;border-radius:100%;background:var(--tone);padding:0}
  #focusInspector .focus-swatches button:is(:hover,[aria-pressed=true]){box-shadow:0 0 0 3px var(--fs-inspector-bg),0 0 0 5px var(--tone)}
- #focusInspector .focus-result{width:100%;margin:0;text-align:left;padding-inline:0}
+body.chart-preview-open #drawerToolBody>:not(#literaturePreviewDialog){display:none}
+#drawerToolBody>#literaturePreviewDialog[open]{margin-top:16px;border:none;background:transparent;padding:4px;box-shadow:none}
+#drawerToolBody>#literaturePreviewDialog h2{font-size:17px;line-height:1.4}
+#drawerToolBody>#literaturePreviewDialog>p{display:none}
+#drawerToolBody>#literaturePreviewDialog .literature-preview-actions{background:transparent;display:flex;gap:8px;flex-wrap:wrap}
+#drawerToolBody>#literaturePreviewDialog .literature-preview-actions button{flex:auto;min-height:36px}
+#literaturePreviewDialog .same-data-choices{display:grid;gap:4px;border-top:1px solid var(--fs-stroke-default);margin-top:14px;padding-top:12px}
+#literaturePreviewDialog .same-data-choices p{font-size:13px;color:var(--fs-text-secondary);line-height:1.6;margin:0 0 6px}
+#literaturePreviewDialog .same-data-choices button{border:1px solid transparent;display:flex;align-items:center;justify-content:space-between;text-align:left;white-space:normal;padding:9px 12px;line-height:1.45;border-radius:10px;background:transparent;color:var(--fs-text-primary)}
+#literaturePreviewDialog .same-data-choices button:hover{background:var(--fs-hover)}
+#literaturePreviewDialog .same-data-choices [aria-pressed=true]{background:var(--fs-accent-selected-bg);color:var(--fs-accent-text);font-weight:600}
+#literaturePreviewDialog .same-data-choices [aria-pressed=true]::after{content:'✓';margin-left:8px}
+#focusInspector .focus-result{width:100%;margin:0;text-align:left;padding-inline:0}
  #focusInspector>[hidden]{display:none!important}
  #focusInspector .focus-details{display:grid;gap:5px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
  #focusInspector .focus-details strong{font-size:15px;margin:3px 0 10px}
  #focusInspector .focus-pair{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--fs-surface-outline);color:var(--fs-text-secondary)}
  #focusInspector .focus-pair b{font-weight:540;text-align:right;color:var(--fs-text-primary)}
- #focusInspector .focus-details button{margin-top:10px}
+ #focusInspector .focus-details button{margin-top:6px}
+#focusInspector .focus-details .focus-count-note{margin:2px 0 0;color:var(--fs-text-secondary);line-height:1.5}
+#focusInspector .focus-details button + strong{margin-top:14px}
  /* Tiny point marks have a dedicated size slider. Keep the centre visible. */
  .studio-drawer-shell:has(#drawerToolBody[data-mode=selection] #focusInspector[data-focus=point] #focus-pointScale) #artboard [data-selection-resize]{display:none}
  .studio-drawer-shell:has(#drawerToolBody[data-mode=selection] #focusInspector[data-focus=point] #focus-pointScale) #artboard .selection-outline{rx:50%;ry:50%;stroke-width:1.6px;stroke-dasharray:none;fill:none}
@@ -547,6 +561,37 @@ body.studio-drawers>header .toolbar{width:100%;max-width:100%;flex-wrap:wrap;jus
 #sheetPreview .sheet-tiles button{display:grid;gap:8px;font-size:12px;align-content:start}
 #sheetPreview .sheet-tiles svg{width:100%;height:100px;background:white;pointer-events:none}
 @media(max-height:650px){#sheetPreview .sheet-preview-table{max-height:21vh}}
+/* Keep the live plot and both decisions in view on phones and tablets.
+   Only the alternatives scroll, including after a desktop window narrows. */
+body.studio-mobile.chart-preview-open[data-mobile-tab=adjustments]>.workspace{display:flex;flex-flow:column nowrap}
+body.studio-mobile.chart-preview-open[data-mobile-tab=adjustments]>.workspace>main{width:100%;height:auto;flex:1 1 0}
+body.studio-mobile.chart-preview-open[data-mobile-tab=adjustments] :is(.canvas-tools,.mobile-touch-tools,.mobile-touch-hint){display:none}
+body.studio-mobile.chart-preview-open[data-mobile-tab=adjustments]>.workspace>.inspector{width:100%;height:auto;flex:0 0 min(42dvh,320px);padding:8px 12px;overflow:hidden;min-height:0}
+body.studio-mobile.chart-preview-open .inspector>:not(#literaturePreviewDialog,#drawerToolBody),
+body.studio-mobile.chart-preview-open #drawerToolBody>:not(#literaturePreviewDialog){display:none}
+body.studio-mobile.chart-preview-open #drawerToolBody{display:block;margin:0;padding:0;height:100%;overflow:visible}
+body.studio-mobile #literaturePreviewDialog[open].literature-preview-docked{width:100%;height:100%;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:5px;margin:0;padding:0;max-width:none;max-height:none;border:none;box-shadow:none;background:transparent}
+body.studio-mobile #literaturePreviewDialog>p{display:none}
+body.studio-mobile #literaturePreviewTitle{font-size:15px;line-height:1.4;margin:0}
+body.studio-mobile #literatureFigurePreview{display:block;max-height:3em;overflow:auto;padding:0;margin:0;border:none;background:none;font-size:13px;line-height:1.45}
+body.studio-mobile #literaturePreviewDialog .same-data-choices{order:1;display:grid;align-content:start;grid-template-columns:repeat(auto-fit,minmax(min(138px,100%),1fr));gap:5px;overflow:auto;min-height:0;padding:3px;margin:0;border:0}
+body.studio-mobile #literaturePreviewDialog .same-data-choices p{grid-column:1/-1;order:1;margin:0;font-size:13px;line-height:1.5}
+body.studio-mobile #literaturePreviewDialog .same-data-choices button{min-width:0;padding:6px 9px;min-height:44px;height:auto;font-size:13px;white-space:normal;line-height:1.35;border-radius:9px;text-align:left;overflow-wrap:anywhere}
+body.studio-mobile .same-data-choices [aria-pressed=true]{background:var(--fs-accent-selected-bg);color:var(--fs-accent-text);font-weight:600}
+body.studio-mobile .same-data-choices [aria-pressed=true]::after{content:'✓';margin-left:5px}
+body.studio-mobile #literaturePreviewDialog .literature-preview-actions{order:2;position:static;display:flex;flex-wrap:nowrap;gap:8px;margin:0;padding:0;background:transparent}
+body.studio-mobile #literaturePreviewDialog .literature-preview-actions button{flex:1;min-height:44px}
+@media(max-height:640px){
+  body.studio-mobile.chart-preview-open[data-mobile-tab=adjustments]>:is(header,.workflow-navigation){display:none}
+}
+@media(min-width:780px),(min-width:560px) and (max-height:640px){
+  body.studio-mobile.chart-preview-open[data-mobile-tab=adjustments]>.workspace{flex-direction:row}
+  body.studio-mobile.chart-preview-open[data-mobile-tab=adjustments]>.workspace>main{width:auto;height:100%}
+  body.studio-mobile.chart-preview-open[data-mobile-tab=adjustments]>.workspace>.inspector{width:auto;height:100%;flex-basis:min(390px,43%);border-left:1px solid var(--fs-stroke-subtle)}
+}
+@media(min-width:751px) and (max-width:960px) and (max-height:640px){
+  body:not(.studio-mobile) #drawerToolBody #literaturePreviewDialog .same-data-choices{overflow:auto;max-height:max(116px,calc(100dvh - 365px))}
+}
 #printFigurePage{display:none}
 @media print{
  body:has(>#printFigurePage),html:has(#printFigurePage){margin:0!important;padding:0!important;display:block!important;width:auto!important;height:auto!important;overflow:visible!important;background:white!important}

@@ -5,6 +5,9 @@ const root=path.resolve(__dirname,'..'),assets=path.join(root,'skills/polish-sci
 const names=['theme-tokens.css','theme.css','studio.css','rich-text.css','workspace-layout.css','duplicate-check.css','duplicate-viewer.css','experience-tools.css','axis-settings-ui.css','mobile-ui.css','literature.css','discovery-ui.css'];
 let css=names.map(name=>fs.readFileSync(path.join(assets,name),'utf8')).join('\n');
 for(const name of ['image-color-ui.js','image-insets-ui.js','image-links-ui.js']){const source=fs.readFileSync(path.join(assets,name),'utf8');for(const match of source.matchAll(/const (?:css|wipeCss)\s*=\s*`([^`]*)`|style\.textContent\s*=\s*css\s*\+\s*`([^`]*)`/g))css+='\n'+(match[1]||match[2]);}
+// Relational selectors on the page can invalidate unrelated SVG styles on
+// every drag, even when no chart preview is open.
+assert.doesNotMatch(css,/:has\([^)]*#literaturePreviewDialog/);
 const defined=new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map(m=>m[1]));
 for(const match of css.matchAll(/var\((--fs-[\w-]+)/g))assert.ok(defined.has(match[1]),'Undefined token '+match[1]);
 assert.equal((fs.readFileSync(path.join(assets,'studio.css'),'utf8').match(/:root\s*\{/g)||[]).length,0,'Legacy theme roots are removed');

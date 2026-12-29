@@ -105,6 +105,14 @@ assert(url&&dest);const out=path.resolve(dest);assert(!fs.existsSync(out));fs.mk
       let proof=await read();
       assert.equal(proof.ok,true,JSON.stringify(proof));assert.equal(proof.format,format);assert(!proof.diskVerified);
       assert.equal(proof.bytes,result.length);assert.equal(proof.actual.content,'varied');
+      const {requested,difference,toleranceMm,withinTolerance}=proof.dimensions;
+      assert(withinTolerance&&toleranceMm>0);
+      for(const key of ['widthMm','heightMm']){
+        assert.equal(difference[key],Math.round((proof.actual[key]-requested[key])*1000)/1000||0);
+        assert(Math.abs(proof.actual[key]-requested[key])<=toleranceMm);
+      }
+      assert.match(await dlg.innerText(),/Target .*Measured/);
+      assert.match(await dlg.innerText(),/Width difference .*Height difference .*Within tolerance/);
       if(format==='svg')assert(proof.actual.textCount>0);
       else assert(Math.abs(proof.actual.dpi-300)<.05);
       assert.equal(proof.guidance.some(x=>x.code==='journal-format'),format!=='tif');

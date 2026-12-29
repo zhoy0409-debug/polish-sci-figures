@@ -32,6 +32,11 @@
 .research-ui summary{cursor:pointer}
 .research-ui .rs-issue{border-top:1px solid var(--fs-stroke-subtle);padding-top:8px}
 .research-ui .rs-warn{color:var(--fs-warning)}
+.research-ui :is(.rs-checks,.rs-warn,.rs-actions):empty{display:none}
+.research-ui .rs-checks,.figure-caption .rs-changes{background:var(--fs-surface-1);padding:9px 12px;border-radius:8px;border-inline-start:3px solid var(--fs-warning);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.research-ui .rs-checks .rs-issue:first-child{padding-top:0;border:0}
+.research-ui .rs-checks .rs-issue,.figure-caption .rs-changes p{color:var(--fs-text-primary);margin:0;line-height:1.55}
+.figure-caption .rs-changes p{padding-block:4px;white-space:normal}
 #projectMenu>.header-menu-content{max-height:calc(100dvh - 86px);overflow:auto}
 @media(max-width:600px){.research-ui>header,.research-ui>footer,.research-ui>nav,.research-ui .rs-body{padding:9px 10px}.research-ui>nav{gap:5px}.research-ui>nav button{padding:5px 7px}.research-ui .rs-pair{grid-template-columns:minmax(0,1fr);gap:6px}.research-ui .rs-card{padding:10px}.research-ui h2{font-size:16px}.research-ui{height:calc(100dvh - 16px)}}
 .unit-audit{margin:5px 0;line-height:1.55;overflow-wrap:anywhere;font-size:12px}

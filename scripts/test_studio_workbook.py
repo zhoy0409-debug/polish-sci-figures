@@ -35,6 +35,25 @@ def workbook(single=False):
     return base64.b64encode(buffer.getvalue()).decode()
 
 
+def followup_workbook():
+    book = openpyxl.Workbook()
+    initial = book.active
+    initial.title = '初诊'
+    initial.append(['样本编号', '治疗前', '治疗后'])
+    initial.append(['01', 1, 6])
+    initial.append(['02', 2, 3])
+    second = book.create_sheet('随访')
+    second.append(['Study follow-up'])
+    second.append([])
+    second.append(['受试者', '基线', '第8周'])
+    for number in range(4, 13):
+        second.append([str(number).zfill(2), number, None if number == 11 else number + 1])
+    second.row_dimensions[7].hidden = True
+    buffer = io.BytesIO()
+    book.save(buffer)
+    return base64.b64encode(buffer.getvalue()).decode()
+
+
 def review_workbook(missing=True):
     from openpyxl.worksheet import _writer
     from openpyxl.xml.functions import Element, SubElement
@@ -129,6 +148,17 @@ class SheetTests(unittest.TestCase):
         self.assertEqual([r[0] for r in good['rows']], ['unit','001','1','NA','002','2','003'])
         self.assertEqual(good['rows'], import_table(dict(data=workbook(True)))['rows'])
 
+    def test_worksheet_addresses_beyond_preview_skip_hidden(self):
+        request = dict(data=followup_workbook(), action='inspect', sheet='随访', headerRow=3)
+        blocked = import_table(request)
+        self.assertNotIn('rows', blocked)
+        self.assertNotIn('worksheetRows', blocked)
+        data = import_table(dict(request, choices={'hidden': 'exclude'}))
+        self.assertEqual(data['worksheetRows'], [3, 4, 5, 6, 8, 9, 10, 11, 12])
+        self.assertEqual(data['rows'][data['worksheetRows'].index(11)], ['11', '11', ''])
+        data = import_table(dict(request, choices={'hidden': 'include'}))
+        self.assertEqual(data['worksheetRows'], list(range(3, 13)))
+
     def test_invalid_selection_does_not_fall_back(self):
         data = workbook()
         for bad in [dict(action='other'), dict(sheet='missing'), dict(sheet=-1), dict(sheet=True),
@@ -195,7 +225,7 @@ def browser_test():
         try:
             subprocess.run(['node', str(ROOT/'scripts/test_studio_workbook_browser.cjs'),
                             f'http://{server.address}/', server.page.as_uri()],
-                           input=json.dumps([workbook(), workbook(True), review_workbook(), review_workbook(False)]),
+                           input=json.dumps([workbook(), workbook(True), review_workbook(), review_workbook(False), followup_workbook()]),
                            text=True, check=True, timeout=120)
         finally:
             server.shutdown()

@@ -7,7 +7,7 @@ const ResearchDiscovery=(()=>{
  const empty=v=>v===null||v===undefined||String(v).trim()==='';
  const missingNumber=v=>empty(v)||['NA','N/A','NULL','null','NaN','nan','#N/A','<NA>'].includes(v);
  const numeric=v=>!empty(v)&&Number.isFinite(Number(v));
- const aliases={group:['group','condition','组别','分组'],unit:['unit','subject_id','sample_id','patient_id','对象'],value:['value','response','测量值'],before:['before','pre','术前'],after:['after','post','术后'],time:['time','day','时间'],experiment:['experiment','实验'],x:['x','dose'],y:['y'],feature:['feature','gene'],log2fc:['log2fc','log2FC'],adjusted_p:['adjusted_p','padj','fdr'],mean:['mean','均值'],sd:['sd','SD'],n:['n','N'],outcome:['outcome','truth'],score:['score','prediction'],sample:['sample'],category:['category'],row:['row'],column:['column']};
+ const aliases={group:['group','condition','组别','分组'],unit:['unit','subject_id','sample_id','patient_id','对象'],value:['value','response','测量值'],before:['before','pre','术前','baseline','基线','治疗前','干预前','前测'],after:['after','post','术后','治疗后','干预后','后测'],time:['time','day','时间'],experiment:['experiment','实验'],x:['x','dose'],y:['y'],feature:['feature','gene'],log2fc:['log2fc','log2FC'],adjusted_p:['adjusted_p','padj','fdr'],mean:['mean','均值'],sd:['sd','SD'],n:['n','N'],outcome:['outcome','truth'],score:['score','prediction'],sample:['sample'],category:['category'],row:['row'],column:['column']};
  function validateInput(rows){
   if(!Array.isArray(rows)||rows.length<2||rows.length>10001||!Array.isArray(rows[0])||!rows[0].length||rows[0].length>100)throw Error('Expected header and 1–10000 rows / 需要列名和 1–10000 行数据');
   const h=rows[0];if(h.some(x=>typeof x!=='string'||!x.trim()||x.length>1000)||new Set(h).size!==h.length||rows.some(r=>!Array.isArray(r)||r.length!==h.length||r.some(v=>v!==null&&!['string','number'].includes(typeof v)||String(v??'').length>1000)))throw Error('Invalid rectangular table / 列名须唯一且表格完整');
@@ -19,9 +19,18 @@ const ResearchDiscovery=(()=>{
    columns[name]={type:valid.length&&numbers.length===valid.length?'numeric':'categorical',missing:values.length-valid.length,unique:new Set(valid.map(String)).size,
     ...(numbers.length===valid.length&&valid.length?{min:Math.min(...numbers),max:Math.max(...numbers)}:{})};
   }
-  for(const [role,names]of Object.entries(aliases)){
-   const declared=declarations.roles?.[role];const matches=h.filter(n=>names.some(a=>a.toLowerCase()===n.toLowerCase()));
-   roles[role]=declared?(h.includes(declared)?declared:null):matches.length===1?matches[0]:null;
+  // A single follow-up can be proposed beside a baseline, but never choose
+  // between visits or identifiers. These roles do not declare study design.
+  const matchesFor=key=>h.filter(n=>aliases[key].includes(n.trim().toLowerCase()));
+  const starts=matchesFor('before'),ends=matchesFor('after');
+  if(starts.length===1)ends.push(...h.filter(n=>/^(?:week\s*[1-9]\d*|第\s*[1-9]\d*\s*周)$/i.test(n.trim())));
+  const hasContrast=starts.length===1&&ends.length===1||matchesFor('group').length===1&&matchesFor('value').length===1;
+  for(const role of Object.keys(aliases)){
+   const declared=declarations.roles?.[role];
+   const matches=role==='after'?ends:matchesFor(role);
+   if(role==='unit'&&hasContrast)matches.push(...h.filter(n=>/^(id|对象编号|样本编号|受试者|受试者编号)$/i.test(n.trim())));
+   // An explicit blank from the editor suppresses a rejected suggestion.
+   roles[role]=declared!=null?(h.includes(declared)?declared:null):matches.length===1?matches[0]:null;
    sources[role]=roles[role]?declared?'declared':'inferred_unverified':'unknown';
   }
   const measures=['value','before','after','time','x','y','log2fc','adjusted_p','mean','sd','n','score'];

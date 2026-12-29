@@ -3,11 +3,20 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{chromium}=require('playwright');
 const crypto=require('node:crypto'),{verifyFile}=require('./verify_studio_served_html.cjs');
-const {canonicalSvg}=require('./test_studio_carbon_helpers.cjs');
+const {canonicalSvg,dismiss}=require('./test_studio_carbon_helpers.cjs');
 const sha=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 function activeProject(payload){return {...payload.project,panels:payload.state.order.map(id=>{const panel=payload.project.panels.find(p=>p.id===id);assert.ok(panel);return panel;})};}
 const ROOT=path.join(__dirname,'..'),out=process.env.STUDIO_DISCOVERY_PROOF||path.join(ROOT,'.cache/discovery-qa');fs.mkdirSync(out,{recursive:true});
-async function openDiscovery(page){if(await page.locator('#startDiscovery').isVisible())await page.locator('#startDiscovery').click();else{await page.locator('[data-tab="explore"]').click();await page.locator('#openDiscovery').click();}}
+async function openDiscovery(page){
+ if(await page.locator('#startDiscovery').isVisible())await page.locator('#startDiscovery').click();
+ else if(await page.locator('[data-drawer-category=data]').isVisible()){
+  await page.locator('[data-drawer-category=data]').click();
+  await page.locator('[data-drawer-tool=discovery]').click();
+ }else{
+  await page.locator('[data-tab="explore"]').click();await page.locator('#openDiscovery').click();
+ }
+ await page.locator('#figureDiscoveryDialog[open]').waitFor();
+}
 async function main(){
  for(const file of ['result.json','failure.json','harness-captured.cjs'])assert.ok(!fs.existsSync(path.join(out,file)),'Never overwrite an earlier discovery attempt');fs.copyFileSync(__filename,path.join(out,'harness-captured.cjs'));
  const browser=await chromium.launch({headless:true,...(process.env.STUDIO_BROWSER?{executablePath:process.env.STUDIO_BROWSER}:{channel:'chrome'})});
@@ -18,14 +27,14 @@ async function main(){
  page.on('dialog',dialog=>dialog.accept());
  async function saved(){const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#save').click()]);return JSON.parse(fs.readFileSync(await download.path(),'utf8'));}
  async function savedWithoutFocus(){const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#save').evaluate(n=>n.click())]);return JSON.parse(fs.readFileSync(await download.path(),'utf8'));}
- async function exportedSvg(){if(!await page.locator('#export').isVisible())await page.locator('#exportMenu summary').click();const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#export').click()]);const bytes=fs.readFileSync(await download.path());if(await page.locator('#exportMenu').evaluate(n=>n.open))await page.locator('#exportMenu summary').click();return bytes;}
+ async function exportedSvg(){await dismiss(page);if(!await page.locator('#export').isVisible())await page.locator('#exportMenu summary').click();const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#export').click()]);const bytes=fs.readFileSync(await download.path());if(await page.locator('#exportMenu').evaluate(n=>n.open))await page.locator('#exportMenu summary').click();return bytes;}
  async function applyFirst(){await page.locator('.discovery-apply').first().click();try{await page.locator('#figureDiscoveryDialog').waitFor({state:'hidden',timeout:30000});}catch(error){throw Error('Discovery Apply did not close: '+await page.locator('#discoveryStatus').textContent()+' '+await page.locator('#discoveryPreviewStatus').textContent().catch(()=>''));}}
  async function confirmIndependent(){for(const [key,value]of Object.entries({data_level:'raw',design:'independent',outcome_type:'continuous',technical_replicates:'no',nesting:'none'}))await page.locator('#discovery-'+key).selectOption(value);await page.locator('#discovery-unit_confirmed').check();}
  page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/*',route=>{const url=new URL(route.request().url());if(url.protocol.startsWith('http')&&!['127.0.0.1','localhost'].includes(url.hostname)){remote.push(url.href);route.abort();}else route.continue();});
  const url=process.env.STUDIO_DISCOVERY_URL||'http://127.0.0.1:18941/',response=await page.context().request.get(url);assert.ok(response.ok());const servedBytes=await response.body(),servedHtmlSha256=sha(servedBytes),localSourceProof=process.env.STUDIO_DISCOVERY_HTML?verifyFile(process.env.STUDIO_DISCOVERY_HTML,servedBytes,process.env.STUDIO_DISCOVERY_EXPECT_LOCAL_SHA256):null;
  await page.goto(url);const servedBuild=await page.locator('#local-engine').evaluate(n=>{const value=JSON.parse(n.textContent).updateInfo;return{currentVersion:value.currentVersion,suiteVersion:value.suiteVersion};});if(process.env.STUDIO_DISCOVERY_EXPECT_VERSION)assert.equal(servedBuild.currentVersion,process.env.STUDIO_DISCOVERY_EXPECT_VERSION);
- await page.locator('#language').selectOption('en');const occupiedFixtureFile=path.join(ROOT,'.cache/live-preview-qa/public-fixtures-v1/public-iris-project.json'),occupiedFixture=JSON.parse(fs.readFileSync(occupiedFixtureFile,'utf8'));await page.locator('#projectFile').setInputFiles(occupiedFixtureFile);await page.waitForFunction(title=>document.getElementById('headerProjectTitle')?.textContent===title,occupiedFixture.project.title);const occupiedBefore=await saved(),occupiedBeforeSvg=await exportedSvg();assert.ok(occupiedBefore.state.order.some(id=>occupiedBefore.project.panels.find(p=>p.id===id)?.provenance!=='blank-canvas'),'This branch must start with actual occupied artwork');assert.deepEqual(occupiedBefore.project.panels[0].table.rows[0],['unit','x','y']);assert.equal(occupiedBefore.project.panels[0].table.rows.length-1,150,'Header plus 150 Iris observations');await openDiscovery(page);
+ await page.locator('#language').selectOption('en');const occupiedFixtureFile=process.env.STUDIO_DISCOVERY_IRIS||path.join(ROOT,'.cache/live-preview-qa/public-fixtures-v1/public-iris-project.json'),occupiedFixture=JSON.parse(fs.readFileSync(occupiedFixtureFile,'utf8'));await page.locator('#projectFile').setInputFiles(occupiedFixtureFile);await page.waitForFunction(title=>document.getElementById('headerProjectTitle')?.textContent===title,occupiedFixture.project.title);const occupiedBefore=await saved(),occupiedBeforeSvg=await exportedSvg();assert.ok(occupiedBefore.state.order.some(id=>occupiedBefore.project.panels.find(p=>p.id===id)?.provenance!=='blank-canvas'),'This branch must start with actual occupied artwork');assert.deepEqual(occupiedBefore.project.panels[0].table.rows[0],['unit','x','y']);assert.equal(occupiedBefore.project.panels[0].table.rows.length-1,150,'Header plus 150 Iris observations');await openDiscovery(page);
  await page.locator('#discoveryFile').setInputFiles(process.env.STUDIO_DISCOVERY_TABLE||path.join(ROOT,'scripts/fixtures/discovery/independent.csv'));
  await page.locator('#discoverySummary').getByText(/6 rows/).waitFor();
  for(const [key,value]of Object.entries({data_level:'raw',design:'independent',outcome_type:'continuous',technical_replicates:'no',nesting:'none'}))await page.locator('#discovery-'+key).selectOption(value);
@@ -56,10 +65,14 @@ async function main(){
  if(!await page.locator('#discoveryData').isVisible())await page.locator('#discoveryChangeSource').click();
  await page.locator('#discoveryData').fill(fs.readFileSync(process.env.STUDIO_DISCOVERY_TABLE||path.join(ROOT,'scripts/fixtures/discovery/independent.csv'),'utf8'));await page.locator('#discoveryRead').click();await page.locator('#discoverySummary').getByText(/6 rows/).waitFor();await confirmIndependent();await page.locator('#discoveryRun').click();await page.waitForFunction(()=>/Generated/.test(document.getElementById('discoveryStatus').textContent),{},{timeout:90000});
  await page.locator('#discovery-design').selectOption('paired');assert.equal(await page.locator('.discovery-card').count(),0,'design edits invalidate all previews immediately');
+ assert.equal(await page.locator('#discovery-unit_confirmed').isChecked(),false);
+ if(!await page.locator('#discoveryRun').isVisible()){
+  await page.locator('#sheetPreview').getByRole('button',{name:'Show canvas',exact:true}).click();
+ }
  await page.locator('#discoveryRun').click();assert.match(await page.locator('#discoveryStatus').textContent(),/No eligible/);
  await page.locator('#figureDiscoveryDialog .dialog-head button').click();
- await page.locator('#projectMenu summary').click();await page.locator('#newProject').click();await page.locator('#newProjectName').fill('PUBLIC discovery blank replacement');await page.locator('#confirmNewProject').click();await page.locator('#newProjectDialog').waitFor({state:'hidden'});const blankBefore=await saved(),blankBeforeSvg=await exportedSvg();assert.equal(blankBefore.state.order.length,1);assert.equal(blankBefore.project.panels.find(p=>p.id===blankBefore.state.order[0]).provenance,'blank-canvas');
- await page.locator('#language').selectOption('zh-CN');await page.locator('[data-tab="explore"]').click();await page.locator('#openDiscovery').click();
+ await page.locator('#projectMenu summary').click();await page.locator('#newProject').click();await page.locator('#newProjectName').fill('PUBLIC discovery blank replacement');await page.locator('#confirmNewProject').click();await page.locator('#newProjectDialog').waitFor({state:'hidden'});await dismiss(page);const blankBefore=await saved(),blankBeforeSvg=await exportedSvg();assert.equal(blankBefore.state.order.length,1);assert.equal(blankBefore.project.panels.find(p=>p.id===blankBefore.state.order[0]).provenance,'blank-canvas');
+ await page.locator('#language').selectOption('zh-CN');await openDiscovery(page);
  await page.locator('#discoveryFile').setInputFiles(path.join(ROOT,'scripts/fixtures/discovery/paired.csv'));
  await page.locator('#discoverySummary').getByText(/6 行/).waitFor();
  for(const [key,value]of Object.entries({data_level:'raw',design:'paired',outcome_type:'continuous',technical_replicates:'no',nesting:'none'}))await page.locator('#discovery-'+key).selectOption(value);
@@ -68,7 +81,11 @@ async function main(){
  }else{
   await page.locator('#discovery-pair_before').fill('Before');await page.locator('#discovery-pair_after').fill('After');
  }
- await page.locator('#discovery-unit_confirmed').check();await page.locator('#discoveryRun').click();
+ if(await page.locator('#sheetConfirmRoles').isVisible()){
+  await page.locator('#sheetConfirmRoles').click();assert(await page.locator('#discovery-unit_confirmed').isChecked());
+ }else{
+  await page.locator('#discovery-unit_confirmed').check();await page.locator('#discoveryRun').click();
+ }
  await page.waitForFunction(()=>/已生成 [1-6] 个真实数据方案/.test(document.getElementById('discoveryStatus').textContent),{},{timeout:90000});
  assert.equal(await page.locator('.discovery-card').count(),2,'paired semantic alternatives are not padded');
  await page.locator('#discoveryCards').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(out,'paired-zh.png')});

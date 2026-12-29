@@ -6,7 +6,7 @@ final class UpdatePolicyChecks {
     static void run() {
         String base=UpdatePolicy.RELEASES, asset="polish-sci-figures-Studio-0.1.10-Android-preview.apk";
         check(UpdatePolicy.compare("0.1.10","0.1.9")>0,"Numeric version ordering");
-        check(UpdatePolicy.compare("0.2.0","0.15.0")<0,"Numeric minor version ordering");
+        check(UpdatePolicy.compare("0.2.0","0.16.0")<0,"Numeric minor version ordering");
         check(UpdatePolicy.compare("1.0.0","1.0.0")==0,"Same version");
         for(String bad:new String[]{"v0.1.7","0.01.7","0.1.7-rc1","0.1","0.1.100000"}) {
             boolean rejected=false;try{UpdatePolicy.compare(bad,"0.1.7");}catch(IllegalArgumentException expected){rejected=true;}check(rejected,"Reject invalid version");

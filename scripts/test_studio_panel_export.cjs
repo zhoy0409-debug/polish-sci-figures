@@ -116,7 +116,13 @@ async function testHandlers(){
   ctx.guard=fn=>fn;vm.runInContext(extract("  $('closeImageExport').onclick","  document.addEventListener('keydown'"),ctx);
   await ctx.openImageExport('b','tif');eq(control('imageExportDialog').open,true);eq(ctx.exportRequest.panelId,'b');eq(ctx.exportRequest.snapshot,state,'Preview stores the exact state identity');eq(control('imageExportFormat').value,'tif');eq(control('imageExportPreview').querySelectorAll('svg').length,2,'Dialog uses the same root and nested panel SVG');
   let prevented=0;ctx.exportBusy=true;control('closeImageExport').onclick();eq(control('imageExportDialog').open,true,'Close button cannot interrupt an active encode');control('imageExportDialog').listeners.cancel({preventDefault(){prevented++;}});eq(prevented,1,'Native dialog Escape is blocked during encode');ctx.exportBusy=false;control('imageExportDialog').listeners.cancel({preventDefault(){prevented++;}});eq(prevented,1);control('closeImageExport').onclick();eq(control('imageExportDialog').open,false);
-  control('imageExportFormat').value='svg';control('imageExportWidth').value='30';ctx.updateImageExport();eq(control('imageExportDpiLabel').hidden,true);near(Number(control('imageExportHeight').value),33.43);
+  control('imageExportFormat').value='svg';control('imageExportWidth').value='30';ctx.updateImageExport();eq(control('imageExportDpiLabel').hidden,true);near(Number(control('imageExportHeight').value),33.429);
+  control('imageExportHeight').value='';control('imageExportHeight').oninput();
+  eq(control('imageExportWidth').value,'');eq(control('downloadImageExport').disabled,true);
+  const priorDownloads=downloads.length;await control('downloadImageExport').onclick();eq(downloads.length,priorDownloads,'An empty input cannot fall back to the previous size');
+  control('imageExportHeight').value='72.625';control('imageExportHeight').oninput();
+  near(ctx.imageOutputSize().widthMm,72.625*350/390);
+  eq(control('imageExportHeight').value,'72.625');
   control('imageExportHeight').value='39';control('imageExportHeight').oninput();near(Number(control('imageExportWidth').value),35);eq(control('downloadImageExport').disabled,false);
   control('imageExportFormat').value='tif';control('imageExportWidth').value='2000';ctx.updateImageExport();eq(control('downloadImageExport').disabled,true,'Capacity is checked before starting the encoder');
   // The dialog is bound to its preview, not the most recently selected panel or

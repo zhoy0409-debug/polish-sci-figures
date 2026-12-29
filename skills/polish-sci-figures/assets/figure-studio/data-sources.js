@@ -49,6 +49,10 @@ const StudioDataSources=(()=>{
   const name=file?.name?.split(/[\\/]/).pop()||'';
   const kind=book?'xlsx':file?(/\.tsv$/i.test(name)?'tsv':'csv'):'paste';
   const rules=book?{sheet:book.selected,headerRow:Number(book.header),choices:copy(book.choices||{})}:{};
+  // Preserve physical rows for source lookup after reopen. A fresh import
+  // supplies its own mapping, never the offsets of the previous file.
+  if(rules.choices?.hidden==='exclude'&&Array.isArray(book.worksheetRows)&&book.worksheetRows.length===rows.length)
+   rules.worksheetRows=book.worksheetRows.slice();
   if(book?.block)rules.block={label:book.block.label,range:book.block.range};
   const data=file?await file.arrayBuffer():pasted||canonical;
   return {kind,name,sha256:await digest(data),rowsSha256:await digest(canonical),...rules};

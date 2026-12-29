@@ -3,9 +3,11 @@
 const assert=require('node:assert/strict'),{JSDOM}=require('jsdom');
 const UI=require('../skills/polish-sci-figures/assets/figure-studio/image-color-ui.js');
 const Core=require('../skills/polish-sci-figures/assets/figure-studio/image-color.js');
-const tick=()=>new Promise(resolve=>setTimeout(resolve,25));
 async function main(){
   const dom=new JSDOM('<!doctype html><html><head></head><body><aside><section data-pane="detail" id="existing"></section></aside><button id="focus">Focus</button><svg xmlns="http://www.w3.org/2000/svg"><image id="a"/><image id="b"/><image id="c"/></svg></body></html>',{pretendToBeVisual:true});
+  // Suggestions resolve asynchronously, then paint in requestAnimationFrame.
+  // Wait through both stages even when the runner is busy.
+  const tick=()=>new Promise(resolve=>dom.window.requestAnimationFrame(()=>dom.window.requestAnimationFrame(resolve)));
   const doc=dom.window.document,$=s=>doc.querySelector(s),fire=(n,type)=>n.dispatchEvent(new dom.window.Event(type,{bubbles:true,cancelable:true}));
   dom.window.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};dom.window.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
   const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aFhkAAAAASUVORK5CYII=';

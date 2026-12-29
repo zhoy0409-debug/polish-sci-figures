@@ -140,6 +140,28 @@
     for(const group of record.groups)group.observed=tallies.get(group.name);
     return record;
   }
+  // A saved group count alone is not evidence of independent replication.
+  // Show it separately from what can be reconciled against the identity column.
+  function sampleReview(analysis,recipe,rows){
+    const saved=bindingSummary(analysis,recipe,null).groups;
+    if(!saved||saved.some(g=>g.n===null||g.n<1))return {status:'unavailable'};
+    const unknown={status:'recorded',groups:saved};
+    if(!Array.isArray(rows)||!rows.length||rows.length>10001||!rows.every(Array.isArray))return unknown;
+    if(analysis.design!==recipe?.design)return {...unknown,status:'conflict'};
+    const audit=unitAudit(recipe,rows);
+    if(!audit)return unknown;
+    const conflict={...unknown,status:'conflict',issue:audit.errors[0]};
+    if(audit.errors.length||analysis.rows_dropped_for_missing_group_or_outcome>0)return conflict;
+    const col=rows[0].indexOf(recipe.group),counts=new Map(saved.map(g=>[g.name,0]));
+    for(let i=1;i<rows.length;i++){
+      const group=String(rows[i][col]??'').trim();
+      if(!counts.has(group))return conflict;
+      counts.set(group,counts.get(group)+1);
+    }
+    if(saved.some(g=>g.n!==counts.get(g.name)))return conflict;
+    if(recipe.design==='paired'&&(saved.length!==2||audit.complete!==audit.unique))return unknown;
+    return {status:recipe.design,groups:saved,units:audit.unique,pairs:audit.complete,subject:recipe.subject};
+  }
   // The worst effective resolution is determined by the largest singular
   // value of the source-pixel to output-point transform, even after rotation.
   function effectiveDpi(m,scale,sx,sy){
@@ -549,5 +571,5 @@
     }
     return {paper:{x:vb.x*scale,y:vb.y*scale,width:vb.width*scale,height:vb.height*scale},items,panels:[...panelInfo.values()],images,insetWarnings,output,unmeasured,lineLimit:skippedPaths||segmentBudget<=0,unverifiedClips};
   }
-  return {VERSION,PROFILES,VISION,profile,pathSegments,crossesBox,bindingSummary,unitAudit,effectiveDpi,inspect,measure,contrast,lab,deltaE,colorConflicts,suggestNotation,scriptRuns,plainText};
+  return {VERSION,PROFILES,VISION,profile,pathSegments,crossesBox,bindingSummary,unitAudit,sampleReview,effectiveDpi,inspect,measure,contrast,lab,deltaE,colorConflicts,suggestNotation,scriptRuns,plainText};
 });

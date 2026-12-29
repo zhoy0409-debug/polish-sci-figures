@@ -267,6 +267,10 @@ def _inspect(raw, sheet, header, choices, action):
             raise ValueError()
         # Incomplete data cannot enter recommendation inputs.
         return {'issue': issue, 'preview': [[cell[:120] for cell in row[:12]] for row in rows[:5]], **extra}
+    if action == 'inspect':
+        # Columns retain their worksheet offsets (including empty cells).
+        # Rows may skip hidden records, so header + index is not a safe address.
+        extra['worksheetRows'] = numbers
     return {'rows': rows, 'sheets': names, **extra}
 
 
