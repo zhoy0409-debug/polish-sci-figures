@@ -20,7 +20,7 @@ Plot data, prepare scientific images and assemble editable multi-panel figures. 
 |:---:|:---:|:---:|
 | [![Individual points and group means with 95% intervals](demo/first-figure/points.svg)](demo/first-figure/points.svg) | [![Raincloud plot of the same two groups](demo/first-figure/distribution.svg)](demo/first-figure/distribution.svg) | [![Treatment minus Control with a 95% interval](demo/first-figure/difference.svg)](demo/first-figure/difference.svg) |
 
-[下载示例工程](https://github.com/zhoy0409-debug/polish-sci-figures/raw/refs/heads/main/demo/first-figure/first-figure.json)，在 **项目 → 打开工程** 中载入。内含 一组数据（24 条合成观测）、三种可切换视图和分析记录。
+[下载示例工程](https://github.com/zhoy0409-debug/polish-sci-figures/raw/refs/heads/main/demo/first-figure/first-figure.json)，在 **项目 → 打开工程** 中载入。工程保留了 24 条合成观测和分析记录。除了上面三种画法，还可以切换到箱线图和小提琴图。
 
 [Open the example](demo/first-figure/README.md#try-it-in-english) · [Source CSV](docs/media/demo-observations.csv) · [AI 提示词](demo/first-figure/README.md#在编辑器中试用) · [中文介绍](#中文)
 
