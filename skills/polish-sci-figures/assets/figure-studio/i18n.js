@@ -3,6 +3,8 @@
 const StudioI18n = (() => {
   const fontReplacementEnglish={"原字体：{0}":"Source font: {0}","混合字体":"Mixed fonts","快速替换字体":"Quick font replacement","以 Arial 替换当前范围字体":"Replace fonts in the current scope with Arial","以 Times New Roman 替换当前范围字体":"Replace fonts in the current scope with Times New Roman","原字体缺失或字距异常时，可一键替换；保留字号、位置及上下标。":"Replace missing fonts or unusual spacing in one click; retain size, position and superscripts/subscripts."};
   const en = {
+    '（按原表编号核对）':' (verified against source IDs)','原始点与区间':'Points + CI','箱线图':'Box plot',
+    '小提琴图':'Violin','柱状图':'Bar plot','效应估计图':'Estimation','点击预览，确认后应用。':'Preview first, then apply.',
   "编号或条件缺失、重复或不规范，无法逐条匹配。请核对行顺序。": "Missing, duplicate or invalid identifiers or conditions. Check row order before proceeding.",
   "样本点和配对连线的位置由数据决定。可调整样式，或在原表中修改读数。": "Data determine point and pair-line positions. Edit the style or change the source value.",
   "配对连线颜色与线宽": "Pair line colour and width",

@@ -26,7 +26,11 @@ async function geometry(page){
       sidebarChildren:sidebar.children.length,
       owner:dialog.closest('[data-drawer-owner]')?.dataset.drawerOwner,
       active:dialog.closest('.studio-tool-bank')?.dataset.tool,
-      fieldWidth:dialog.querySelector('#discoveryData').getBoundingClientRect().width,
+      fieldWidth:document.querySelector('#discoveryData').getBoundingClientRect().width,
+      singleInput:document.querySelectorAll('#discoveryData').length===1,
+      onCanvas:!!document.querySelector('main #discoveryStart #discoveryData'),
+      landingRight:document.getElementById('discoveryStart')?.getBoundingClientRect().right,
+      sidebarLeft:sidebar.getBoundingClientRect().left,
       documentWidth:document.documentElement.scrollWidth,
       viewport:innerWidth,
       canvasVisible:!!document.querySelector('#artboard>svg')?.getBoundingClientRect().width
@@ -40,7 +44,11 @@ async function assertDock(page){
   assert.equal(result.owner,'discovery');
   assert.equal(result.active,'discovery');
   assert(result.width>=200,JSON.stringify(result));
-  assert(result.fieldWidth>=150,JSON.stringify(result));
+  assert(result.singleInput);
+  if(result.onCanvas){
+    assert(result.landingRight<=result.sidebarLeft+1,JSON.stringify(result));
+    assert(result.fieldWidth>340,JSON.stringify(result));
+  }else assert(result.fieldWidth>=150,JSON.stringify(result));
   assert(result.documentWidth<=result.viewport,JSON.stringify(result));
   assert(result.canvasVisible,'Keep the actual artboard available for comparison');
   return result;
@@ -75,6 +83,7 @@ async function main(){
         assert(!(await current.locator('#projectStart').isVisible()),'Entering Discovery clears the welcome card from the canvas');
         assert(!(await current.locator('#discovery-research_question').isVisible()),'Optional metadata starts collapsed');
         const initial=await assertDock(current);
+        if(width>=1280)assert(initial.onCanvas,'Start from a single table field on the canvas');
         await current.locator('#discoveryData').fill('draft,keep\nA,1');
         await current.locator('#drawerTools').click();
         await current.locator('#drawerTools').click();

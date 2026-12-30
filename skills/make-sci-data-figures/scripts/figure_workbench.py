@@ -347,6 +347,8 @@ def analyse(df: pd.DataFrame, group: str, value: str, order: list[str], design: 
     work = work.dropna(subset=[group, value])
     if work[subject].isna().any() or work[subject].astype(str).str.strip().eq("").any():
         raise ValueError("The biological experimental-unit column contains missing IDs.")
+    from table_input import check_unit_spelling
+    check_unit_spelling(v if keep else None for v, keep in zip(df[subject], df[group].notna() & numeric.notna()))
     if not np.isfinite(work[value].to_numpy(float)).all():
         raise ValueError("The outcome column contains infinite values; resolve them before analysis.")
     if len(work) and work[value].isin([0, 1]).all():

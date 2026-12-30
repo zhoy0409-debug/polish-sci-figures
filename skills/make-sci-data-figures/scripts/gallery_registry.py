@@ -59,6 +59,9 @@ def set_contrast(data,view,recipe):
     labels=recipe.get('pair_labels')
     groups=recipe.get('group_order')
     fields=CONTRACTS[view][3].split()
+    if 'unit' in fields and 'unit' in data:
+        from table_input import check_unit_spelling
+        check_unit_spelling(data['unit'])
     for names in (labels,groups):
         if names is None:continue
         if (not isinstance(names,list) or not 2<=len(names)<=6 or

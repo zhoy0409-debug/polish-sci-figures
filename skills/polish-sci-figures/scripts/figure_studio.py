@@ -204,6 +204,17 @@ def write_html(project: dict, output: Path) -> None:
     output.write_text(html, encoding="utf-8")
 
 
+def write_project(project: dict, output: Path) -> None:
+    """Save the same portable, editable project used by Studio's Open project."""
+    payload = {"project": project, "state": project["initialState"], "checkpoints": [], "dataDrafts": {}}
+    content = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    if len(content) > 200_000_000:
+        raise ValueError("Project exceeds the 200 MB editor limit.")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("xb") as stream:
+        stream.write(content)
+
+
 def main(argv=None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -225,13 +236,7 @@ def main(argv=None) -> int:
             raise ValueError("Choose new output paths. Existing files are preserved.")
         project = build_project(args.panels, args.title, args.columns, args.with_layouts, args.view, args.panel_view)
         if args.project_out:
-            payload = {"project": project, "state": project["initialState"], "checkpoints": [], "dataDrafts": {}}
-            content = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
-            if len(content) > 200_000_000:
-                raise ValueError("Project exceeds the 200 MB editor limit.")
-            args.project_out.parent.mkdir(parents=True, exist_ok=True)
-            with args.project_out.open("xb") as stream:
-                stream.write(content)
+            write_project(project, args.project_out)
         if args.out:
             write_html(project, args.out)
     except (ValueError, OSError, ET.ParseError) as exc:

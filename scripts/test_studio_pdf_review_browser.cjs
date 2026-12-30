@@ -4,21 +4,26 @@ const H=require('./test_studio_carbon_helpers.cjs');
 const {fs,path,assert}=H;
 
 // One text object below the threshold, one crossing the edge of the page.
-function fixture(){
-  const body='BT /F1 6 Tf 15 20 Td (PrivateSmall) Tj ET\nBT /F1 10 Tf 98 60 Td (Edge) Tj ET\n';
+function fixture(wide=false,paint='',extraPage=false){
+  const body='BT /F1 6 Tf 15 20 Td (PrivateSmall) Tj ET\nBT /F1 10 Tf 98 60 Td (Edge) Tj ET\n'+paint;
   const objects=[
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+(wide?'519 300':'100 100')+'] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
     '<< /Length '+body.length+' >>\nstream\n'+body+'endstream'
   ];
-  let data='%PDF-1.4\n',xref='xref\n0 6\n0000000000 65535 f \n';
+  if(extraPage){
+    objects[1]='<< /Type /Pages /Count 2 /Kids [3 0 R 6 0 R] >>';
+    objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 90] >>');
+  }
+  const size=objects.length+1;
+  let data='%PDF-1.4\n',xref='xref\n0 '+size+'\n0000000000 65535 f \n';
   objects.forEach((obj,i)=>{
     xref+=String(data.length).padStart(10,'0')+' 00000 n \n';
     data+=(i+1)+' 0 obj\n'+obj+'\nendobj\n';
   });
-  return Buffer.from(data+xref+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+data.length+'\n%%EOF\n');
+  return Buffer.from(data+xref+'trailer\n<< /Size '+size+' /Root 1 0 R >>\nstartxref\n'+data.length+'\n%%EOF\n');
 }
 
 (async()=>{
@@ -102,6 +107,72 @@ function fixture(){
     await again.click();
     await box.getByRole('button',{name:'Save PDF review'}).waitFor();
     assert((await status.innerText()).includes((await threshold.inputValue())+' pt'));
+    // The same 6 pt title measures 2.92 pt when this PDF is placed at 89 mm.
+    // Width estimates are local. They never relabel original PDF findings.
+    const pdf=page.locator('#qualityPdfFile'),width=box.locator('#qualityPdfWidth');
+    const sameName=buffer=>({name:'result.pdf',mimeType:'application/pdf',buffer});
+    const saved=async()=>{
+      const [dl]=await Promise.all([page.waitForEvent('download'),box.getByRole('button',{name:'Save PDF review'}).click()]);
+      const content=fs.readFileSync(await dl.path(),'utf8'),data=JSON.parse(content);
+      assert(!content.includes('PrivateSmall')&&!content.includes('result.pdf'));
+      assert(dl.suggestedFilename().includes(data.source_sha256.slice(0,12)));
+      return data;
+    };
+    await pdf.setInputFiles(sameName(fixture(true)));
+    await pages.getByText('2.92 pt').waitFor();
+    assert.equal(await width.inputValue(),'89');
+    assert.match(await pages.innerText(),/183\.09 mm/);
+    const single=await saved();
+    assert.equal(single.source_sha256,H.sha(fixture(true)));
+    assert.equal(single.pages[0].candidates.length,0);
+    assert.equal(single.placement.profile_id,'nature-main-89-20261225');
+    assert.equal(single.placement.pages[0].below_minimum,true);
+    assert.equal(single.placement.pages[0].estimated_min_pt.toFixed(2),'2.92');
+    await pages.getByRole('button',{name:'Locate smallest text'}).click();
+    await viewer.locator('.pdf-review-rect').waitFor();
+    await viewer.getByRole('button',{name:'Close'}).click();
+    await box.getByRole('button',{name:'183 mm',exact:true}).click();
+    const wide=await saved();
+    assert.equal(wide.placement.pages[0].below_minimum,false);
+    assert.equal(wide.placement.target_width_mm,183);
+    assert.equal(wide.checkedAt,single.checkedAt);
+    assert.deepEqual(wide.pages,single.pages);
+    await pages.getByRole('button',{name:'Preview page'}).click();
+    await viewer.locator('img').waitFor();
+    assert(await viewer.locator('.pdf-review-rect').isHidden());
+    await viewer.getByRole('button',{name:'Zoom in'}).click();
+    await viewer.getByRole('button',{name:'Close'}).click();
+    await width.fill('');
+    assert.equal(await box.getByRole('button',{name:'Save PDF review'}).count(),0);
+    await width.fill('80.5');
+    assert.equal((await saved()).placement.target_width_mm,80.5);
+    await box.getByRole('button',{name:'Original size'}).click();
+    assert.equal((await saved()).placement.target_width_mm,null);
+    await box.getByRole('button',{name:'Follow canvas'}).click();
+    await pages.getByText('2.92 pt').waitFor();
+    await box.evaluate(el=>el.scrollIntoView({block:'center'}));
+    await page.screenshot({path:path.join(output,'publication-size.png')});
+    const masked=fixture(true,'1 g 10 16 60 12 re f\n');
+    await pdf.setInputFiles(sameName(masked));
+    await pages.getByText(/Fill may obscure text/).waitFor();
+    const revised=await saved();
+    assert.equal(revised.source_sha256,H.sha(masked));
+    assert.notEqual(revised.source_sha256,single.source_sha256);
+    assert((await status.innerText()).includes(revised.source_sha256.slice(0,8)));
+    await pages.getByRole('button',{name:/Show findings/}).click();
+    await viewer.locator('.pdf-review-rect').waitFor();
+    await viewer.getByRole('button',{name:'Close'}).click();
+    // A page without measurable labels is still available for visual review.
+    await pdf.setInputFiles(sameName(fixture(true,'',true)));
+    await pages.getByText(/No measurable text/).waitFor();
+    await pages.getByRole('button',{name:'Preview page'}).last().click();
+    await viewer.locator('img').waitFor();
+    assert.match(await viewer.innerText(),/Page 2/);
+    assert(await viewer.getByRole('button',{name:'Next page'}).isDisabled());
+    await viewer.getByRole('button',{name:'Previous page'}).click();
+    await viewer.locator('img').waitFor();
+    assert.match(await viewer.innerText(),/Page 1/);
+    await viewer.getByRole('button',{name:'Close'}).click();
     await page.locator('#undo').click();
     await again.waitFor();
     await box.getByRole('button',{name:'Clear results'}).click();

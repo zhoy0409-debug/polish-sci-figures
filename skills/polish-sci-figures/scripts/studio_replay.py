@@ -87,6 +87,10 @@ def replay(payload):
     if not isinstance(payload, dict):
         raise ValueError("Expected a Studio project")
     project = payload.get("project", payload)
+    if isinstance(payload.get("candidates"), list) and "profile" in payload:
+        if any(isinstance(row, dict) and row.get("renderer_status") == "rendered" for row in payload["candidates"]):
+            raise ValueError("这是选图报告，请打开 figure-discovery.project.json 或从网页预览保存工程 / Use figure-discovery.project.json or save a project from the HTML preview.")
+        raise ValueError("这是选图报告，请先确认研究条件并用 discover --out 生成工程 / Resolve the inputs and use discover --out to create a project.")
     if not isinstance(project, dict) or project.get("schema") != "figure-studio/1":
         raise ValueError("Unsupported project schema")
     state = payload.get("state", project.get("initialState"))

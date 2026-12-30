@@ -99,6 +99,42 @@ const StudioDataTrace=(()=>{
   }
   return {marks,links,order};
  }
+ // Return worksheet addresses only for a validated, unedited projection.
+ // For a paired long table, link endpoints in the declared contrast order.
+ function sourceCells(asset,mark,map){
+  const source=asset?.table?.source;
+  if(source?.kind!=='xlsx'||source.edited||source.block||typeof source.sheet!=='string'||!source.sheet||
+     !map||mark?.summary||mark?.indexes?.length!==1)return [];
+  const row=mark.indexes[0],indices=map.links[row],rows=asset.table.rows;
+  if(!indices?.length||!validRow(row,rows))return [];
+  const tab=/[\s'!]/.test(source.sheet)?"'"+source.sheet.replaceAll("'","''")+"'":source.sheet;
+  const field=mark.paired?.field,roles=asset.discovery?.declarations?.roles||{};
+  const fields=field==='link'||field==='delta'?['before','after']:
+   [field||asset.recipe?.value||asset.recipe?.y];
+  const header=map.original[0];
+  const addresses=[];
+  for(const key of fields){
+   const long=indices.length===2;
+   if(!key||long&&!['before','after'].includes(key))return [];
+   const index=indices[long&&key==='after'?1:0];
+   if(!validRow(index,map.original))return [];
+   const line=source.worksheetRows?.[index]??(source.choices?.hidden==='exclude'?null:source.headerRow+index);
+   if(!Number.isInteger(line)||!Number.isInteger(source.headerRow)||source.headerRow<1||line<=source.headerRow||line>1048576)return [];
+   const target=long?roles.value:map.original===rows?key:roles[key]||key;
+   let col=header.indexOf(target);
+   const plotted=rows[0].indexOf(key);
+   if(col<0||header.lastIndexOf(target)!==col||plotted<0||rows[row][plotted]!==map.original[index][col])return [];
+   if(source.mapping){
+    if(source.mapping.targets?.[col]!==target)return [];
+    col=source.mapping.indices?.[col];
+   }
+   if(!Number.isInteger(col)||col<0||col>=16384)return [];
+   let letters='';
+   for(let n=col+1;n>0;n=Math.floor((n-1)/26))letters=String.fromCharCode(65+(n-1)%26)+letters;
+   addresses.push(tab+'!'+letters+line);
+  }
+  return addresses;
+ }
  function identity(asset,mark){
   if(!mark?.paired||mark.indexes.length!==1)return;
   const rows=asset.table.rows,row=rows[mark.indexes[0]],field=mark.paired.field;
@@ -463,6 +499,6 @@ const StudioDataTrace=(()=>{
   sync();
   return {bindTable,reset,lookup,select,canvas(){if(active)draw();if(armed&&area.closest('[hidden]'))reset();}};
  }
- return {mapping,shared,recordIndex,identity,mount};
+ return {mapping,shared,recordIndex,identity,sourceCells,mount};
 })();
 if(typeof module!=='undefined')module.exports=StudioDataTrace;

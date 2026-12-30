@@ -25,6 +25,7 @@ import inspect
 import io
 import itertools
 import math
+import re
 import warnings
 from decimal import Decimal, localcontext
 
@@ -684,6 +685,7 @@ def _raw(recipe, rows, config):
         fail('分组、结局、单位和分面须映射到不同列', 'Group, outcome, unit and facet must use distinct columns')
     facets = {}
     rows_used = 0
+    identifiers = {}
     for line, row in enumerate(rows[1:], 2):
         if filter_index is not None and row[filter_index].strip() != filter_value.strip():
             continue
@@ -691,6 +693,16 @@ def _raw(recipe, rows, config):
         label = _text(row[fi], 'facet', line) if fi is not None else ''
         group = _text(row[gi], 'group', line)
         unit = _text(row[ui], 'unit', line) if ui is not None else f'row-{line}'
+        if ui is not None:
+            # Compare spellings before trimming can create a false pair.
+            # Studio's statistics endpoint also runs without the gallery skill.
+            key = re.sub(r'[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]', '', unit).strip()
+            if not key:
+                fail(f'第 {line} 行的对象编号不可见', f'Row {line}: invisible unit ID')
+            spelling, first = identifiers.setdefault(key, (row[ui], line))
+            if spelling != row[ui]:
+                fail(f'第 {first}、{line} 行的编号仅有首尾空格或不可见字符差异，请核对原始记录',
+                     f'Rows {first} and {line}: check IDs differing only by surrounding spaces or invisible characters')
         value = _number(row[vi], 'value', line)
         groups = facets.setdefault(label, {})
         observations = groups.setdefault(group, {})

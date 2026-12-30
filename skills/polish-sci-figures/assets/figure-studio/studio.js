@@ -4331,7 +4331,8 @@ if (typeof document !== 'undefined') (async () => {
         b.onclick=()=>{if(valid())run();};return b;
       }
       const data=()=>drawer.runShortcut('data-table'),stats=()=>drawer.runShortcut('statistics');
-      const mark=!draft&&svg?trace?.lookup?.(svg)?.find(el):null;
+      const traceIndex=!draft&&svg?trace?.lookup?.(svg):null;
+      const mark=traceIndex?.find(el);
       const row=mark&&!mark.summary&&mark.indexes.length===1?mark.indexes[0]:null;
       const meta=el?.closest('g[id*="studio-category-"],g[id*="studio-mark-"],g[id*="studio-bar-"]')?.id||'';
       const bar=/studio-bar-/.test(meta)&&asset.variants[ps.variant]?.name==='bar_raw_points';
@@ -4383,7 +4384,7 @@ if (typeof document !== 'undefined') (async () => {
             make('i','n',null,count);count.append(' = '+group.n);
           }
           const note=review.status==='independent'?T('不同编号')+' · '+review.units+' ('+review.subject+')':
-            review.status==='paired'?T('完整配对')+' · '+review.pairs+' ('+review.subject+')':
+            review.status==='paired'?T('完整配对')+' · '+review.pairs+(review.wide?T('（按原表编号核对）'):' ('+review.subject+')'):
             review.status==='conflict'?T('分析记录与原表无法对应。请检查编号、缺失值和重复测量。'):
             review.status==='recorded'?T('仅显示分析记录，请核对实验单位。'):
             T('没有分组样本量记录，请核对原表。');
@@ -4481,6 +4482,8 @@ if (typeof document !== 'undefined') (async () => {
         const info=make('span',t('数据记录 ','Record ')+row+(cellValue==null?'':'　·　'+cellValue),null,metaLine);
         info.title=t('绘图表第 ','Plot table row ')+(row+1)+t(' 行（含表头）',' (including header)');
         action(metaLine,t('查看原表 ›','View table ›'),()=>trace.select(id,[row],false,true)).id='focusSource';
+        const cells=StudioDataTrace.sourceCells(asset,mark,traceIndex?.map);
+        if(cells.length)make('div',cells.join(' → '),'focus-cell-address',header);
       }
       if(connector){
         action(box,t("配对连线颜色与线宽","Pair line colour and width"),()=>drawer.runShortcut('colour-lines'),'focus-source');
@@ -4858,9 +4861,34 @@ if (typeof document !== 'undefined') (async () => {
     figureDiscovery.open();
   }
   let literatureBrowser=null,literaturePreview=null;
+  // The thumbnail and its full-size preview use the same size variant.
+  // Avoid putting the entire library's SVG trees into a narrow inspector.
+  function viewIndex(source,view,size){
+    const i=source.variants.findIndex(v=>v.name===view&&(v.size||'original')===(size||'original'));
+    return i<0?source.variants.findIndex(v=>v.name===view):i;
+  }
+  function viewTile(b,name,i,thumbnail){
+    const label=chartName(name),hint=chartInsight(name);
+    const short={
+      raw_points_estimate_ci:'原始点与区间',box_raw_points:'箱线图',
+      violin_raw_points:'小提琴图',bar_raw_points:'柱状图',
+      estimation_graphic:'效应估计图',raincloud:'雨云图',paired_trajectories:'配对轨迹'
+    }[name];
+    b.classList.add('view-tile');b.dataset.view=name;
+    b.setAttribute('aria-label',label);
+    b.title=hint?[label,...hint.slice(0,2).map(x=>T(x))].join(' · '):label;
+    if(thumbnail){
+      const svg=preview(editedSvg(selectedPanel,i));
+      svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
+      b.append(svg);
+    }
+    const text=document.createElement('span');
+    text.textContent=short?T(short):label;
+    b.append(text);
+  }
   async function previewLiteratureChart(view){
-    const source=panel(selectedPanel),current=variant(selectedPanel),index=source.variants.findIndex(v=>v.name===view&&(v.size||'original')===(current.size||'original'));
-    const vi=index<0?source.variants.findIndex(v=>v.name===view):index;if(vi<0||dataDrafts[selectedPanel])return say(T('请先完成当前数据更新'));if(state().panels[selectedPanel].locked)return say(T('小图已锁定'));
+    const source=panel(selectedPanel),current=variant(selectedPanel);
+    const vi=viewIndex(source,view,current.size);if(vi<0||dataDrafts[selectedPanel])return say(T('请先完成当前数据更新'));if(state().panels[selectedPanel].locked)return say(T('小图已锁定'));
     const pending={owner:project,source,id:selectedPanel,vi};literaturePreview=pending;$('literaturePreviewTitle').textContent=chartName(view);
     const dialog=$('literaturePreviewDialog');dialog.classList.add('literature-preview-docked');
     // The inspector is a grid. Its narrow first column holds the collapse
@@ -4882,17 +4910,19 @@ if (typeof document !== 'undefined') (async () => {
       const hint=document.createElement('p');hint.textContent=T(purpose);choices.append(hint);
     }
     const seen=new Set();
+    const hasThumbnails=new Set(source.variants.map(v=>v.name)).size<=6;
     // Only offer variants from this asset. Render the chosen variant on
     // the canvas, not an approximation built from a subset of observations.
     for(const v of source.variants){
       if(seen.has(v.name))continue;
       seen.add(v.name);
-      const option=button(chartName(v.name),guard(async()=>{
+      const option=button('',guard(async()=>{
         if(project!==pending.owner||selectedPanel!==pending.id||panel(pending.id)!==source||dataDrafts[pending.id])return say(T('目标已变化，请重新选择'));
         await previewLiteratureChart(v.name);
         if(dialog.open)dialog.querySelector('.same-data-choices [aria-pressed="true"]')?.focus();
       }));
-      option.dataset.view=v.name;option.setAttribute('aria-pressed',String(view===v.name));
+      viewTile(option,v.name,viewIndex(source,v.name,current.size),hasThumbnails);
+      option.setAttribute('aria-pressed',String(view===v.name));
       choices.append(option);
     }
     if(seen.size>1)dialog.append(choices);
@@ -4928,12 +4958,16 @@ if (typeof document !== 'undefined') (async () => {
     $('rocRequirements').hidden=pan.analysis?.family!=='roc';$('rocNeeds').replaceChildren();
     if(pan.analysis?.family==='roc')for(const [name,entry]of Object.entries(StudioDiscovery)){if(!name.startsWith('roc_requires_'))continue;const [title,need,note]=entry[StudioI18n.language];const card=document.createElement('p');card.className='muted';card.textContent=title+' · '+need+' — '+note;$('rocNeeds').append(card);}
     $('candidates').replaceChildren();
-    $('candidateHint').textContent=pan.variants.length>1?T('预览使用当前数据；排序依据数据结构与表达目的。'):T('此图暂无可直接切换的图型；可从完整图型库选择模板。');
-    const ranked=['blank-canvas','user-import'].includes(pan.provenance)?[]:StudioCatalogue.rank(pan,$('chartGoal').value);ranked.slice(0,+$('topCount').value).forEach(({v,i},rank)=>{const sameSize=pan.variants.findIndex(x=>x.name===v.name&&(x.size||'original')===(current.size||'original'));if(sameSize>=0){i=sameSize;v=pan.variants[i];}const b=button('',guard(()=>activateVariant(i)));b.className='candidate'+(i===vi?' active':'');b.setAttribute('aria-label',chartName(v.name));
-      b.onmouseenter=()=>{const next=copy(state());next.panels[selectedPanel].variant=i;renderCanvas(next);say(T('整图预览：')+(chartName(v.name))+T(' · 点击应用，移开还原'));};b.onmouseleave=()=>{renderCanvas();say(T('已返回当前编辑版'));};
-      const text=document.createElement('span');text.textContent=(rank===0?T('推荐 · '):`${rank+1} · `)+chartName(v.name);
-      const explanation=document.createElement('small'),hint=chartInsight(v.name);explanation.className='candidate-insight';explanation.textContent=hint?T('适合：')+T(hint[0]).replace(/[。.]$/,'')+(StudioI18n.language==='en'?'. ':'。')+T(hint[1]):T('由上游分析流程提供；请结合下方分析记录判断它适合回答的问题。');
-      b.append(preview(editedSvg(selectedPanel,i)),text,explanation);$('candidates').append(b);});
+    const ranked=['blank-canvas','user-import'].includes(pan.provenance)?[]:StudioCatalogue.rank(pan,$('chartGoal').value);
+    $('candidateHint').textContent=ranked.length>1?T('点击预览，确认后应用。'):T('此图暂无可直接切换的图型；可从完整图型库选择模板。');
+    ranked.slice(0,+$('topCount').value).forEach(({v})=>{
+      const i=viewIndex(pan,v.name,current.size);
+      const b=button('',guard(()=>previewLiteratureChart(v.name)));
+      b.className='candidate'+(i===vi?' active':'');
+      viewTile(b,v.name,i,true);
+      if(i===vi)b.setAttribute('aria-current','true');
+      $('candidates').append(b);
+    });
     renderLiteratureExamples();
   }
   function renderInspectorPreviews() {
@@ -6215,7 +6249,7 @@ if (typeof document !== 'undefined') (async () => {
     const query=$('chartSearch').value.trim().toLocaleLowerCase(),language=StudioI18n.language==='en'?'en':'zh';
     $('allCharts').replaceChildren();const names=chartLibraryNames(available,query);
     for(const name of names){const entry=StudioDiscovery[name]?.[StudioI18n.language],candidate=available.get(name),card=document.createElement('article');card.className='catalogue-card';const heading=document.createElement('h3');heading.textContent=entry?.[0]||chartName(name);card.append(heading);const badge=document.createElement('span');badge.className='preview-badge';badge.textContent=T(candidate?'当前数据':templatePreviews[name]?'示例数据':'样式示意');card.append(badge);
-      if(candidate){const choose=button('',guard(async()=>{$('chartLibrary').close();await activateVariant(candidate.i);}));choose.className='chart-choice';choose.setAttribute('aria-label',T('选择样式：')+chartName(name));choose.append(preview(editedSvg(selectedPanel,candidate.i)));choose.disabled=state().panels[selectedPanel].locked;card.append(choose);}else{const sample=templatePreviews[name]||StudioCatalogue.schematic(name);if(sample){const thumb=preview(sanitize(sample));thumb.classList.add('template-thumbnail');card.append(thumb);}if(templateStarters[name]){const start=button(T('使用示例开始'),guard(async()=>{const destination=selectedPanel,projectId=project.id;start.disabled=true;try{const starter=templateStarters[name];const response=await engineFetch(localEngine.endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-Studio-Token':localEngine.token},body:JSON.stringify(starter)});const result=await response.json();if(!response.ok)throw Error(result.error);if(project.id!==projectId||!state().order.includes(destination))throw Error(T('目标已变化，请重新选择导入位置'));result.panel.name=name;result.panel.provenance='synthetic-template';installAsset(result.panel,destination,null,T('已载入示例；请替换为自己的数据'));$('chartLibrary').close();showPane('data');}finally{start.disabled=false;}}));start.disabled=!localEngine||state().panels[selectedPanel].locked;card.append(start);}else{const unavailable=button(T('查看所需数据'),()=>{description.scrollIntoView({block:'nearest'});description.classList.add('requirements-active');});card.append(unavailable);}}
+      if(candidate){const choose=button('',guard(async()=>{$('chartLibrary').close();await previewLiteratureChart(name);}));choose.className='chart-choice';choose.setAttribute('aria-label',T('选择样式：')+chartName(name));choose.append(preview(editedSvg(selectedPanel,candidate.i)));choose.disabled=state().panels[selectedPanel].locked;card.append(choose);}else{const sample=templatePreviews[name]||StudioCatalogue.schematic(name);if(sample){const thumb=preview(sanitize(sample));thumb.classList.add('template-thumbnail');card.append(thumb);}if(templateStarters[name]){const start=button(T('使用示例开始'),guard(async()=>{const destination=selectedPanel,projectId=project.id;start.disabled=true;try{const starter=templateStarters[name];const response=await engineFetch(localEngine.endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-Studio-Token':localEngine.token},body:JSON.stringify(starter)});const result=await response.json();if(!response.ok)throw Error(result.error);if(project.id!==projectId||!state().order.includes(destination))throw Error(T('目标已变化，请重新选择导入位置'));result.panel.name=name;result.panel.provenance='synthetic-template';installAsset(result.panel,destination,null,T('已载入示例；请替换为自己的数据'));$('chartLibrary').close();showPane('data');}finally{start.disabled=false;}}));start.disabled=!localEngine||state().panels[selectedPanel].locked;card.append(start);}else{const unavailable=button(T('查看所需数据'),()=>{description.scrollIntoView({block:'nearest'});description.classList.add('requirements-active');});card.append(unavailable);}}
       const description=document.createElement('p');description.textContent=(candidate?T('当前数据可用'):T('需要相应数据或计算结果'))+' · '+(entry?entry.slice(1).join(' — '):T('请查看分析记录'));card.append(description);
       if(card.querySelector('svg')){const enlarge=button(T('放大预览'),()=>{$('chartDetailTitle').textContent=heading.textContent;$('chartDetailBadge').textContent=badge.textContent;$('chartDetailDescription').textContent=description.textContent;$('chartDetailArt').replaceChildren(namespace(card.querySelector('svg').cloneNode(true)));$('chartDetail').showModal();});enlarge.className='preview-enlarge';enlarge.setAttribute('aria-label',T('放大预览')+' · '+heading.textContent);card.append(enlarge);}
       $('allCharts').append(card);

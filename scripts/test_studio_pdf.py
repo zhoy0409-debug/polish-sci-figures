@@ -2,6 +2,7 @@
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+import hashlib
 import io
 from pathlib import Path
 import sys
@@ -78,6 +79,96 @@ def paint_pdf(mode='/Multiply', *, used=True, form=False, alpha=None, group=Fals
 
 
 class RenderedReviewTests(unittest.TestCase):
+    def test_final_page_paint_order_and_real_stroke_width(self):
+        writer = PdfWriter()
+        page = writer.add_blank_page(200, 100)
+        font = DictionaryObject({NameObject('/Type'): NameObject('/Font'),
+                                 NameObject('/Subtype'): NameObject('/Type1'),
+                                 NameObject('/BaseFont'): NameObject('/Helvetica')})
+        fonts = DictionaryObject({NameObject('/F1'): writer._add_object(font)})
+        page[NameObject('/Resources')] = DictionaryObject({NameObject('/Font'): fonts})
+        page['/Resources'][NameObject('/ExtGState')] = DictionaryObject({
+            NameObject('/Transparent'): DictionaryObject({NameObject('/CA'): FloatObject(0),
+                                                          NameObject('/ca'): FloatObject(0)}),
+            NameObject('/Highlight'): DictionaryObject({NameObject('/ca'): FloatObject(0.2)})})
+        label = b'BT /F1 10 Tf 15 40 Td (Treatment) Tj ET\n'
+        mask = b'1 1 1 rg 12 35 60 15 re f\n'
+        other = b'BT /F1 10 Tf 15 10 Td (Control) Tj ET\n'
+        stream = DecodedStreamObject()
+        page[NameObject('/Contents')] = writer._add_object(stream)
+        for case, drawing, code in [
+            ('clear', label, None),
+            ('white overlay', label + mask, 'text-overpaint'),
+            ('clipped fill', label + b'q 0 0 5 5 re W n ' + mask + b'Q', None),
+            ('clipped stroke', label + b'q 0 0 5 5 re W n 20 w 10 49 m 78 49 l S Q', None),
+            ('transparent paint', label + b'q /Transparent gs 20 w 12 35 60 15 re B Q', None),
+            ('translucent highlight', label + b'q /Highlight gs ' + mask + b'Q', None),
+            ('background', mask + b'0 g\n' + label, None),
+            ('nonzero hole', label + b'1 g 0 30 90 25 re 72 35 -60 15 re f', None),
+            ('even-odd hole', label + b'1 g 0 30 90 25 re 12 35 60 15 re f*', None),
+            ('open fill', label + b'0 0.5 1 rg 12 35 m 72 35 l 72 50 l 12 50 l f', 'text-overpaint'),
+            ('near miss', label + b'1 w 10 49 m 78 49 l S', None),
+            ('thick line', label + b'20 w 10 49 m 78 49 l S', 'text-stroke'),
+            ('scaled line', label + b'q 1 0 0 10 0 49 cm 2 w 10 0 m 78 0 l S Q', 'text-stroke'),
+        ]:
+            with self.subTest(case=case):
+                stream.set_data(other + drawing)
+                buffer = io.BytesIO()
+                writer.write(buffer)
+                data = buffer.getvalue()
+                report = studio_pdf.review_pdf(data, 8)
+                details = report['pages'][0]
+                self.assertEqual(details['native_text'], 2)
+                self.assertEqual(details['result'], 'review' if code else 'no_candidate')
+                self.assertEqual([x['code'] for x in details['candidates']], [code] if code else [])
+                self.assertEqual(report['source_sha256'], hashlib.sha256(data).hexdigest())
+                self.assertNotIn('Treatment', str(report))
+                preview = studio_pdf.review_page_preview(data, 0, 8)
+                self.assertEqual(preview['source_sha256'], report['source_sha256'])
+                self.assertEqual(len(preview['boxes']), int(bool(code)))
+                self.assertTrue(preview['smallest_box'])
+                if code:
+                    self.assertTrue(preview['boxes'][0])
+
+    def test_user_unit_and_rotated_physical_page(self):
+        import audit_rendered_pdf
+        writer = PdfWriter()
+        page = writer.add_blank_page(200, 100)
+        font = DictionaryObject({NameObject('/Type'): NameObject('/Font'),
+                                 NameObject('/Subtype'): NameObject('/Type1'),
+                                 NameObject('/BaseFont'): NameObject('/Helvetica')})
+        fonts = DictionaryObject({NameObject('/F1'): writer._add_object(font)})
+        page[NameObject('/Resources')] = DictionaryObject({NameObject('/Font'): fonts})
+        stream = DecodedStreamObject()
+        stream.set_data(b'BT /F1 10 Tf 15 40 Td (Treatment) Tj ET')
+        page[NameObject('/Contents')] = writer._add_object(stream)
+        page[NameObject('/Rotate')] = NumberObject(90)
+        page[NameObject('/UserUnit')] = FloatObject(1.5)
+        buffer = io.BytesIO()
+        writer.write(buffer)
+        data = buffer.getvalue()
+        report = studio_pdf.review_pdf(data, 16)
+        details = report['pages'][0]
+        self.assertEqual((details['width_pt'], details['height_pt'], details['smallest_pt']), (150, 300, 15))
+        self.assertEqual([x['code'] for x in details['candidates']], ['small-text'])
+        self.assertFalse(studio_pdf.review_pdf(data, 14)['pages'][0]['candidates'])
+        preview = studio_pdf.review_page_preview(data, 0, 16)
+        self.assertTrue(preview['smallest_box'])
+        self.assertEqual(preview['boxes'], [preview['smallest_box']])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'rotated.pdf'
+            path.write_bytes(data)
+            cli = audit_rendered_pdf.audit(path, min_pt=16)
+            self.assertEqual(cli['source_sha256'], report['source_sha256'])
+            self.assertEqual(cli['pages'], report['pages'])
+        page[NameObject('/UserUnit')] = NumberObject(0)
+        buffer = io.BytesIO()
+        writer.write(buffer)
+        unavailable = studio_pdf.review_pdf(buffer.getvalue(), 16)['pages'][0]
+        self.assertEqual(unavailable['coverage'], 'partial')
+        self.assertIsNone(unavailable['width_pt'])
+        self.assertIsNone(unavailable['smallest_pt'])
+
     def test_editor_threshold(self):
         import audit_rendered_pdf
         import json

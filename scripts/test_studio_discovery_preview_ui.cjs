@@ -80,6 +80,47 @@ const filter=process.argv.find(value=>value.startsWith('--filter='))?.slice(9);l
    assert.equal(f.ui.snapshot().declarations.roles.group,undefined);
   }finally{f.close();}
  });
+ await test('empty reads and failed switches preserve a reviewed workbook without applying stale rows',async()=>{
+  const f=fixture();try{
+   f.doc.body.classList.add('studio-drawers');f.doc.querySelector('main').innerHTML='<div id="viewport"></div>';
+   f.ui.open();
+   const q=selector=>f.doc.querySelector(selector),file=q('#discoveryFile'),paste=q('#discoveryData'),read=q('#discoveryRead');
+   Object.defineProperty(file,'files',{configurable:true,value:[{name:'units.xlsx',size:200}]});
+   const data=[['ID','Before','After'],['A','1','2'],['B','2','4'],['C','3','5']];
+   f.api.readWorkbook=async(file,params)=>params.action==='sheets'?{sheets:['Trial']}:{rows:data,worksheetRows:[1,2,3,4]};
+   await file.onchange();
+   q('#sheetSuggestPaired').click();f.field('measurement_unit').value='ms';
+   const check=()=>{
+    assert.equal(f.field('design').value,'paired');assert.equal(f.field('measurement_unit').value,'ms');
+    assert.equal(q('#discoverySheet').value,'Trial');assert(q('#sheetPreview'));
+    assert.deepEqual(f.ui.snapshot().rows,data);
+   };
+   assert(read.hidden);read.click();check();
+   paste.value='unfinished,';f.event(paste);assert(!read.hidden);read.click();check();
+   assert(q('#discoveryRun').disabled);await q('#discoveryRun').onclick();assert.equal(f.calls.render,0);
+   paste.value='';f.event(paste);check();assert(read.hidden);assert(!q('#discoveryRun').disabled);
+   Object.defineProperty(file,'files',{value:[{name:'bad.csv',size:200,text:async()=>{throw Error('failed');}}]});
+   await file.onchange();assert.equal(f.ui.snapshot().rows,null);assert(q('#discoveryRun').disabled);
+   f.remount(f.ui.snapshot());assert(!q('#discoveryRestoreSource').hidden);q('#discoveryRestoreSource').click();
+   check();assert(q('#discoveryRestoreSource').hidden);
+  }finally{f.close();}
+ });
+ await test('unit spelling conflict names original worksheet cells and never creates a pair',async()=>{
+  const f=fixture();try{
+   f.doc.body.classList.add('studio-drawers');f.doc.querySelector('main').innerHTML='<div id="viewport"></div>';
+   f.ui.open();
+   const data=[['unit','before','after'],['A','1','2'],['A\u200b','2','4'],['C','3','5']];
+   f.api.readWorkbook=async(file,params)=>params.action==='sheets'?{sheets:['Trial']}:{rows:data,worksheetRows:[1,2,5,6]};
+   await f.ui.loadInput({file:{name:'trial.xlsx',size:500}});
+   const design={data_level:'raw',design:'paired',unit_confirmed:true,outcome_type:'continuous',technical_replicates:'no',nesting:'none'};
+   for(const key of ['data_level','design']){f.field(key).value=design[key];f.event(f.field(key));f.event(f.field(key),'change');}
+   await tick();
+   assert.match(f.doc.getElementById('sheetUnitIssue').textContent,/Trial!A2.*Trial!A5/);
+   assert.equal(Core.discover({rows:data,declarations:design},registry).candidates.length,0);
+   assert.equal(Core.unitIssue([['unit'],['\u200b']],0).first,1);
+   assert.equal(Core.unitIssue([['unit'],['01'],['1'],['A 1'],['A1']],0),null);
+  }finally{f.close();}
+ });
  await test('sheet change resets old answers, header change preserves design, and a source issue opens the mapped cell',async()=>{
   const f=fixture();try{
    f.doc.body.classList.add('studio-drawers');f.doc.querySelector('main').innerHTML='<div id="viewport"></div>';

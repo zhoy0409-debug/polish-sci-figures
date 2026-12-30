@@ -7,6 +7,21 @@ const ResearchDiscovery=(()=>{
  const empty=v=>v===null||v===undefined||String(v).trim()==='';
  const missingNumber=v=>empty(v)||['NA','N/A','NULL','null','NaN','nan','#N/A','<NA>'].includes(v);
  const numeric=v=>!empty(v)&&Number.isFinite(Number(v));
+ // Compare only. Original spelling, leading zeroes and inner spaces are retained.
+ function unitIssue(rows,column){
+  if(column<0)return null;
+  const seen=new Map();
+  for(let row=1;row<rows.length;row++){
+   const raw=String(rows[row][column]??'');
+   if(empty(raw))continue;
+   const key=raw.replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g,'').trim();
+   if(!key)return {column,row,first:row};
+   if(!seen.has(key))seen.set(key,row);
+   const first=seen.get(key);
+   if(String(rows[first][column])!==raw)return {column,row,first};
+  }
+  return null;
+ }
  const aliases={group:['group','condition','组别','分组'],unit:['unit','subject_id','sample_id','patient_id','对象'],value:['value','response','测量值'],before:['before','pre','术前','baseline','基线','治疗前','干预前','前测'],after:['after','post','术后','治疗后','干预后','后测'],time:['time','day','时间'],experiment:['experiment','实验'],x:['x','dose'],y:['y'],feature:['feature','gene'],log2fc:['log2fc','log2FC'],adjusted_p:['adjusted_p','padj','fdr'],mean:['mean','均值'],sd:['sd','SD'],n:['n','N'],outcome:['outcome','truth'],score:['score','prediction'],sample:['sample'],category:['category'],row:['row'],column:['column']};
  function validateInput(rows){
   if(!Array.isArray(rows)||rows.length<2||rows.length>10001||!Array.isArray(rows[0])||!rows[0].length||rows[0].length>100)throw Error('Expected header and 1–10000 rows / 需要列名和 1–10000 行数据');
@@ -50,6 +65,9 @@ const ResearchDiscovery=(()=>{
   const unitValues=roles.unit?body.map(r=>get(r,'unit')).filter(v=>!empty(v)).map(String):[];
   const answer=(key)=>field(declarations[key]??null,empty(declarations[key])?'unknown':'declared');
   const confirmations=[];
+  const ambiguous=unitIssue(rows,h.indexOf(roles.unit));
+  if(ambiguous&&declarations.data_level==='raw'&&['paired','independent','repeated'].includes(declarations.design))
+   confirmations.push('ambiguous_id');
   if(declarations.data_level==='raw'&&!declarations.design)confirmations.push('design');
   if(!declarations.data_level)confirmations.push('data_level');
   if(declarations.data_level==='raw'&&!declarations.unit_confirmed)confirmations.push('unit_confirmed');
@@ -58,6 +76,7 @@ const ResearchDiscovery=(()=>{
   if(declarations.data_level==='raw'&&!declarations.nesting)confirmations.push('nesting');
   return {schema_version:VERSION,research_question:answer('research_question'),sample_type:answer('sample_type'),assay:answer('assay'),outcome_label:answer('outcome_label'),measurement_unit:answer('measurement_unit'),outcome_type:answer('outcome_type'),data_level:answer('data_level'),
    design:answer('design'),group_structure:field(Object.keys(groups),'observed'),sample_size_by_group:field(counts,'observed'),unit_id:field(roles.unit,sources.unit),
+   ...(ambiguous?{unit_issue:ambiguous}:{}),
    pairing:field(['paired','repeated'].includes(declarations.design)?declarations.design:declarations.design==='independent'?'independent':null,['paired','repeated','independent'].includes(declarations.design)?'declared':'unknown'),
    time_or_dose:field(roles.time,sources.time),technical_replicates:answer('technical_replicates'),nesting:answer('nesting'),declared_methods:answer('declared_methods'),
    columns:Object.fromEntries(Object.entries(columns)),roles,role_sources:sources,rows:body.length,duplicate_id_count:field(unitValues.length-new Set(unitValues).size,'observed'),missingness:field(Object.fromEntries(Object.entries(columns).map(([k,v])=>[k,v.missing])),'observed'),confirmation_needed:confirmations};
@@ -76,6 +95,8 @@ const ResearchDiscovery=(()=>{
   const keys=wide?['unit','before','after']:['unit','group','value'];
   const columns=keys.map(k=>rows[0].indexOf(roles[k]));
   if(columns.includes(-1)||new Set(columns).size!==columns.length)return {error:'columns'};
+  const ambiguous=unitIssue(rows,columns[0]);
+  if(ambiguous)return {error:'ambiguous_id',unit_issue:ambiguous,wide};
   const groups=wide?[roles.before,roles.after]:[...new Set(rows.slice(1).map(r=>r[columns[1]]).filter(v=>!empty(v)).map(String))].sort();
   if(!wide&&groups.length!==2)return {groups,error:'pair_cells'};
   if(wide)order=groups;
@@ -130,6 +151,7 @@ const ResearchDiscovery=(()=>{
    if(entry.data_level==='raw')need(!!d.nesting,'nesting');
    const data=prepare(rows,p,entry,d);if(data.error)reasons.push(data.error);
    const mapped=entry.kind==='paired'&&(!p.roles.before||!p.roles.after)?['unit','group','value']:entry.required;
+   if(mapped.includes('unit'))need(!p.unit_issue,'ambiguous_id');
    const assigned=mapped.map(k=>p.roles[k]).filter(Boolean);need(new Set(assigned).size===assigned.length,'multiple_roles');
    if(!data.error){
     const h=data.rows[0],b=data.rows.slice(1),col=k=>b.map(r=>r[h.indexOf(k)]),keys=cols=>b.map(r=>JSON.stringify(cols.map(k=>r[h.indexOf(k)])));
@@ -202,6 +224,6 @@ const ResearchDiscovery=(()=>{
   const terms=[...privateLabels,...rows.flat()].filter(v=>!empty(v)).map(v=>String(v).normalize('NFKC').toLowerCase());
   return !terms.some(value=>{if(/[\u3400-\u9fff]/.test(value)&&value.length>=2)return normalized.includes(value);if(value.length<3&&!numeric(value))return false;const escaped=value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return new RegExp('(?:^|[^\\p{L}\\p{N}_])'+escaped+'(?:$|[^\\p{L}\\p{N}_])','u').test(normalized);});
  }
- return {VERSION,profile,discover,validateInput,publicQueryAllowed,comparisonOrder,pairedReview};
+ return {VERSION,profile,discover,validateInput,publicQueryAllowed,comparisonOrder,pairedReview,unitIssue};
 })();
 if(typeof module!=='undefined')module.exports=ResearchDiscovery;

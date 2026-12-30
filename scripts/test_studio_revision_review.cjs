@@ -134,6 +134,18 @@ assert.equal(read({...log,entries:[{...next[0],id:undefined,unknown:'ignore',aft
   assert.throws(()=>read({...log,entries:[{...rows[0],reviewer:'x'}]}),/invalid-log/);
   const revised=comments.slice();revised[0]='Reviewer #2: Fig. 2A';
   assert.equal(C.reconcile(rows,revised,'2',records,nextId).rows[0].reply,'');
+  const note='Reviewer #1: Extended Data Fig. 2A';
+  const wrong=C.reconcile([],[note],'2',records,nextId).rows[0];
+  Object.assign(wrong,{after:[],reply:'Reviewed'});
+  assert.equal(C.responseRows([wrong],records)[0].ready,false);
+  assert.equal(C.resolve(wrong,records).wrongFigure,true);
+  const correct=C.reconcile([wrong],[note],'ED2',records,nextId).rows[0];
+  assert.equal(correct.reply,'');
+  Object.assign(correct,{after:correct.before,reply:'Reviewed'});
+  assert.match(C.responseDraft(C.responseRows([correct],records),'1',(_,en)=>en),/Location  Extended Data Fig\. 2A/);
+  const loose=C.reconcile([],['Fig. 2A'],'',records,nextId).rows;
+  loose[0].reply='Original reply';
+  assert.equal(C.reconcile(loose,['Extended Data Fig. 2A'],'',records,nextId).rows[0].reply,'');
 }
 const out={widthMm:88,heightMm:40,dpi:600,panel:null},basis=W.reviewBasis({minTextPt:8,minLinePt:.25},{name:'Journal',ruleId:'rule-one'});
 const review={output:out,reviewBasis:basis};

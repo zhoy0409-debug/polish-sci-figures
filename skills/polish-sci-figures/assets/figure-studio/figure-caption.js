@@ -5,6 +5,22 @@
   else root.StudioFigureCaption=api;
 })(typeof globalThis==='object'?globalThis:this,function(){
   'use strict';
+  // Keep the three figure series distinct even when the panel letters coincide.
+  // Use compact IDs across plans, editor controls, reviewer logs and the CLI.
+  const validFigure=value=>/^(?=.{1,12}$)(?:S|ED)?\d+$/i.test(value);
+  const markerPattern=()=>/((?:\b(?:supp(?:lementary|lemental)?\.?|(?:extended|ext\.?)[\s‐‑-]+data|ed)\s+)?\bfig(?:ure)?s?\.?|(?:(?:[补補]充?|附|(?:扩展|拓展|擴展|延伸)(?:数据|數據|资料|資料)?)\s*)?[图圖])\s*(?:(s|ed)\s*)?(\d+)|\bpanels?\b|面板|小图|[(（]([A-Z])[)）]|(?:[,，;；、&]|和|与|及|\band\b|\bor\b)\s*((?:s|ed)?\d+)(?=[a-z](?![a-z0-9]))/gi;
+  // Unwrap only hard breaks inside a figure identifier. Preserve offsets and
+  // all other line breaks, including the boundary between reviewer comments.
+  function unfoldFigures(text){
+    return /[\r\n]/.test(text)?text.replace(markerPattern(),(raw,lead)=>lead?raw.replace(/[\r\n]/g,' '):raw):text;
+  }
+  function series(lead){
+    if(/^(?:ext|ed|扩展|拓展|擴展|延伸)/i.test(lead))return 'ED';
+    return /^(?:supp|补|補|附)/i.test(lead)?'S':'';
+  }
+  function qualify(short,series){
+    return (/^\d/.test(short)?series:'')+short.toUpperCase();
+  }
   // The whole sequence of references is tokenised BEFORE choosing one
   // figure. The end of a clause cannot consume counts from the next figure.
   function spans(line,number='',scopes){
@@ -13,18 +29,20 @@
     // established figure context. A shared list of *panels* has no digits.
     // Keep all offsets in the unmodified manuscript so updating a panel
     // letter never replaces a character inside "Supp. Fig." or the number.
-    const marker=/((?:\bsupp(?:lementary|lemental)?\.?\s+)?\bfig(?:ure)?s?\.?|(?:(?:补充|附|补)\s*)?图)\s*(s\s*)?(\d+)|\bpanels?\b|面板|小图|[(（]([A-Z])[)）]|(?:[,，;；、&]|和|与|及|\band\b|\bor\b)\s*(s?\d+)(?=[a-z](?![a-z0-9]))/gi;
+    const marker=markerPattern();
     const statistic=(letter,end)=>/^[npqrtufz]$/i.test(letter)&&/^\s*(?:[=＝<>＜＞≤≥≠≈]|[-‐‑– ]?values?\b|值|每组|per\s+(?:group|arm)\b)/i.test(line.slice(end));
-    const list=[];let m,figure='',supplement=false;
+    const list=[];let m,figure='',prefix='';
     while((m=marker.exec(line))){
       const [,lead,s,digits,single,short]=m;
       if(lead){
-        supplement=/^(?:supp|补|附)/i.test(lead);
-        figure=(supplement||s?'S':'')+digits;
-        if(scopes)addFigureList(scopes,figure,line.slice(marker.lastIndex),lead,supplement);
+        prefix=series(lead);
+        const explicit=(s||'').toUpperCase();
+        // An inconsistent double prefix must not silently point to either series.
+        figure=prefix&&explicit&&prefix!==explicit?'?'+digits:(prefix||explicit)+digits;
+        if(scopes)addFigureList(scopes,figure,line.slice(marker.lastIndex),lead,prefix);
       }else if(short){
         if(!figure)continue;
-        figure=(supplement&&!/^s/i.test(short)?'S':'')+short.toUpperCase();
+        figure=qualify(short,prefix);
         scopes?.add(figure);
       }
       const group={figure,labels:[],start:m.index,end:marker.lastIndex};
@@ -54,7 +72,7 @@
     for(const [i,r]of list.entries()){
       r.stop=list[i+1]?.start??line.length;
       r.active=!number||(r.figure?r.figure===number:!figures.size||figures.size===1&&figures.has(number));
-      r.ambiguous=!number&&figures.size>1;
+      r.ambiguous=!number&&figures.size>1||r.figure.startsWith('?');
     }
     return list;
   }
@@ -66,18 +84,44 @@
     spans(line,'',scopes);
     return [...scopes];
   }
+  // Let the user pick an actual reference, without assuming the first figure
+  // mentioned in the manuscript is the one on the canvas.
+  function figurePicker(field,text,t){
+    const doc=field.ownerDocument,menu=doc.createElement('select');
+    menu.id=field.id+'Choices';
+    menu.onchange=()=>{
+      field.value=menu.value;
+      field.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    function update(){
+      const choices=figureScopes(text.value).filter(validFigure);
+      const value=field.value.trim().toUpperCase();
+      menu.hidden=!choices.length||choices.length===1&&choices[0]===value;
+      menu.setAttribute('aria-label',t('选择文中图号','Choose a cited figure'));
+      menu.replaceChildren(new Option(t('选择文中图号','Choose a cited figure'), ''));
+      menu.options[0].disabled=true;
+      for(const id of choices){
+        const name=id.startsWith('ED')?t('扩展数据图 ','Extended Data Fig. '):
+          id.startsWith('S')?t('补图 ','Supplementary Fig. '):t('主图 ','Fig. ');
+        menu.add(new Option(name+id.replace(/^\D+/,''),id));
+      }
+      menu.value=choices.includes(value)?value:'';
+    }
+    field.addEventListener('input',update);text.addEventListener('input',update);update();
+    return {menu,update};
+  }
   // Include bare numbers and ranges in figure-specific plan exports without
   // treating a following sample size as another figure.
-  function addFigureList(numbers,prev,rest,lead,supplement){
+  function addFigureList(numbers,prev,rest,lead,seriesPrefix){
     numbers.add(prev);
     const plural=/fig(?:ure)?s\b/i.test(lead);
     for(;;){
-      const next=/^(?:\s*[(（]?[a-z][)）]?(?![a-z0-9])(?:\s*[-–—]\s*[a-z](?![a-z0-9]))?)?\s*(,|，|、|&|和|与|及|至|[-–—]|\band\b|\bor\b|\bto\b)\s*(?:and\s+)?(s?\d+)(?!\d|\.\d)/i.exec(rest);
+      const next=/^(?:\s*[(（]?[a-z][)）]?(?![a-z0-9])(?:\s*[-–—]\s*[a-z](?![a-z0-9]))?)?\s*(,|，|、|&|和|与|及|至|[-–—]|\band\b|\bor\b|\bto\b)\s*(?:and\s+)?((?:s|ed)?\d+)(?!\d|\.\d)/i.exec(rest);
       if(!next)break;
-      if(!plural&&/^[,，]$/.test(next[1])&&!/^s/i.test(next[2])&&!/^[a-z](?![a-z0-9])/i.test(rest.slice(next[0].length)))break;
-      const value=(supplement&&!/^s/i.test(next[2])?'S':'')+next[2].toUpperCase();
-      if(/^(?:[-–—至]|to)$/i.test(next[1])&&prev.startsWith('S')===value.startsWith('S')){
-        const prefix=value.startsWith('S')?'S':'',a=Number(prev.slice(prefix.length)),b=Number(value.slice(prefix.length));
+      if(!plural&&/^[,，]$/.test(next[1])&&!/^(?:s|ed)/i.test(next[2])&&!/^[a-z](?![a-z0-9])/i.test(rest.slice(next[0].length)))break;
+      const value=qualify(next[2],seriesPrefix),prefix=value.replace(/\d+$/,'');
+      if(/^(?:[-–—至]|to)$/i.test(next[1])&&prev.replace(/\d+$/,'')===prefix){
+        const a=Number(prev.slice(prefix.length)),b=Number(value.slice(prefix.length));
         if(Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&b-a<=100)for(let i=a+1;i<b;i++)numbers.add(prefix+i);
       }
       numbers.add(value);prev=value;rest=rest.slice(next[0].length);
@@ -278,8 +322,8 @@
     };
     if(data.sequence!=null&&(!Number.isSafeInteger(data.sequence)||data.sequence<0||data.sequence>99999999))fail('invalid-log');
     const ids=new Set(),uids=new Set(),entries=data.entries.map((v,i)=>{
-      const comment=str(v?.comment,30000),figure=str(v.figure??'',8),id=str(v.id??'R'+(i+1),12);
-      if(!/^R[1-9]\d{0,7}$/.test(id)||ids.has(id)||!comment.trim()||/[\r\n]/.test(comment)||figure&&!/^S?\d+$/.test(figure))fail('invalid-log');
+      const comment=str(v?.comment,30000),figure=str(v.figure??'',12).toUpperCase(),id=str(v.id??'R'+(i+1),12);
+      if(!/^R[1-9]\d{0,7}$/.test(id)||ids.has(id)||!comment.trim()||/[\r\n]/.test(comment)||figure&&!validFigure(figure))fail('invalid-log');
       ids.add(id);
       const uid=v.uid==null?newUid():str(v.uid,36);
       if(!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(uid)||uids.has(uid))fail('invalid-log');
@@ -333,6 +377,7 @@
       const prev=previous[i],match=compare(comment,records,figure);
       const retain=pool.has(prev)&&lines.length===previous.length&&prev.figure===figure&&
         reviewerPrefix(comment)===reviewerPrefix(prev.comment)&&
+        same(figureScopes(comment),figureScopes(prev.comment))&&
         same(match.labels,references(prev.comment,prev.figure))&&match.labels.length>0;
       if(retain){rows[i]=amend(prev,comment,figure);pool.delete(prev);if(prev.note||prev.reply||prev.after||prev.lastConfirmed)inferred.push(prev.id);}
       else rows[i]={id:nextId(),uid:newUid(),comment,figure,before:select(match.targets),note:'',reply:'',reviewer:reviewerPrefix(comment)};
@@ -341,6 +386,9 @@
   }
   function resolve(entry,records){
     const match=compare(entry.comment,records,entry.figure),bound=entry.bound??entry.before;
+    const scopes=figureScopes(entry.comment);
+    const wrongFigure=scopes.some(id=>!validFigure(id))||(entry.figure?
+      scopes.length>0&&!scopes.includes(entry.figure.toUpperCase()):scopes.length>1);
     const targetIds=bound.map(r=>r.id);
     const stable=targetIds.map(id=>records.find(r=>r.id===id)).filter(Boolean);
     const now=select(bound.length?stable:match.targets);
@@ -348,8 +396,8 @@
     const previous=entry.after||entry.lastConfirmed||entry.before;
     const comparable=now.map(({evidence,...panel},i)=>previous[i]?.evidence?{...panel,evidence}:panel);
     const changed=!same(comparable,previous);
-    if(changed)resetConfirmation(entry);
-    return {match,now,redirected,changed,bound,missing:targetIds.filter(id=>!stable.some(s=>s.id===id))};
+    if(changed||wrongFigure)resetConfirmation(entry);
+    return {match,now,redirected,changed,bound,wrongFigure,missing:targetIds.filter(id=>!stable.some(s=>s.id===id))};
   }
   function responseRows(entries,records){
     return entries.map(entry=>{
@@ -362,7 +410,7 @@
   function responseDraft(rows,scope,t){
     if(!scope)return '';
     const author=scope==='author';
-    const place=(e,list)=>list.map(r=>r.label?(e.figure?'Fig. '+e.figure:'')+r.label:'').filter(Boolean).join(', ');
+    const place=(e,list)=>list.map(r=>r.label?(e.figure?'Fig. '+e.figure:'').replace(/^Fig\. ED/,'Extended Data Fig. ')+r.label:'').filter(Boolean).join(', ');
     return rows.filter(r=>author||r.ready&&r.entry.reviewer===scope).map(({entry:e,now,missing,redirected})=>{
       const before=place(e,e.before),current=place(e,now);
       const location=missing.length||!current?t('待确认','Unconfirmed'):current+(redirected?t('（请确认）',' (check)'):'');
@@ -388,8 +436,11 @@
     named('p','','每行一条。按面板核对组样本量、明确写出两组相减方向的均值差与 95% CI。检验、单位与其他结果请人工核实。','One item per line. Checks group counts and explicit two-group mean differences with 95% CI by panel. Verify tests, units and other results manually.');
     const zh=named('button','captionZh','中文草稿','Chinese draft'),en=named('button','captionEn','英文草稿','English draft');
     const output=el('textarea','captionDraft');output.readOnly=true;output.rows=3;output.hidden=true;output.setAttribute('aria-label','图注草稿 / Caption draft');
-    const figure=el('input','captionNumber',named('label','','图号（可选，例如 2 或 S1）','Figure number (optional, e.g. 2 or S1)'));figure.maxLength=8;
+    const figure=el('input','captionNumber',named('label','','图号（可选）','Figure number (optional)'));figure.maxLength=12;
+    function numberHint(){figure.placeholder=t('主图 2 · 扩展数据 ED2 · 补图 S2','Main 2 · Extended Data ED2 · Suppl. S2');}
+    numberHint();
     const text=el('textarea','captionInput',named('label','','粘贴图注、正文片段或审稿意见，每行一项','Paste legend, text or reviewer comments, one per line'));
+    const picker=figurePicker(figure,text,t);figure.parentNode.after(picker.menu);
     text.placeholder='Fig. 2A · Control (n = 12)';text.rows=4;text.maxLength=30000;
     const check=named('button','captionCheck','核对并定位','Check & locate'),save=named('button','captionSave','保存返修记录','Save revision log');
     const section=el('div','captionFiles');section.className='caption-buttons';
@@ -431,7 +482,7 @@
         owner=id;serial++;entries=[];edited=false;sequence=0;undoImport=null;cached=null;
         filter.hidden=true;undo.hidden=true;summary.textContent='';filter.value='all';resetProposal();
         items.replaceChildren();text.value='';figure.value='';output.value='';output.hidden=true;status.textContent='';
-        localBefore=storage();localUI();
+        localBefore=storage();localUI();picker.update();
       }
       if(lastState&&(lastState!==state||lastData!==generation)){
         output.hidden=true;resetProposal();cached=null;
@@ -442,7 +493,7 @@
       }
       lastState=state;lastData=generation;
       if(language!==host.language()){
-        language=host.language();resetProposal();
+        language=host.language();resetProposal();numberHint();picker.update();
         for(const [n,zh,en]of translations)if(n.firstChild?.nodeType===3)n.firstChild.nodeValue=t(zh,en);
         if(cached&&!edited)draw(cached);
       }
@@ -556,7 +607,8 @@
           catch{reply.focus();reply.select();status.textContent=t('回复已选中，按 Ctrl/Cmd+C 复制。','Selected the response. Press Ctrl/Cmd+C to copy.');}
         });
         const flag=el('label','',item),box=el('input','',flag);
-        box.type='checkbox';box.checked=!!entry.after;
+        box.type='checkbox';box.checked=!!entry.after;box.disabled=result.wrongFigure;
+        if(result.wrongFigure)info('原句图号与当前选择不符。请按图拆分意见，选择对应图号后重新核对。','Check this comment under its own figure number. Split comments covering several figures.');
         flag.append(t('已人工核对','Reviewed manually'));
         box.onchange=async()=>{
           resetProposal();
@@ -597,7 +649,7 @@
       undoImport=remember&&entries.length?entries:null;undo.hidden=!undoImport;
       entries=rows;sequence=Math.max(sequence,...entries.map(e=>Number(e.id.slice(1))));
       edited=false;serial++;figure.value=entries[0]?.figure||'';
-      text.value=entries.map(e=>e.comment).join('\n');filter.value='all';draw(records);
+      text.value=entries.map(e=>e.comment).join('\n');picker.update();filter.value='all';draw(records);
       summary.scrollIntoView({block:'center'});
     }
     function checked(records){
@@ -608,8 +660,8 @@
     zh.onclick=en.onclick=e=>{const english=e.target===en;run(records=>{output.value=draft(records,english);output.hidden=false;});};
     check.onclick=()=>run(records=>{
       const num=figure.value.trim().toUpperCase();
-      if(num&&!/^S?\d+$/.test(num))throw Error(t('请填写图号，如 2 或 S1。','Enter a figure number such as 2 or S1.'));
-      const lines=text.value.split(/\r?\n/).filter(x=>x.trim());
+      if(num&&!validFigure(num))throw Error(t('请填写图号，如 2、ED2 或 S2。','Enter a figure number such as 2, ED2 or S2.'));
+      const lines=unfoldFigures(text.value).split(/\r?\n/).filter(x=>x.trim());
       if(!lines.length||lines.length>100)throw Error(t('每次可核对 1 至 100 行。','Enter between 1 and 100 lines.'));
       resetProposal();
       if(!entries.length||edited){
@@ -705,5 +757,5 @@
     root.ontoggle=refresh;refresh();
     return {element:root,refresh};
   }
-  return {references,spans,figureScopes,draft,compare,effectMessage,estimateLine,differences,parseLog,reconcile,resolve,responseRows,responseDraft,mount};
+  return {validFigure,unfoldFigures,figurePicker,references,spans,figureScopes,draft,compare,effectMessage,estimateLine,differences,parseLog,reconcile,resolve,responseRows,responseDraft,mount};
 });

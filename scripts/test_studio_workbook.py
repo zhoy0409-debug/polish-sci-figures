@@ -35,6 +35,22 @@ def workbook(single=False):
     return base64.b64encode(buffer.getvalue()).decode()
 
 
+def percentages(other_format='General', mixed_column=False):
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.append(['unit', 'before', 'after'])
+    for i in range(2, 5):
+        sheet.append([str(i), i/10, 10*(i+1)])
+        sheet[f'B{i}'].number_format = '0.0%'
+        sheet[f'C{i}'].number_format = other_format
+    if mixed_column:
+        sheet['B4'].number_format = 'General'
+        sheet.row_dimensions[4].hidden = True
+    buffer = io.BytesIO()
+    book.save(buffer)
+    return base64.b64encode(buffer.getvalue()).decode()
+
+
 def followup_workbook():
     book = openpyxl.Workbook()
     initial = book.active
@@ -86,6 +102,28 @@ def review_workbook(missing=True):
 
 
 class SheetTests(unittest.TestCase):
+    def test_percentage_review_is_explicit_and_does_not_rescale_measurements(self):
+        request = dict(data=percentages(), action='inspect')
+        result = import_table(request)
+        self.assertEqual(result['issue'], 'review')
+        self.assertNotIn('rows', result)
+        self.assertEqual(result['review']['percent'], dict(cell='B2', stored='0.2', columns=1, sameColumn=False, plainCell='C2'))
+        with self.assertRaises(ValueError):
+            import_table(dict(request, choices={'percent':'multiply'}))
+        accepted = import_table(dict(request, choices={'percent':'stored'}))
+        self.assertEqual(accepted['rows'][1:], [['2','0.2','30'], ['3','0.3','40'], ['4','0.4','50']])
+        for literal in ('0"%"', r'0\%'):
+            result = import_table(dict(request, data=percentages(literal)))
+            self.assertEqual(result['review']['percent']['plainCell'], 'C2')
+        request['data'] = percentages('0.0%', mixed_column=True)
+        mixed = import_table(dict(request, choices={'hidden':'include'}))
+        self.assertEqual(mixed['issue'], 'review')
+        self.assertTrue(mixed['review']['percent']['sameColumn'])
+        self.assertEqual(mixed['review']['percent']['plainCell'], 'B4')
+        excluded = import_table(dict(request, choices={'hidden':'exclude'}))
+        self.assertIsNone(excluded['review']['percent']['plainCell'])
+        self.assertEqual(excluded['rows'][1], ['2','0.2','30'])
+
     def test_exported_source_blocks_roundtrip(self):
         # Use the Studio writer, then a separate Excel reader and the import
         # engine. Lossless cell text alone cannot prove that COUNT includes it.
@@ -201,8 +239,20 @@ class SheetTests(unittest.TestCase):
 
     def test_cli_review_is_sheet_specific_and_excludes_raw_data(self):
         from studio_discovery import workbook_warnings
+        with patch.object(sys, 'path', [str(ROOT/'skills/make-sci-data-figures/scripts'), *sys.path]):
+            from table_input import read_rows, WorkbookReview, Worksheet
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)/'test.xlsx'
+            path.write_bytes(base64.b64decode(percentages()))
+            with self.assertRaises(WorkbookReview) as review:
+                read_rows(path)
+            message = str(review.exception)
+            self.assertIn('choices.percent', message)
+            self.assertNotIn('0.2', message)
+            self.assertNotIn('0.2', ' '.join(workbook_warnings(path, 0)))
+            rows, source = read_rows(path, Worksheet(0, {'choices':{'percent':'stored'}}))
+            self.assertEqual(rows[1], ['2','0.2','30'])
+            self.assertEqual(source['choices'], {'percent':'stored'})
             path.write_bytes(base64.b64decode(review_workbook()))
             risks = ' '.join(workbook_warnings(path, 0))
             for expected in ('hidden rows','zero padding','Missing formula','stale','C3','C4'):
@@ -225,7 +275,7 @@ def browser_test():
         try:
             subprocess.run(['node', str(ROOT/'scripts/test_studio_workbook_browser.cjs'),
                             f'http://{server.address}/', server.page.as_uri()],
-                           input=json.dumps([workbook(), workbook(True), review_workbook(), review_workbook(False), followup_workbook()]),
+                           input=json.dumps([workbook(), workbook(True), review_workbook(), review_workbook(False), followup_workbook(), percentages()]),
                            text=True, check=True, timeout=120)
         finally:
             server.shutdown()

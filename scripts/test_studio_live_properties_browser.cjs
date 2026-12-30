@@ -62,6 +62,8 @@ async function main(){
    const payload=JSON.parse(fs.readFileSync(file,'utf8')),wrapped=payload.project?payload:{project:payload,state:payload.initialState,checkpoints:[],dataDrafts:{}};report.rawBarsFixture={sha256:sha(fs.readFileSync(file)),kind:'Explicitly synthetic raw-data project prepared by the existing real renderer'};
    await openSavedProject(wrapped,'SYNTHETIC-physical-bars.json');await page.waitForFunction(value=>document.getElementById('projectTitle').textContent.includes(value),wrapped.project.title_i18n?.en||wrapped.project.title);assert.equal((await save()).project.id,wrapped.project.id);
    await page.locator('[data-tab=explore]').click();await page.locator('#moreCharts').click();await page.locator('#chartSearch').fill('bar_raw_points');await page.waitForFunction(()=>document.querySelectorAll('#allCharts .chart-choice').length===1);await page.locator('#allCharts .chart-choice').click();await page.locator('#chartLibrary').waitFor({state:'hidden'});
+   await page.locator('#applyLiteraturePreview:enabled').click();
+   await page.locator('#literaturePreviewDialog').waitFor({state:'hidden'});
    const actual=await save(),id=actual.state.order[0];assert.equal(actual.project.panels.find(p=>p.id===id).variants[actual.state.panels[id].variant].name,'bar_raw_points');
   }
   else if(kind==='two'){await H.newProject(page,'PUBLIC HE + TEM gap');await H.loadSvg(page,readSvg('public-he.svg'),'PUBLIC-gap-HE.svg');await H.loadSvg(page,readSvg('public-cdc-tem.svg'),'PUBLIC-gap-TEM.svg');await page.locator('#artboard image[data-key]').first().click();}

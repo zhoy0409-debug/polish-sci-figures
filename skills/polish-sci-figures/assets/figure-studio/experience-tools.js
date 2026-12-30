@@ -533,13 +533,16 @@ const StudioExperienceTools=(()=>{
         for(const b of categoryBar.children)b.setAttribute('aria-pressed',String(!q&&b.dataset.category===currentCategory));
         const term=normalize(q),context=host.context?.()||{};
         // Decide the destination from the verb before broad terms like "Excel".
-        const variant=/^(?:改成|换成|改为|更换为|画|做|切换成)?(?:柱状图|柱形图|条形图|散点图?|箱线图|小提琴图|雨云图|折线图|barplot|barchart|boxplot|scatterplot)$/.test(term);
+        const type=term.replace(/^(?:(?:把|将)?(?:这张图|本图|当前图表|散点图?|柱状图|小提琴图|箱线图|雨云图|图表|图型|图形))?(?:改成|换成|改为|换为|更换为|画|做|切换成|切换为|预览|changeto|switchto|preview)/,'');
+        const variant=/^(?:柱状图|柱形图|条形图|散点图?|箱线图?|箱[型形须]图|盒须图|小提琴图?|雨云图|折线图|配对轨迹图?|barplot|barchart|boxplot|scatterplot|violinplot|raincloudplot|boxandwhiskerplot|pairedtrajectories)$/.test(type);
         // Match the requested operation before generic words such as “image” or “text”.
         // A sentence suggests a tool only. Numbers never apply measurements or edits.
         const pointColour=(!!byId('focus-hex')&&/^(?:换颜色|改颜色|改色|换色|修改颜色|changecolou?r)$/.test(term))||/^(?:调整|设置|改|改变|修改|换|更换)?(?:样本点|散点|点|圆点)(?:的)?(?:颜色|色|配色)$|^(?:change)?(?:point|marker|dot)colou?r$/.test(term);
         const pointSize=/^(?:调大|调小|放大|缩小|调整|设置|改变|修改)?(?:样本点|散点|圆点|点)(?:的)?(?:大小|尺寸)?$|^(?:pointsize|largerpoints|smallerpoints)$/.test(term)&&term!=='点'&&term!=='散点';
         function intent(value){
           if(pointColour)return 'marks';
+          if(/^(?:(?:用)?(?:同一份|同一|相同|当前|这份)数据)?(?:换|更换|切换|改|改变|修改)(?:图表类型|图表|图形|图型|图|图的类型)$|^(?:change|switch)charttype$/.test(value))return context.chart?'chart-variants':'discovery';
+          if(/^(?:统计|显著性|显著|差异)(?:学)?(?:显著性)?星号$|^(?:statistical|significance)stars?$/.test(value))return 'stat-annotation';
           if(/(?:显著性|差异|统计|比较|星号)(?:标注)?(?:横线|连线|括号|横杠)|(?:significance|statistical|comparison)(?:bar|line|bracket)s?|^p值(?:显示|保留|小数)/.test(value))return 'stat-annotation';
           if(/^(统一颜色|统一配色|改变配色|统一组别颜色)$/.test(value)&&context.chart)return 'palette';
           if(/^(更改组名|修改组名|更换组名|改组名|重命名组别)$/.test(value))return context.chart?'data-table':'discovery';
@@ -574,6 +577,7 @@ const StudioExperienceTools=(()=>{
         const tokens=q.split(/[\s\u3400-\u9fff]+/);
         const related=w=>w.length>1&&(/^[a-z0-9]+$/.test(w)?tokens.includes(w):q.includes(w));
         const score=a=>{
+          if(a.id==='download-metrics'&&!/(?:下载|验收|downloads?|metrics|^qa$)/.test(term))return 0;
           if(destination===a.id)return 150;
           const exact=[a.zh,a.en,...(aliases[a.id]||[])].some(v=>normalize(v)===term);
           const label=(a.zh+' '+a.en).toLowerCase(),text=label+' '+a.terms.toLowerCase();
@@ -588,7 +592,7 @@ const StudioExperienceTools=(()=>{
         if(preferred)matches.unshift(preferred);
         // Bind requests to a preview, never to a download or a destructive edit.
         if(!pinning&&q){
-          const width=term.match(/^(?:(?:把|将)?(?:整张图|整图|组图|图|figure)?(?:导出|输出|保存|export)?(?:宽度|宽|图宽|width)?(?:改成|改为|设为|设置为|调到|调成|设置|为|到|to|=|:)?)(\d{1,4}(?:\.\d{1,4})?)(mm|毫米|cm|厘米)$/);
+          const width=term.match(/^(?:(?:把|将)?(?:整张图|整图|组图|图|figure)?(?:导出|输出|保存|export)?(?:单栏|双栏|singlecolumn|doublecolumn)?(?:宽度|宽|图宽|width)?(?:改成|改为|设为|设置为|调到|调成|设置|为|到|to|=|:)?)(\d{1,4}(?:\.\d{1,4})?)(mm|毫米|cm|厘米)$/);
           const mm=width&&Number((Number(width[1])*(/cm|厘米/.test(width[2])?10:1)).toFixed(4));
           if(host.previewWidth&&mm>=1&&mm<=2000){
             matches.unshift({id:'preview-width',category:'export',dialogOnly:true,
@@ -619,9 +623,8 @@ const StudioExperienceTools=(()=>{
             }
           }
           if(context.chart&&host.previewVariant){
-            const type=term.replace(/^(?:改成|换成|改为|换为|更换为|画|做|切换成|切换为|预览|changeto|switchto|preview)/,'');
             const candidates=[
-              [/^(箱线图?|箱形图|箱须图|盒须图|boxplot|boxandwhiskerplot)$/,['box_raw_points','compare_box_points','compare_box']],
+              [/^(箱线图?|箱形图|箱型图|箱须图|盒须图|boxplot|boxandwhiskerplot)$/,['box_raw_points','compare_box_points','compare_box']],
               [/^(小提琴图?|violinplot)$/,['violin_raw_points','compare_violin']],
               [/^(柱状图|柱形图|条形图|barplot|barchart)$/,['bar_raw_points','compare_bar_points']],
               [/^(雨云图|raincloudplot)$/,['raincloud','compare_raincloud']],

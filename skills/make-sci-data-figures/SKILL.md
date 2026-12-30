@@ -30,6 +30,8 @@ python sci_figures.py discover data.xlsx --sheet 0 --context research-context.js
 
 For a person running the CLI, omit `--json` to see only the next decisions, eligible views and preview path. Keep `--json` for automation. The full trace may contain source rows. Keep it local.
 
+When views render, open `figure-discovery.project.json` in Studio or pass it to `project-ops` and `replay`. Use `figure-discovery.html` for preview and `discovery.json` for the decision report. Add `--link-views` to `--out` only for views that should share future edits. The command links matching tables from this import and leaves different projections independent.
+
 For two independent groups, confirm the contrast once. Put the reference label in `reference_group` for discovery and first in `--order` for `route`. Check that the estimate reads comparison minus reference. A suggested reference is unverified. Preserve the confirmed direction when rows move.
 
 For group comparisons, use `--outcome-type continuous` only for verified measurements. Whole numbers such as `1`, `1.0` and `1e0` carry the same information. Confirm the measurement scale even when a spreadsheet supplies decimals. When only 0/1 values occur, check the column and coding before proceeding. Never relabel binary, ordinal or count outcomes to obtain a continuous recipe. Use suitable analysis results instead. Treat a null `argv` or an empty candidate list as a stop even when the review returns exit code 0.
