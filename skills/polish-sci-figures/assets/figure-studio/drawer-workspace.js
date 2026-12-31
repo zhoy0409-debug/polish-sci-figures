@@ -227,16 +227,18 @@ const StudioDrawerWorkspace=(()=>{
       menu.id='drawerQuickMenu';more.setAttribute('aria-controls',menu.id);more.setAttribute('aria-expanded','false');menu.setAttribute('role','group');overflow.append(more,menu);quickBar.insertBefore(overflow,view);overflow.hidden=true;
       const secondary=[node('quickImportFiles'),node('quickSwapImage'),node('boxSelect'),node('contextColorAction'),node('contextImageActions'),node('quickAlignmentToggle')?.closest('.quick-tool-group'),quickBar.querySelector('.quick-object-group'),node('quickDelete')].filter(Boolean).map(n=>{const marker=doc.createComment('toolbar '+n.id);n.before(marker);return{n,marker};});
       function setMore(open){quickBar.classList.toggle('drawer-more-open',open);more.setAttribute('aria-expanded',String(open));if(open){const r=more.getBoundingClientRect(),width=Math.min(240,win.innerWidth-24),top=r.bottom+6;menu.style.width=width+'px';menu.style.left=Math.max(12,Math.min(r.left,win.innerWidth-width-12))+'px';menu.style.top=top+'px';menu.style.maxHeight=Math.max(80,win.innerHeight-top-12)+'px';}}
-      let compact=null,roomy=null,showImport=null,showSwap=null,viewInMenu=null;
+      let compact=null,roomy=null,showImport=null,showSwap=null,viewInMenu=null,fittedAt=null;
       // Keep import and box selection visible when they fit. Move original
       // controls, so their handlers and keyboard behaviour stay identical.
       function reflowQuick(){
         const width=quickBar.clientWidth,editingType=['text','multiple'].includes(quickBar.dataset.selectionKind);
-        const next=width<(editingType?1400:1200),room=width>=(editingType?960:830);
+        const next=width<(editingType?1400:1200),room=width>=(editingType?1024:830);
         const small=win.innerWidth<=750,directImport=small?!editingType:width>=(editingType?720:390);
         const directSwap=small?!editingType:width>=(editingType?790:460);
         const compactView=small||(editingType&&width<530);
-        if(next===compact&&room===roomy&&directImport===showImport&&directSwap===showSwap&&compactView===viewInMenu)return;
+        if(next===compact&&room===roomy&&directImport===showImport&&directSwap===showSwap&&compactView===viewInMenu&&
+           (fittedAt===null||width<=fittedAt))return;
+        fittedAt=null;
         showSwap=directSwap;viewInMenu=compactView;
         compact=next;roomy=room;showImport=directImport;setMore(false);overflow.hidden=!compact;
         quickBar.classList.toggle('drawer-quick-compact',compact);
@@ -247,7 +249,22 @@ const StudioDrawerWorkspace=(()=>{
         // Small screens already have a dedicated Fit button above the canvas.
         if(viewInMenu)menu.append(view);else if(view.parentElement!==quickBar)quickBar.append(view);
       }
-      const quickObserver=typeof win.ResizeObserver==='function'?new win.ResizeObserver(reflowQuick):null;quickObserver?.observe(quickBar);win.addEventListener('resize',reflowQuick);win.requestAnimationFrame?.(reflowQuick);
+      // A translated label or a wider dimension readout can still wrap the
+      // toolbar. Keep text controls and Replace in place, moving Box select first.
+      function fitQuickRow(){
+        if(!compact||win.innerWidth<=750||quickBar.clientHeight<=48)return;
+        for(const id of ['boxSelect','quickImportFiles','quickSwapImage','drawerViewControls']){
+          const control=node(id);
+          if(control?.parentElement!==quickBar||control.hidden)continue;
+          fittedAt=quickBar.clientWidth;menu.append(control);
+          if(quickBar.clientHeight<=48)break;
+        }
+      }
+      const quickObserver=typeof win.ResizeObserver==='function'?new win.ResizeObserver(()=>{
+        reflowQuick();
+        if(compact&&win.innerWidth>750&&quickBar.clientHeight>48)win.requestAnimationFrame(fitQuickRow);
+      }):null;
+      quickObserver?.observe(quickBar);win.addEventListener('resize',reflowQuick);win.requestAnimationFrame?.(reflowQuick);
       quickKindObserver=new win.MutationObserver(reflowQuick);
       quickKindObserver.observe(quickBar,{attributes:true,attributeFilter:['data-selection-kind']});
       doc.addEventListener('pointerdown',e=>{if(!overflow.contains(e.target))setMore(false);});
