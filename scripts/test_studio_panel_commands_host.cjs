@@ -53,10 +53,13 @@ test('actual compact-layout cache stays immutable when repeated layout calls app
 test('right-clicking aligned panel B opens its own real export action instead of logical cell A',()=>{
   const start=initial();start.panels['panel-1'].frameOffset={x:-212,y:0};const f=create({initial:start});try{
     const doc=f.doc,root=doc.querySelector('#artboard > svg'),l=f.ctx.layout(),target=root.querySelector('[data-panel="panel-1"] [data-key="e1"]');root.getBoundingClientRect=()=>({left:0,top:0,width:l.width,height:l.height});
-    const parsed=new f.dom.window.DOMParser().parseFromString(fs.readFileSync(directory+'/studio.html','utf8'),'text/html');doc.body.append(doc.importNode(parsed.getElementById('insertMenu'),true));if(!doc.getElementById('contextActions')){const actions=doc.createElement('div');actions.id='contextActions';doc.getElementById('insertMenu').append(actions);}let exported=null;
+    const parsed=new f.dom.window.DOMParser().parseFromString(fs.readFileSync(directory+'/studio.html','utf8'),'text/html');doc.body.append(doc.importNode(parsed.getElementById('insertMenu'),true));if(!doc.getElementById('contextActions')){const actions=doc.createElement('div');actions.id='contextActions';doc.getElementById('insertMenu').append(actions);}let exported=null,replaced=null;f.ctx.chooseImage=id=>{replaced=id;};
     Object.assign(f.ctx,{svg:root,l,canvasObjectTarget:node=>node.closest('[data-key]'),isVisibleObject:()=>true,trackCanvasClipboardCell(){},canvasClipboardSelection:()=>({reason:'No clipboard in this fixture'}),canvasClipboardBusy:false,canvasClipboard:null,canvasCopyPending:null,pasteCanvasClipboard(){throw Error('Disabled unrelated paste action must not run');},insetSelection:()=>({}),exportBusy:false,openImageExport:id=>{exported=id;},showPane(){},scaleSelection:()=>null});
-    vm.runInContext(extract('    const destination=e=>','    svg.addEventListener?.')+extract('    svg.oncontextmenu=e=>','    let hoverSlot=null;')+extract('  let insertionCell=null;','  $(\'insertCount\').oninput='),f.ctx);
+    vm.runInContext(extract('  function replacementBlocker(','  function currentSwapBlocker(')+extract('    const destination=e=>','    svg.addEventListener?.')+extract('    svg.oncontextmenu=e=>','    let hoverSlot=null;')+extract('  let insertionCell=null;','  $(\'insertCount\').oninput='),f.ctx);
     root.oncontextmenu({target,clientX:50,clientY:40,preventDefault(){}});assert.equal(f.ctx.selectedPanel,'panel-1');const save=[...doc.querySelectorAll('#contextActions button')].find(button=>button.textContent==='单图另存为…');assert.ok(save);save.click();assert.equal(exported,'panel-1');assert.equal(f.stats().commits,0);
+    root.oncontextmenu({target,clientX:50,clientY:40,preventDefault(){}});
+    const replace=[...doc.querySelectorAll('#contextActions button')].find(button=>button.textContent==='替换当前小图…');
+    assert.ok(replace);f.ctx.selectedPanel='panel-0';replace.click();assert.equal(replaced,'panel-1');assert.equal(f.stats().commits,0);
   }finally{f.close();}
 });
 test('explicit moves clear a moved panel offset, a swapped peer offset and the same logical slot offset',()=>{

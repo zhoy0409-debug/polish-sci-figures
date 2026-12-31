@@ -153,6 +153,7 @@ body.studio-drawers>header{min-height:50px;padding-block:6px}
 .studio-drawer-shell .canvas-quickbar>.quick-tool-group:empty{display:none}
 .studio-drawer-shell .canvas-quickbar .quick-selection-status{display:none}
 .studio-drawer-shell .canvas-quickbar #quickImportFiles{order:-3;border-color:var(--fs-stroke-subtle);font-weight:500}
+.studio-drawer-shell .canvas-quickbar #quickSwapImage{order:-3}
 .studio-drawer-shell .canvas-quickbar #boxSelect{order:-2}
 .studio-drawer-shell .canvas-quickbar .quick-format-group{order:0;padding-left:8px;border-left:1px solid var(--fs-stroke-subtle)}
 .studio-drawer-shell .canvas-quickbar .quick-object-group{order:2}
@@ -229,12 +230,22 @@ body.studio-drawers>header .toolbar{width:100%;max-width:100%;flex-wrap:wrap;jus
 
 /* Compact commands retain their original controls; only limited toolbar space
    changes which shortcuts are shown. Parameter drawers keep their one home. */
-@media(min-width:751px){
+.canvas-tools #quickSwapImage:not([hidden]){display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.canvas-tools #quickSwapImage svg{flex:none;color:var(--fs-accent-text)}
  .drawer-quick-overflow{position:relative;order:6;flex:none}
  .drawer-quick-menu{display:none;position:fixed;width:240px;max-width:calc(100vw - 24px);max-height:60vh;overflow:auto;z-index:30;padding:8px;background:var(--fs-surface-raised);border:1px solid var(--fs-stroke-default);border-radius:var(--fs-radius-lg);box-shadow:var(--fs-shadow-dialog)}
  .drawer-more-open .drawer-quick-menu{display:grid;gap:8px}
  .drawer-quick-menu>.quick-tool-group{display:flex;flex-wrap:wrap;height:auto;gap:4px;border:0;padding:0}
  .drawer-quick-menu>button{width:100%;text-align:left}
+.drawer-quick-menu .drawer-view-controls{display:grid;gap:6px;min-width:0;margin:0}
+.drawer-quick-menu #dimensions{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:750px){
+  .drawer-quick-menu{z-index:60;overscroll-behavior:contain}
+  .drawer-quick-menu button{white-space:normal}
+  .canvas-quickbar .drawer-quick-overflow{order:-1}
+  .canvas-tools .canvasbar>#quickImportFiles,.canvas-tools .canvasbar>#quickSwapImage{order:-2}
+}
+@media(min-width:751px){
  .studio-drawer-shell .canvas-quickbar.drawer-quick-compact>.quick-format-group{border:0;padding:0}
  .studio-drawer-shell .canvas-quickbar.drawer-quick-compact .drawer-view-controls{gap:4px}
  .drawer-focus-canvas{font-size:var(--fs-font-xs);white-space:nowrap}

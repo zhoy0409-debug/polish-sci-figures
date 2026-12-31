@@ -22,6 +22,8 @@ function fixture(){
     stageDataText(text,delimiter){assert.equal(ctx.layoutMode,false);assert.equal(ctx.boxSelect,false);assert.equal(ctx.selected.length,0);assert.equal(ctx.elementSelections.length,0);const rows=helpers.parseDelimited(text,delimiter,true);staged.push({id:ctx.selectedPanel,rows});ctx.dataDrafts[ctx.selectedPanel]=rows;},
     engineFetch:async(url,options)=>{const body=JSON.parse(options.body);requests.push(body);if(body.action==='inspect')return {ok:true,json:async()=>({pdf:{pageCount:1}})};if(body.action==='page')return {ok:true,json:async()=>({pdf:{svg,widthPt:100,heightPt:80,pageCount:1,pageIndex:0,editable:{texts:1,paths:0,images:0},warnings:[]}})};return {ok:true,json:async()=>({panel:{name:'Data',recipe:body.recipe,table:{rows:body.rows},analysis:{},variants:[{name:'compare',svg,width:100,height:80,viewBox:[0,0,100,80]}]}})};}
   };
+  ctx.StudioI18n.panelName=p=>p.name;
+  Object.assign(ctx,{StudioPanelCommands:require(path.join(base,'panel-commands.js')),selectedEmptyCell:null,selectedLabelIds:()=>[]});
   // A background render now snapshots the same caches as the other asset transactions.
   Object.assign(ctx,{baseSvg:{},editableSourceCache:null,compactLayoutCache:new WeakMap(),compactMetricCache:null});
   vm.createContext(ctx);
@@ -53,6 +55,109 @@ await test('drop on an occupied cell adds a new panel while an explicit replace 
  const event=new f.w.Event('drop',{bubbles:true,cancelable:true});Object.defineProperty(event,'dataTransfer',{value:{types:['Files'],files:[file('dropped.svg')]}});
  c.droppedFiles(event,{row:0,col:0},original);event.dataTransfer.files=[];await until(()=>c.state().order.length===2);await tick();assert.equal(c.panel(original).name,'original.svg');assert.ok(c.state().order.includes(original));
  await c.importFiles([file('replace.svg'),file('append.svg')],{oldId:original,projectId:c.project.id,history:c.history});assert.equal(c.state().order.length,3);assert.ok(!c.state().order.includes(original));assert.ok(event.defaultPrevented);f.close();
+});
+for(const skip of ['unreadable SVG','cancelled PDF'])await test('keep the original panel after a skipped first file ('+skip+') and append the next image',async()=>{
+ const f=fixture(),c=f.ctx;
+ try{
+  await c.importFiles([file('A.svg'),file('B.svg')]);
+  const before=copy(c.state()),index=c.history.index,oldId=before.order[1];
+  const first=skip==='unreadable SVG'?file('broken.svg','<svg/>'):new f.w.File(['%PDF-synthetic'],'first.pdf',{type:'application/pdf'});
+  const pending=c.importFiles([first,file('append.svg')],{oldId,projectId:c.project.id,history:c.history});
+  if(skip==='cancelled PDF'){
+   const dialog=c.$('pdfImportDialog');await until(()=>dialog.open);dialog.close();
+  }
+  await pending;
+  assert.deepEqual(c.state().order.map(id=>c.panel(id).name),['A.svg','B.svg','append.svg']);
+  assert.deepEqual(c.state().order.slice(0,2),before.order);
+  assert.deepEqual(c.state().grid.places[oldId],before.grid.places[oldId]);
+  assert.equal(c.history.index,index+1);c.history.undo();assert.deepEqual(c.state(),before);
+ }finally{f.close();}
+});
+await test('a rejected replacement commit restores the project, active selection and original asset',async()=>{
+ const f=fixture(),c=f.ctx;
+ try{
+  await c.importFiles([file('A.svg'),file('B.svg')]);
+  const project=c.project,oldId=c.selectedPanel,history=copy(c.history.toJSON());
+  c.commit=()=>false;
+  await c.importFiles([file('reject.svg')],{oldId,projectId:project.id,history:c.history});
+  assert.equal(c.project,project);assert.equal(c.selectedPanel,oldId);
+  assert.deepEqual(copy(c.history.toJSON()),history);
+  assert.match(f.messages.at(-1),/已保留原图/);
+ }finally{f.close();}
+});
+for(const timing of ['before choosing','while decoding'])await test('explicit replacement respects content locked '+timing,async()=>{
+ const f=fixture(),c=f.ctx;
+ try{
+  await c.importFiles([file('A.svg'),file('B.svg')]);
+  const id=c.selectedPanel,picker=c.$('imageFile'),owner=c.project;
+  let opened=0,release,pending;picker.click=()=>{opened++;};
+  if(timing==='while decoding'){
+   c.$('importImage').click();assert.equal(opened,1);
+   const late={...file('late.svg'),text:()=>new Promise(resolve=>{release=resolve;})};
+   Object.defineProperty(picker,'files',{value:[late]});pending=picker.onchange();await until(()=>release);
+  }
+  const next=copy(c.state());next.panels[id].lockedElements={0:['e1']};c.history.commit(next);
+  assert.equal(c.StudioPanelCommands.lockedReason(c.state(),id),'content-locked');
+  const history=copy(c.history.toJSON()),messages=f.messages.length;
+  if(pending){release(svg);await pending;}
+  else{c.$('importImage').click();assert.equal(opened,0);}
+  assert.ok(f.messages.length>messages,'the lock must be reported to the user');assert.equal(c.project,owner);
+  assert.equal(c.selectedPanel,id);assert.deepEqual(copy(c.history.toJSON()),history);
+ }finally{f.close();}
+});
+await test('swap requires a single selected panel and cancelling restores the normal batch and table picker',async()=>{
+ const f=fixture(),c=f.ctx,picker=c.$('imageFile'),quick=c.$('quickSwapImage'),opened=[];
+ try{
+  const normal=picker.accept;picker.click=()=>opened.push({multiple:picker.multiple,accept:picker.accept});
+  await c.importFiles([file('A.svg'),file('B.svg')]);
+  const state=copy(c.state());state.grid.rows++;c.history.commit(state);
+  const history=copy(c.history.toJSON()),id=c.selectedPanel;
+  c.panelSelection=[...state.order];c.syncSwapButton();assert.equal(quick.disabled,true);c.$('importImage').click();
+  c.panelSelection=[];c.selectedEmptyCell={row:2,col:0};c.syncSwapButton();assert.ok(quick.hidden||quick.disabled);c.$('importImage').click();
+  assert.equal(opened.length,0);
+  c.selectedEmptyCell=null;c.panelSelection=[id];c.syncSwapButton();
+  assert.ok(!quick.hidden&&!quick.disabled);quick.click();assert.equal(opened.length,1);
+  assert.equal(opened[0].multiple,false);assert.match(opened[0].accept,/image\/png/);assert.match(opened[0].accept,/\.pdf/);
+  assert.doesNotMatch(opened[0].accept,/json|csv|tsv|xlsx|spreadsheet|tab-separated/i);
+  picker.dispatchEvent(new f.w.Event('cancel'));
+  assert.equal(picker.multiple,true);assert.equal(picker.accept,normal);
+  assert.deepEqual(copy(c.history.toJSON()),history);
+  c.$('importFiles').click();assert.deepEqual(opened[1],{multiple:true,accept:normal});
+  for(const ext of ['.xlsx','.csv','.tsv','.json'])assert.ok(opened[1].accept.includes(ext));
+  Object.defineProperty(picker,'files',{value:[file('C.svg'),file('D.svg')]});await picker.onchange();
+  assert.deepEqual(c.state().order.map(k=>c.panel(k).name),['A.svg','B.svg','C.svg','D.svg']);
+ }finally{f.close();}
+});
+await test('a swap picker cannot submit multiple files or discard unapplied data',async()=>{
+ const f=fixture(),c=f.ctx,picker=c.$('imageFile');let opened=0;
+ try{
+  await c.importFiles([file('original.svg')]);
+  const id=c.selectedPanel,owner=c.project,history=copy(c.history.toJSON());
+  picker.click=()=>{opened++;};c.$('importImage').click();assert.equal(opened,1);
+  Object.defineProperty(picker,'files',{value:[file('wrong.svg'),file('extra.svg')]});
+  const messages=f.messages.length;await picker.onchange();assert.ok(f.messages.length>messages);
+  const draft=[['group','value'],['A','4']];c.dataDrafts[id]=copy(draft);
+  c.$('importImage').click();assert.equal(opened,1);assert.deepEqual(c.dataDrafts[id],draft);
+  assert.equal(c.project,owner);assert.deepEqual(copy(c.history.toJSON()),history);
+ }finally{f.close();}
+});
+await test('explicit image replacement rejects projects and tables before dispatch, including mixed batches',async()=>{
+ const f=fixture(),c=f.ctx;
+ try{
+  await c.importFiles([file('original.svg')]);
+  const project=c.project,history=c.history,oldId=c.selectedPanel,before=copy(history.toJSON());
+  let reads=0,dispatches=0;
+  c.routeTableInput=c.openQueuedDataImport=c.openProjectFile=async()=>{dispatches++;return false;};
+  for(const name of ['other.json','data.XLSX','data.csv','data.tsv']){
+   const bad={...file(name),text:async()=>{reads++;return '';}};
+   for(const files of [[bad],[file('unexpected.svg'),bad]]){
+    await assert.rejects(c.importFiles(files,{oldId,projectId:project.id,history}),e=>e.name==='Error'&&Boolean(e.message));
+    assert.equal(c.project,project);assert.equal(c.history,history);assert.equal(c.selectedPanel,oldId);
+    assert.deepEqual(copy(history.toJSON()),before);assert.equal(dispatches,0);assert.equal(reads,0);
+   }
+  }
+  assert.equal(f.staged.length,0);assert.equal(f.requests.length,0);
+ }finally{f.close();}
 });
 await test('protected OS transfer detection does not inspect inaccessible file contents during dragover',async()=>{
  const f=fixture(),c=f.ctx;let reads=0;const transfer={types:[],files:[],items:[{kind:'file',type:'application/pdf',getAsFile(){reads++;return file('study.pdf');}}]};

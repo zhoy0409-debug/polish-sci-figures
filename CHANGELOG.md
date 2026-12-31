@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.22.0 — Figure Studio 0.18.0
+
+- Select one panel and replace it in place with an image or PDF from the toolbar. Check both filenames after the change and undo to restore the original.
+- Cancelling, unreadable files and failed replacements leave the original intact. Locked panels remain protected. Use Import files for multiple files, tables and projects.
+- The context menu targets the panel under the pointer. Compact menus and toolbar controls fit smaller screens.
+- Dragging dense figures skips unnecessary axis checks on unrelated elements while preserving checks on axes and anchored marks.
+
 ## v1.21.0 — Figure Studio 0.17.0
 
 - Import Excel, CSV or TSV on the blank canvas, or paste cells with headers. Expand study design settings when needed. Restore the previous source after a failed replacement.

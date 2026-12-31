@@ -225,22 +225,27 @@ const StudioDrawerWorkspace=(()=>{
       // no object tree reads or extra controls enter the selection hot path.
       const overflow=el('div','drawer-quick-overflow'),more=button('drawerQuickMore','更多','More',()=>setMore(!quickBar.classList.contains('drawer-more-open'))),menu=el('div','drawer-quick-menu');
       menu.id='drawerQuickMenu';more.setAttribute('aria-controls',menu.id);more.setAttribute('aria-expanded','false');menu.setAttribute('role','group');overflow.append(more,menu);quickBar.insertBefore(overflow,view);overflow.hidden=true;
-      const secondary=[node('quickImportFiles'),node('boxSelect'),node('contextColorAction'),node('contextImageActions'),node('quickAlignmentToggle')?.closest('.quick-tool-group'),quickBar.querySelector('.quick-object-group'),node('quickDelete')].filter(Boolean).map(n=>{const marker=doc.createComment('toolbar '+n.id);n.before(marker);return{n,marker};});
+      const secondary=[node('quickImportFiles'),node('quickSwapImage'),node('boxSelect'),node('contextColorAction'),node('contextImageActions'),node('quickAlignmentToggle')?.closest('.quick-tool-group'),quickBar.querySelector('.quick-object-group'),node('quickDelete')].filter(Boolean).map(n=>{const marker=doc.createComment('toolbar '+n.id);n.before(marker);return{n,marker};});
       function setMore(open){quickBar.classList.toggle('drawer-more-open',open);more.setAttribute('aria-expanded',String(open));if(open){const r=more.getBoundingClientRect(),width=Math.min(240,win.innerWidth-24),top=r.bottom+6;menu.style.width=width+'px';menu.style.left=Math.max(12,Math.min(r.left,win.innerWidth-width-12))+'px';menu.style.top=top+'px';menu.style.maxHeight=Math.max(80,win.innerHeight-top-12)+'px';}}
-      let compact=null,roomy=null,showImport=null;
+      let compact=null,roomy=null,showImport=null,showSwap=null,viewInMenu=null;
       // Keep import and box selection visible when they fit. Move original
       // controls, so their handlers and keyboard behaviour stay identical.
       function reflowQuick(){
-        const width=quickBar.clientWidth,next=width<1200,room=width>=830;
-        const editingType=['text','multiple'].includes(quickBar.dataset.selectionKind);
-        const directImport=width>=(editingType?720:390);
-        if(next===compact&&room===roomy&&directImport===showImport)return;
+        const width=quickBar.clientWidth,editingType=['text','multiple'].includes(quickBar.dataset.selectionKind);
+        const next=width<(editingType?1400:1200),room=width>=(editingType?960:830);
+        const small=win.innerWidth<=750,directImport=small?!editingType:width>=(editingType?720:390);
+        const directSwap=small?!editingType:width>=(editingType?790:460);
+        const compactView=small||(editingType&&width<530);
+        if(next===compact&&room===roomy&&directImport===showImport&&directSwap===showSwap&&compactView===viewInMenu)return;
+        showSwap=directSwap;viewInMenu=compactView;
         compact=next;roomy=room;showImport=directImport;setMore(false);overflow.hidden=!compact;
         quickBar.classList.toggle('drawer-quick-compact',compact);
         for(const {n,marker}of secondary){
-          if(compact&&!(showImport&&n.id==='quickImportFiles')&&!(roomy&&n.id==='boxSelect'))menu.append(n);
+          if(compact&&!(showImport&&n.id==='quickImportFiles')&&!(showSwap&&n.id==='quickSwapImage')&&!(roomy&&n.id==='boxSelect'))menu.append(n);
           else marker.after(n);
         }
+        // Small screens already have a dedicated Fit button above the canvas.
+        if(viewInMenu)menu.append(view);else if(view.parentElement!==quickBar)quickBar.append(view);
       }
       const quickObserver=typeof win.ResizeObserver==='function'?new win.ResizeObserver(reflowQuick):null;quickObserver?.observe(quickBar);win.addEventListener('resize',reflowQuick);win.requestAnimationFrame?.(reflowQuick);
       quickKindObserver=new win.MutationObserver(reflowQuick);
