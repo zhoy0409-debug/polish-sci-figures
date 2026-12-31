@@ -4614,6 +4614,7 @@ if (typeof document !== 'undefined') (async () => {
     const panelTargets=selectionCommandInfo().panels,editablePanels=panelTargets.filter(id=>!StudioPanelCommands.lockedReason(state(),id));
     // UI-only context, computed from the existing selection snapshot. No SVG
     // queries, geometry reads, history entries or automatic drawer navigation.
+    if(typeof syncSwapButton==='function')syncSwapButton();
     const toolbarKind=all.length>1?'multiple':text.length?'text':all[0]?.el.localName==='image'?'image':all.length?'shape':guide?'guide':panelTargets.length?'panel':'canvas';
     if($('canvasQuickToolbar').dataset.selectionKind!==toolbarKind)$('canvasQuickToolbar').dataset.selectionKind=toolbarKind;
     // Reuse the rendered selection. Never query the full SVG to build shortcuts.
@@ -5476,6 +5477,8 @@ if (typeof document !== 'undefined') (async () => {
       if(axisResizeState!==state()){axisResizeCache=new WeakMap();axisResizeState=state();}
       if(item.semantic?.axisPreview)return item.semantic.axisPreview.info;
       if(item.kind!=='element'||typeof StudioAxisEditing==='undefined')return null;
+      // Only line and path can be axis spines. Skip the panel scan for other shapes after a move.
+      if(item.el.localName!=='line'&&item.el.localName!=='path')return null;
       if(!axisResizeCache.has(item.el)){const root=item.el.closest('[data-panel]');let info=root?StudioAxisEditing.inspect(root,item.key,{controls:panel(item.id).variants[item.vi].axis_controls||panel(item.id).axis_controls}):null;const locked=state().panels[item.id].lockedElements?.[item.vi]||[];if(info?.supported&&info.relatedKeys.some(key=>locked.includes(key)))info={...info,supported:false,candidate:true,message:T('元素已锁定')};if(info?.candidate&&!info.supported)say(T(info.message));axisResizeCache.set(item.el,info);}
       return axisResizeCache.get(item.el);
     };
@@ -7420,7 +7423,50 @@ if (typeof document !== 'undefined') (async () => {
   $('importData').onclick=()=>{$('dataFile').value='';$('dataFile').click();};
   $('dataFile').onchange=guard(async()=>{const file=$('dataFile').files[0],projectId=project.id,id=selectedPanel;if(!file)return;if(/\.xlsx$/i.test(file.name))return refreshDataSource(file);if(file.size>2000000)throw Error(T('数据表不能超过 2 MB'));const text=await StudioDataSources.decode(file);if(project.id!==projectId||selectedPanel!==id||state().panels[id].locked)return;try{stageDataText(text,StudioDataSources.delimiter(text,file.name),file);}catch(e){$('dataPasteText').value=text;$('dataPasteStatus').textContent=T('无法读取表格：{0}',e.message);$('dataPasteDialog').showModal();}});
   let imageDestination=null;
-  function chooseImage(oldId,cell){if(fileImportSession)return say(T('请先完成或取消当前导入'));if(oldId&&state().panels[oldId].locked)return say(T('小图已锁定'));imageDestination={oldId,cell,projectId:project.id,history};$('imageFile').value='';$('imageFile').click();}
+  const importFileTypes=$('imageFile').accept;
+  function replacementBlocker(id){
+    if(!id||!state().order.includes(id))return T('目标已变化，请重新选择导入位置');
+    const lock=StudioPanelCommands.lockedReason(state(),id);
+    if(lock==='panel-locked')return T('小图已锁定');
+    if(lock)return T('小图内有锁定的内容，请先解锁再换图。');
+    if(dataDrafts[id])return T('请先应用或取消表格修改，再换图。');
+    return '';
+  }
+  function currentSwapBlocker(){
+    if(original)return T('请先退出原版对照。');
+    if(selectedEmptyCell||panelSelection.length>1||selectedLabelIds().length>1||
+       panelSelection.length===1&&panelSelection[0]!==selectedPanel||
+       state().order.length>1&&!panelSelection.length&&!contentSelection&&!selected.length&&!selectedPanelLabel)
+      return T('请先点选要替换的一张小图。');
+    return replacementBlocker(selectedPanel);
+  }
+  function syncSwapButton(){
+    const quick=$('quickSwapImage'),source=state().panels[selectedPanel]&&panel(selectedPanel);
+    const reason=fileImportSession?T('请先完成或取消当前导入'):currentSwapBlocker();
+    const title=reason||T('替换当前小图 · {0}',StudioI18n.panelName(source));
+    if(quick){
+      quick.hidden=!source||source.provenance==='blank-canvas'||!!selectedEmptyCell;
+      quick.disabled=!!reason;
+      if(quick.title!==title)quick.title=title;
+    }
+    const swap=$('importImage');
+    if(swap.title!==title)swap.title=title;
+  }
+  function chooseImage(oldId,cell){
+    if(fileImportSession)return say(T('请先完成或取消当前导入'));
+    const reason=oldId&&replacementBlocker(oldId);
+    if(reason)return say(reason);
+    imageDestination={oldId,cell,projectId:project.id,history};
+    const picker=$('imageFile');
+    picker.multiple=!oldId;
+    picker.accept=oldId?'image/png,image/jpeg,image/webp,.tif,.tiff,image/tiff,.svg,.pdf,application/pdf':importFileTypes;
+    picker.value='';picker.click();
+  }
+  function resetImagePicker(){
+    imageDestination=null;
+    const picker=$('imageFile');
+    picker.value='';picker.multiple=true;picker.accept=importFileTypes;
+  }
   let facetSplitRequest=0,facetSplitBusy=false;
   function facetSplitInfo(source=panel(selectedPanel)){
     if(source.recipe?.family!=='gallery'||source.recipe?.parameters?.view!=='compare_facet_boxes'||!Array.isArray(source.table?.rows))return null;
@@ -7541,7 +7587,12 @@ if (typeof document !== 'undefined') (async () => {
   function axisDraftBindings(){return {project,history,stateValue:state(),selectedPanel,selected,panelSelection,elementSelections,templateCache,baseOwner:baseSvg.owner,baseBindings:baseSvg.bindings,editableSourceCache,compactLayoutCache,compactMetricCache};}
   function axisDraftCaches(){templateCache=new Map();baseSvg.owner=null;baseSvg.bindings=new Map();editableSourceCache=null;compactLayoutCache=new WeakMap();compactMetricCache=null;}
   function restoreAxisDraftBindings(saved){({project,history,selectedPanel,selected,panelSelection,elementSelections,templateCache,editableSourceCache,compactLayoutCache,compactMetricCache}=saved);baseSvg.owner=saved.baseOwner;baseSvg.bindings=saved.baseBindings;}
-  $('importImage').onclick=()=>chooseImage(selectedPanel,null);
+  $('importImage').onclick=()=>{
+    const reason=currentSwapBlocker();
+    if(reason)return say(reason);
+    chooseImage(selectedPanel,null);
+  };
+  if($('quickSwapImage'))$('quickSwapImage').onclick=()=>$('importImage').click();
   let fileImportSession=null,fileImportDataRefresh=null,fileImportDataTimer=null;
   function resumeImportedDataRefresh(){
     const task=fileImportDataRefresh;if(!task)return false;
@@ -7597,11 +7648,12 @@ if (typeof document !== 'undefined') (async () => {
     return true;
   }
   function fileImportCurrent(session){return fileImportSession===session&&!session.cancelled&&project.id===session.projectId&&history===session.history;}
-  function paintFileImportStatus(message){if($('importQueueStatus'))$('importQueueStatus').textContent=message;if($('cancelFileImport'))$('cancelFileImport').hidden=!fileImportSession;for(const id of ['importFiles','quickImportFiles'])if($(id))$(id).disabled=!!fileImportSession;}
+  function paintFileImportStatus(message){if($('importQueueStatus'))$('importQueueStatus').textContent=message;if($('cancelFileImport'))$('cancelFileImport').hidden=!fileImportSession;for(const id of ['importFiles','quickImportFiles'])if($(id))$(id).disabled=!!fileImportSession;syncSwapButton();}
   function nextImportTarget(session,forceAppend=false){
     if(!fileImportCurrent(session))throw Error(T('目标已变化，请重新选择导入位置'));
     const base={projectId:session.projectId,history:session.history,session};
-    if(session.oldId&&!forceAppend){validateImportTarget({...base,oldId:session.oldId});return {...base,oldId:session.oldId,cell:null};}
+    // A failed or cancelled first file must never pass its replacement target to the next one.
+    if(session.index===1&&session.oldId&&!forceAppend){validateImportTarget({...base,oldId:session.oldId});return {...base,oldId:session.oldId,cell:null};}
     return {...base,...availableFigureImportTarget(session.cell)};
   }
   function availableFigureImportTarget(preferredCell=null){
@@ -7621,6 +7673,7 @@ if (typeof document !== 'undefined') (async () => {
     if(fileImportSession)return say(T('请先完成或取消当前导入'));
     files=Array.from(files||[]);if(!files.length)return;
     if(files.length>24)throw Error(T('每次最多导入 24 个文件'));
+    if(destination.oldId&&files.some(file=>/\.(json|csv|tsv|xlsx)$/i.test(file.name)))throw Error(T('换图只接受图片或 PDF。表格和工程请用“导入文件”。'));
     const projectFiles=files.filter(file=>/\.json$/i.test(file.name));
     if(projectFiles.length>1)throw Error(T('每次只能打开一个工程；图片和数据表可以批量导入'));
     if(projectFiles.length){if(!await openProjectFile(projectFiles[0],destination))return;const remaining=files.filter(file=>file!==projectFiles[0]);if(remaining.length)await importFiles(remaining);return;}
@@ -7628,6 +7681,7 @@ if (typeof document !== 'undefined') (async () => {
       if(destination.projectId&&destination.projectId!==project.id||destination.history&&destination.history!==history)throw Error(T('目标已变化，请重新选择导入位置'));
       return routeTableInput({file:files[0],selected:destination.dataPanelId||selectedPanel});
     }
+    const replacing=files.length===1&&destination.oldId&&panel(destination.oldId);
     const session={files,projectId:destination.projectId||project.id,history:destination.history||history,oldId:destination.oldId||null,cell:destination.cell||null,dataPanelId:destination.dataPanelId||selectedPanel,index:0,applied:0,errors:[],cancelled:false};fileImportSession=session;
     // Keep an in-flight data rerender from replacing destination IDs underneath the chooser.
     clearTimeout(dataTimer);clearTimeout(fileImportDataTimer);fileImportDataRefresh=null;dataSerial++;
@@ -7645,7 +7699,10 @@ if (typeof document !== 'undefined') (async () => {
       }
     }finally{
       if(fileImportSession===session)fileImportSession=null;
-      const summary=T('已导入 {0}/{1} 个文件；可逐项撤销',session.applied,files.length),message=(session.cancelled?T('已取消后续导入；已导入内容可逐项撤销')+' · ':'')+summary+(session.errors.length?' · '+session.errors.join(' · '):'');
+      let summary=T('已导入 {0}/{1} 个文件；可逐项撤销',session.applied,files.length);
+      if(replacing)summary=session.applied?T('已换图 · {0} → {1} · 可撤销',StudioI18n.panelName(replacing),files[0].name):T('未换图，已保留原图。');
+      else if(session.cancelled)summary=T('已取消后续导入；已导入内容可逐项撤销')+' · '+summary;
+      const message=summary+(session.errors.length?' · '+session.errors.join(' · '):'');
       if(session.intent)paintFileImportStatus('');
       else{paintFileImportStatus(message);say(message);}
       if(session.applied>1&&session.applied===files.length&&project.id===session.projectId&&history===session.history&&
@@ -7766,7 +7823,7 @@ if (typeof document !== 'undefined') (async () => {
   document.addEventListener('drop',event=>droppedFiles(event));
   let pdfImportSession=null;
   function pdfWarningText(code,message){const labels={page_appearance:'这一页使用了目前无法分别保真转换的颜色混合或透明效果，已保留为整页图片，内部细节暂不能单独编辑。这是转换能力的限制，不代表原 PDF 本身只有图片。',image_resolution:'拉伸的图片已按适合编辑的分辨率重新采样，以保持操作流畅。',font_substitution:'PDF 文字仍可编辑；使用本机可用字体，请在导出前核对字形。',text_spacing:'部分文字缺少原始字符间距，请核对这些文字的排版。',appearance_layer:'部分图层含暂不支持的 PDF 绘制效果，已保留为图片；这部分内部细节不能单独编辑，其他已识别对象仍可编辑。',image_only:'这一页只有图片内容。图片可移动、缩放；图片内部文字和图形不能单独编辑。',outlined_text:'未发现原生文字。已经转为轮廓的文字可以作为矢量形状调整，不能直接改字。'};return T(labels[code]||message);}
-  function validateImportTarget(target){if(project.id!==target.projectId||target.history&&history!==target.history||target.session&&!fileImportCurrent(target.session)||target.oldId&&!state().order.includes(target.oldId))throw Error(T('目标已变化，请重新选择导入位置'));if(target.oldId&&state().panels[target.oldId].locked)throw Error(T('小图已锁定'));}
+  function validateImportTarget(target){if(project.id!==target.projectId||target.history&&history!==target.history||target.session&&!fileImportCurrent(target.session)||target.oldId&&!state().order.includes(target.oldId))throw Error(T('目标已变化，请重新选择导入位置'));if(target.oldId){const reason=replacementBlocker(target.oldId);if(reason)throw Error(reason);}}
   function readFileDataUrl(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error(T('文件无法读取')));r.readAsDataURL(file);});}
   function pdfImportError(message){const messages={
     'This PDF page produces too much image data for interactive editing. Import a smaller page or reduce embedded image resolution.':'这一页转换后的图片数据过大，请导入较小范围，或降低内嵌图片的分辨率后重试。',
@@ -7805,8 +7862,8 @@ if (typeof document !== 'undefined') (async () => {
   $('pdfImportPage').onchange=previewPdfPage;
   $('closePdfImport').onclick=()=>$('pdfImportDialog').close();
   $('pdfImportDialog').addEventListener('close',()=>{const session=pdfImportSession;pdfImportSession=null;session?.done?.(session.applied);});
-  $('applyPdfImport').onclick=guard(()=>{const session=pdfImportSession,result=session?.result;if(!result)return;validateImportTarget(session.target);const width=result.widthPt,height=result.heightPt;if(!Number.isFinite(width)||!Number.isFinite(height)||Math.min(width,height)<=0||Math.max(width,height)>14400)throw Error(T('SVG 尺寸无效'));const pageName=session.file.name+(result.pageCount>1?' · '+T('第 {0} 页',result.pageIndex+1):'');installAsset({name:pageName,variants:[{name:'imported_pdf',svg:result.svg,width,height,viewBox:[0,0,width,height],size:'original',preserveAspect:true}],initialVariant:0,recipe:{source:session.file.name},analysis:{import:{format:'pdf',page:result.pageIndex+1,editable:result.editable,warnings:result.warnings||[],warningCodes:result.warningCodes||[],rasterizedObjects:result.rasterizedObjects||0}},table:null,provenance:'user-import'},session.target.oldId,session.target.cell,T('PDF 已导入；可撤销恢复原图'));session.applied=true;$('pdfImportDialog').close();activateImportedFigure();});
-  function activateImportedFigure(paneName='detail'){layoutMode=false;boxSelect=false;dragging=null;contentSelection=null;selected=[];elementSelections=[];selectedAnnotations=[];selectedPanelLabel=null;selectedAlignmentGuide=null;panelSelection=[selectedPanel];original=false;$('scope').value='panel';prepareTouchEditing();showPane(paneName,false);renderCanvas();}
+  $('applyPdfImport').onclick=guard(()=>{const session=pdfImportSession,result=session?.result;if(!result)return;validateImportTarget(session.target);const width=result.widthPt,height=result.heightPt;if(!Number.isFinite(width)||!Number.isFinite(height)||Math.min(width,height)<=0||Math.max(width,height)>14400)throw Error(T('SVG 尺寸无效'));const pageName=session.file.name+(result.pageCount>1?' · '+T('第 {0} 页',result.pageIndex+1):'');if(installAsset({name:pageName,variants:[{name:'imported_pdf',svg:result.svg,width,height,viewBox:[0,0,width,height],size:'original',preserveAspect:true}],initialVariant:0,recipe:{source:session.file.name},analysis:{import:{format:'pdf',page:result.pageIndex+1,editable:result.editable,warnings:result.warnings||[],warningCodes:result.warningCodes||[],rasterizedObjects:result.rasterizedObjects||0}},table:null,provenance:'user-import'},session.target.oldId,session.target.cell,T('PDF 已导入；可撤销恢复原图'),false,false,false,null,{rollbackOnFailure:true})===false)return;session.applied=true;$('pdfImportDialog').close();activateImportedFigure();});
+  function activateImportedFigure(paneName='detail'){selectedEmptyCell=null;layoutMode=false;boxSelect=false;dragging=null;contentSelection=null;selected=[];elementSelections=[];selectedAnnotations=[];selectedPanelLabel=null;selectedAlignmentGuide=null;panelSelection=[selectedPanel];original=false;$('scope').value='panel';prepareTouchEditing();showPane(paneName,false);renderCanvas();}
   function pickImportedImage(){
     if(!experienceTools?.workbench||experienceTools.guidingImport?.())return false;
     const matches=imageColorSources().filter(r=>r.panelId===selectedPanel);
@@ -7816,7 +7873,15 @@ if (typeof document !== 'undefined') (async () => {
     experienceTools.workbench.openCategory('image');renderCanvas();
     return true;
   }
-  $('imageFile').onchange=guard(async()=>{const files=[...$('imageFile').files],target=imageDestination;$('imageFile').value='';imageDestination=null;if(files.length&&target)await importFiles(files,target);});
+  // Only a replacement narrows the shared picker or holds a destructive target.
+  $('imageFile').oncancel=()=>{if(imageDestination?.oldId)resetImagePicker();};
+  $('imageFile').onchange=guard(async()=>{
+    const files=[...$('imageFile').files],target=imageDestination;
+    resetImagePicker();
+    if(!files.length||!target)return;
+    if(target.oldId&&files.length!==1)throw Error(T('换图一次只能选择一个文件。批量添加请用“导入文件”。'));
+    await importFiles(files,target);
+  });
   async function openScientificTiffImport(file,target,initial=null){
     if(typeof StudioScientificTiffUI==='undefined'||typeof StudioScientificTiff==='undefined')throw Error(professionalAxisText('当前版本尚未提供原生 TIFF 导入。','Native TIFF import is unavailable in this version.'));
     const label=professionalAxisText('已导入原生 TIFF 显示图；原文件保留，可撤销','Native TIFF display imported; original retained, undo available');
@@ -7860,7 +7925,7 @@ if (typeof document !== 'undefined') (async () => {
     if(file.name.toLowerCase().endsWith('.svg')){const raw=await file.text();if(/<!ENTITY/i.test(raw))throw Error(T('不支持 XML 实体'));await validateSvgImportFeatures(raw);const clean=sanitize(raw);contentInfo=classifySvgContent(clean);viewBox=(clean.getAttribute('viewBox')||'').trim().split(/[ ,]+/).map(Number);if(viewBox.length!==4||!viewBox.every(Number.isFinite)||viewBox[2]<=0||viewBox[3]<=0)throw Error(T('SVG 需要有效 viewBox'));width=360;height=360*viewBox[3]/viewBox[2];svg=new XMLSerializer().serializeToString(clean);}
     else{if(!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error(T('支持 PNG、JPEG、WebP、SVG 或 PDF'));const url=await readFileDataUrl(file);const img=new Image();await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error(T('图片无法解码')));img.src=url;});width=360;height=360*img.naturalHeight/img.naturalWidth;viewBox=[0,0,width,height];svg=`<svg xmlns="${NS}" width="${width}pt" height="${height}pt" viewBox="0 0 ${width} ${height}"><image width="${width}" height="${height}" href="${url}"/></svg>`;}
     if(!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0||Math.max(width,height)>14400)throw Error(T('SVG 尺寸无效'));
-    validateImportTarget(target);installAsset({name:file.name,variants:[{name:'imported_image',svg,width,height,viewBox,size:'original',preserveAspect:true}],initialVariant:0,recipe:{source:file.name},analysis:{},table:null,provenance:'user-import'},target.oldId,target.cell,T('图片已导入；可撤销恢复原图'));activateImportedFigure();if(!batch&&!(contentInfo.kind==='raster'&&!contentInfo.outlined&&contentInfo.image===1&&pickImportedImage()))showImportedContentNotice(contentInfo,experienceTools?.guidingImport());return true;
+    validateImportTarget(target);if(installAsset({name:file.name,variants:[{name:'imported_image',svg,width,height,viewBox,size:'original',preserveAspect:true}],initialVariant:0,recipe:{source:file.name},analysis:{},table:null,provenance:'user-import'},target.oldId,target.cell,T('图片已导入；可撤销恢复原图'),false,false,false,null,{rollbackOnFailure:true})===false)return false;activateImportedFigure();if(!batch&&!(contentInfo.kind==='raster'&&!contentInfo.outlined&&contentInfo.image===1&&pickImportedImage()))showImportedContentNotice(contentInfo,experienceTools?.guidingImport());return true;
   }
   let canvasClipboard=null,canvasClipboardBusy=false,canvasClipboardTarget=null,canvasCopyPending=null,canvasPasteSerial=0;
   function trackCanvasClipboardCell(cell,explicit=true){if(!explicit){canvasClipboardTarget=null;return;}if(cell&&Number.isInteger(cell.row)&&Number.isInteger(cell.col))canvasClipboardTarget={projectId:project.id,history,selectionPanel:selectedPanel,cell:{row:cell.row,col:cell.col}};}
@@ -8025,7 +8090,8 @@ if (typeof document !== 'undefined') (async () => {
       for(const [type,name]of [['text','插入文本'],['line','插入水平线'],['lineVertical','插入垂直线'],['bracket','插入比较括号'],['rect','插入矩形'],['ellipse','插入椭圆']])add(name,()=>insertOverlay(type,insertionCell));
       if(selectionGroups().length||selectedPanelLabel)add('删除所选元素',deleteSelectedObjects);
       if(selectedAnnotations.length){add('标注属性',()=>{showPane('annotation');renderOverlayProperties();});add('删除标注',()=>$('deleteOverlay').click());}
-      add(hasPanel?'替换当前小图…':'在此空格导入图片…',()=>chooseImage(hasPanel?selectedPanel:null,insertionCell),hasPanel&&state().panels[selectedPanel].locked);
+      const swapTarget=hasPanel?(contextPanelId||selectedPanel):null;
+      add(hasPanel?'替换当前小图…':'在此空格导入图片…',()=>chooseImage(swapTarget,insertionCell),hasPanel&&(original||!!replacementBlocker(swapTarget)));
       add('↶ 撤销',()=>$('undo').click(),$('undo').disabled);add('↷ 重做',()=>$('redo').click(),$('redo').disabled);
       if(hasPanel){const p=state().panels[selectedPanel],locked=p.locked||selected.some(k=>p.lockedElements?.[p.variant]?.includes(k));
         add('颜色与透明度…',()=>reveal('colorHex'),locked);

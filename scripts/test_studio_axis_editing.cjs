@@ -84,6 +84,32 @@ test('captured preview keeps the live spine and data nodes, restores, and does n
   gesture.restore(root);assert.equal(root.outerHTML,before);assert.equal(root.querySelector('[data-key="e1"]'),spine);
   api.apply(root,edit(record(0,20)));const second=api.capture(root,'e1');second.preview(root,record(0,15));assert.deepEqual(textFor(root),['15']);second.preview(root,record(0,10));assert.equal(generated(root).length,0);assert.throws(()=>second.planResize([1,0,0,.4,0,96]),/original axis/);
 });
+test('resize refresh skips non-axis shapes after moves and still protects axes and data points',()=>{
+  const source=require('node:fs').readFileSync(require.resolve('../skills/polish-sci-figures/assets/figure-studio/studio.js'),'utf8');
+  const start=source.indexOf('    let axisResizeCache='),end=source.indexOf('    zoomView.selectionResize=',start);
+  assert.ok(start>=0&&end>start);
+  for(const line of [true,false]){
+    const svg=fixture({line,axis:line?'x':'y'}),inspected=[];
+    svg.setAttribute('data-panel','p');
+    const rect=svg.ownerDocument.createElementNS(svg.namespaceURI,'rect');rect.setAttribute('data-key','e4');svg.append(rect);
+    let current={panels:{p:{}}};
+    const config=require('node:vm').runInNewContext(source.slice(start,end)+'\nselectionResize',{
+      svg,l:{},T:s=>s,say:()=>{},state:()=>current,panel:()=>({variants:[{}]}),dataAnchored:item=>item.anchored,
+      StudioSelectionResize:{create:options=>options},StudioAxisEditing:{inspect(root,key,options){inspected.push(key);return api.inspect(root,key,options);}}
+    });
+    const handles=(key,anchored=false)=>config.resizeHandles([{kind:'element',id:'p',vi:0,key,anchored,el:svg.querySelector('[data-key="'+key+'"]')}]);
+    for(let i=0;i<3;i++){
+      current={...current};
+      for(const key of ['e4','e3','e8'])assert.equal(handles(key),null);
+      assert.deepEqual(Array.from(handles('e4',true)),[]);
+    }
+    assert.deepEqual(inspected,[]);
+    assert.deepEqual(Array.from(handles('e1')),line?['e','w']:['n','s']);
+    current={panels:{p:{lockedElements:{0:['e1']}}}};
+    assert.deepEqual(Array.from(handles('e1')),[]);
+    assert.deepEqual(inspected,['e1','e1']);
+  }
+});
 test('production state/history and post-fit rendering preserve editable generated text and offsets',()=>{
   const fs=require('node:fs'),vm=require('node:vm'),studio=require('../skills/polish-sci-figures/assets/figure-studio/studio.js'),source=fs.readFileSync(require.resolve('../skills/polish-sci-figures/assets/figure-studio/studio.js'),'utf8'),project={panels:[{id:'p',variants:[{}]}]},initial={order:['p'],columns:1,gap:12,panels:{p:{variant:0,edits:{}}}},next=JSON.parse(JSON.stringify(initial));
   next.panels.p.edits={0:edit(record())};studio.validateState(next,project);const history=new studio.History(initial);history.commit(next);assert.deepEqual(history.undo(),initial);history.redo();assert.deepEqual(studio.History.restore(history.toJSON(),project,next).current,next);

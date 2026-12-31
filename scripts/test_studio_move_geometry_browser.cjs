@@ -13,5 +13,35 @@ try{
   const moved=await H.screenBox(target),saved=await H.save(p);assert.equal(saved.history.index,before.history.index+1);assert(Math.abs(moved.x-box.x)>10);near(await H.screenBox(other),unselected,'Unselected object');assert.deepEqual(saved.project.panels,before.project.panels);assert(await root.evaluate(n=>n.isConnected),'Supported translation keeps the root');
   await H.loadProject(p,saved);near(await H.screenBox(target),moved,'Canonical reopened '+id);assert.deepEqual((await H.save(p)).state,saved.state);await p.locator('#undo').click();assert.deepEqual((await H.save(p)).state,before.state);near(await H.screenBox(target),box,'Undo '+id);await H.loadProject(p,saved);report.cases.push({id,canonicalGeometry:true,oneUndo:true,sourceUnchanged:true});
  }
- assert.deepEqual(errors,[]);assert.deepEqual(remote,[]);report.passed=true;await p.screenshot({path:path.join(out,'transformed-objects.png')});
+ await p.screenshot({path:path.join(out,'transformed-objects.png')});
+ // Select the first panel (not the last import) and replace it through the
+ // visible toolbar. Check both the painted result and the saved grid placement.
+ await H.newProject(p,'SYNTHETIC panel placement');
+ const artwork=label=>`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120"><text x="18" y="60" font-family="Arial" font-size="18">${label}</text></svg>`;
+ const labelOnCanvas=label=>p.locator('#artboard svg[data-panel]').getByText(label,{exact:true}).first();
+ for(const label of ['Panel A','Panel B'])await H.loadSvg(p,artwork(label),label+'.svg');
+ await H.clickSvg(p,labelOnCanvas('Panel A'));
+ const swap=p.locator('#canvasQuickToolbar > #quickSwapImage');
+ await swap.waitFor();
+ assert.match(await swap.getAttribute('title'),/Panel A\.svg/);
+ const pair=await H.save(p),otherBox=await H.screenBox(labelOnCanvas('Panel B'));
+ const [picker]=await Promise.all([p.waitForEvent('filechooser'),swap.click()]);
+ assert.equal(picker.isMultiple(),false);
+ await picker.setFiles({name:'Replacement.svg',mimeType:'image/svg+xml',buffer:Buffer.from(artwork('Replacement'))});
+ await labelOnCanvas('Replacement').waitFor();
+ assert(await labelOnCanvas('Panel A').isHidden());
+ near(await H.screenBox(labelOnCanvas('Panel B')),otherBox,'Adjacent panel');
+ const changed=await H.save(p);
+ assert.equal(changed.history.index,pair.history.index+1);
+ assert.equal(changed.state.order.length,2);
+ assert.equal(changed.state.order[1],pair.state.order[1]);
+ assert.deepEqual(changed.state.grid.places[changed.state.order[0]],pair.state.grid.places[pair.state.order[0]]);
+ await p.screenshot({path:path.join(out,'replaced-panel.png')});
+ await p.locator('#undo').click();await labelOnCanvas('Panel A').waitFor();
+ const undone=await H.save(p);
+ assert.deepEqual(undone.state,pair.state);
+ const active=doc=>doc.state.order.map(id=>doc.project.panels.find(panel=>panel.id===id));
+ assert.deepEqual(active(undone),active(pair));
+ report.cases.push({id:'toolbar-panel-replacement',positionPreserved:true,oneUndo:true,sourceRestored:true});
+ assert.deepEqual(errors,[]);assert.deepEqual(remote,[]);report.passed=true;
 }catch(e){report.error=e.stack;await p.screenshot({path:path.join(out,'failure.png')});throw e;}finally{report.errors=errors;fs.writeFileSync(path.join(out,'result.json'),JSON.stringify(report,null,2));await context.close();await b.close();}console.log(JSON.stringify(report));})().catch(e=>{console.error(e);process.exitCode=1;});
