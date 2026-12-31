@@ -4,7 +4,7 @@ author: a
 
 # 从结果段到返修
 
-适用于 Figure Studio 0.16.0 与 Suite v1.20.0。可用[示例工程](../demo/first-figure/README.md)练习。五种画法展示同一批合成观测，不能视为独立验证。操作前保留一份完整工程。
+适用于 Figure Studio 0.17.0 与 Suite v1.21.0。可用[示例工程](../demo/first-figure/README.md)练习。五种画法展示同一批合成观测，不能视为独立验证。操作前保留一份完整工程。
 
 ## 从哪一步开始
 
@@ -12,10 +12,11 @@ author: a
 
 从 **导出** 选择要交付的内容。**保存图片** 生成成图，**投稿设置** 用于核对最终尺寸和格式，**源数据 Excel** 打开待选表，**分享副本** 用于给合作者看图和批注。需要继续分析时另存完整工程。
 
-### 0.16.0 常用操作
+### 0.17.0 常用操作
 
 - **第一次使用**。桌面版首页点“试用示例”，即可在模拟数据上练习。返回首页后可继续最近工程。选中图后右侧显示常用操作，点顶栏分类可看全部工具。按 Ctrl K 搜“配对”打开表格设计核对。选中样本后，搜“改点颜色”或“调大散点”直达输入框。
 - **核对样本**。指向数据点查看样本和数值。标记重叠时单击，用方向键切换，按回车选择。右侧的“仅此组”和“当前小图”同时控制点大小和颜色。输入百分比或拖动滑块，点 ↺ 恢复默认大小。可粘贴十六进制色号。单击“查看原表”核对记录。能确认与原表一一对应的样本点，其位置由数据决定。旧工程出现偏移时，在“检查与导出”中点“核对位置”，恢复后仍可撤销。
+- **导入或替换**。在空白画布粘贴带列名的数据，或选择本机表格。遇到编号空白差异时，先核对来源。百分比与普通数值混排时，请对照单元格样例。确认后使用原始存储值，不会自动乘以或除以 100。更换失败时选择“恢复上一份数据和设置”可继续原来的工作。
 - **核对工作表**。切换工作表后，先检查表头与隐藏行。只有新表沿用相同研究设计和单位时，才选择“沿用上张表的设计和背景”。遇到缺失配对，可选择“只看待核对”。有来源坐标时，按工作表和单元格地址返回原表核实。
 - **确认比较**。同一对象前后测量时，在表头和右侧确认表中核对编号、测量列、研究设计和重复结构。检查成对记录以及差值方向。配对点和连线的位置随数据变化。哑铃图可换用显示编号，原始标识仍可能出现在工程、表格或其他标签中，分享前须另行核实。单击缺失项回到原记录。两独立组的估计图请核对参照组和差值方向。更改参照会改变差值符号，调整表格行序不会改变已确认的方向。
 - **替换数据**。粘贴行数比原表少时，保留剩余行或替换整表的选择会影响样本量。长表中对象和条件的组合唯一时，换序与数值更改分列显示。核对组别、编号和各组变化后再重算。联动旧稿发生冲突时逐格核对。行标识、结构不兼容或变动超过 500 格时，请解除联动后分别核实。
@@ -108,6 +109,8 @@ python sci_figures.py project-ops evidence figure.json --out current.json
 第一条以 UTF-8 结果段生成候选规划。每次处理一张图，最多 24 条、18,000 个字符。第二条读取现有规划，未建规划时列出当前非空小图。始终使用新输出文件。导入前核对 projectId。只有 plan 部分可作为建议，缺失或无法唯一识别的面板留空。面板关联需作者确认。默认不向外发送。
 
 ## English
+
+Start with a file or paste cells with headers. Check ID differences at the source. For mixed percentage formats, review the stored numbers before accepting. Chart tiles preview on click. PDF placement estimates assume uniform scaling of the whole page.
 
 Start with **Plot data**, **Import images** or **Open project**. A saved project can be edited directly. Use the guide only when needed. When you paste cells from Excel, check the affected identifiers and any blank rows before applying. When you rename a fluorescence channel or field, review the updated titles and decide whether to keep manually edited titles.
 

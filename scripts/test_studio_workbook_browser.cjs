@@ -1,7 +1,7 @@
 // Run with python scripts/test_studio_workbook.py --browser
 'use strict';
 const {chromium}=require('playwright'),H=require('./test_studio_carbon_helpers.cjs'),{assert,fs}=H;
-const [multiple,single,missing,cached,followup]=JSON.parse(fs.readFileSync(0,'utf8'));
+const [multiple,single,missing,cached,followup,percentages]=JSON.parse(fs.readFileSync(0,'utf8'));
 const data=base64=>({name:'private.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(base64,'base64')});
 (async()=>{
  const browser=await chromium.launch({headless:true,channel:process.env.STUDIO_TIFF_BROWSER||'chrome'});
@@ -38,6 +38,18 @@ const data=base64=>({name:'private.xlsx',mimeType:'application/vnd.openxmlformat
   assert(await run.isDisabled());assert.equal(await header.inputValue(),'1');assert(!(await sample.textContent()).includes('001'));
   await file.setInputFiles(data(single));await status.getByText(/已读取 6 行/).waitFor();
   assert.equal(await sheet.inputValue(),'Sheet');assert(await run.isEnabled());
+  const read=page.locator('#discoveryRead');
+  assert(await read.isHidden());
+  await read.evaluate(button=>button.click());
+  assert.equal(await sheet.inputValue(),'Sheet');assert(await run.isEnabled());
+  await file.setInputFiles(data(percentages));
+  const scale=page.locator('#discoveryPercentScale');
+  await scale.waitFor();assert(await run.isDisabled());
+  assert.match(await page.locator('#discoveryWorkbookReview').innerText(),/B2.*0\.2.*20%/);
+  await scale.selectOption('stored');await status.getByText(/已读取 3 行/).waitFor();
+  assert(await run.isEnabled());
+  assert.deepEqual(requests.at(-1).choices,{percent:'stored'});
+  assert.deepEqual(await sample.locator('tr:nth-child(2) td').allTextContents(),['2','0.2','30']);
   const hidden=page.locator('#discoveryHiddenRows'),padding=page.locator('#discoveryPadding1');
   const formula=page.locator('#discoveryFormulaValues'),review=page.locator('#discoveryWorkbookReview');
   await file.setInputFiles(data(missing));await review.getByText(/没有可用的计算结果/).waitFor();
@@ -62,6 +74,11 @@ const data=base64=>({name:'private.xlsx',mimeType:'application/vnd.openxmlformat
   await header.fill('0');await header.press('Enter');await status.getByText(/请输入/).waitFor();
   assert(await run.isDisabled());assert.equal(await review.textContent(),'');
   await page.locator('#discoveryData').fill('a,b');
+  await read.click();
+  assert.equal(await page.locator('#discoveryFilename').textContent(),'private.xlsx');
+  assert(await run.isDisabled());
+  await page.locator('#discoveryData').fill('a,b\n1,2\n3,4');
+  await read.click();
   assert(!(await page.locator('#discoveryFilename').textContent()).includes('private.xlsx'));
   await file.setInputFiles(data(followup));await sheet.selectOption('初诊');
   await page.locator('#sheetSuggestPaired').click();

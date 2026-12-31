@@ -12,6 +12,22 @@ import re
 import sys
 
 
+def check_unit_spelling(values):
+    """Detect ambiguous identities without merging records or changing IDs."""
+    seen = {}
+    for line, value in enumerate(values, 2):
+        if value is None:
+            continue
+        raw = str(value)
+        key = re.sub(r'[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]', '', raw).strip()
+        if not key:
+            raise ValueError(f'第 {line} 行的对象编号为空或不可见。 Row {line}: blank or invisible unit ID.')
+        original, first = seen.setdefault(key, (raw, line))
+        if raw != original:
+            raise ValueError(f'第 {first}、{line} 行的编号仅有首尾空格或不可见字符差异，请核对原始记录。'
+                             f' Rows {first} and {line}: check IDs differing only by surrounding spaces or invisible characters.')
+
+
 @dataclass(frozen=True)
 class Worksheet:
     sheet: str | int | None
@@ -46,6 +62,9 @@ class WorkbookReview(ValueError):
         for column in self.review.get("review", {}).get("padded", []):
             column.pop("raw", None)
             column.pop("display", None)
+        percent = self.review.get("review", {}).get("percent")
+        if percent:
+            percent.pop("stored", None)
         reason = {
             "formula": "Resolve errors or missing formula results in a trusted workbook first.",
             "review": "Choose hidden rows, padded identifiers and saved formula results as applicable.",
@@ -54,6 +73,10 @@ class WorkbookReview(ValueError):
             "empty": "Select a header and at least one observation.",
             "cell": "Cell limit is 1000 characters.",
         }.get(result.get("issue"), "Select a worksheet by name or zero-based index.")
+        if percent and percent.get('plainCell'):
+            if result.get("issue") == "review" and not {"hidden", "padded", "cached"}.intersection(self.review["review"]):
+                reason = ""
+            reason = (reason + ' Check percentage and plain numeric scales before setting choices.percent to "stored".').strip()
         super().__init__(reason + " Use --sheet and --excel-options rules.json. " +
                          json.dumps(self.review, ensure_ascii=False))
 

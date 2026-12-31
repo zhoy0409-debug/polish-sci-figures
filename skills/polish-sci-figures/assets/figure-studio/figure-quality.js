@@ -94,19 +94,25 @@
   // one-complete-row-per-unit design. Other designs require source review.
   // Coordinates are relative to the plotted table. Never send raw subject IDs
   // to the review worker or infer an experimental design from duplicates.
+  function unitKey(value){
+    return String(value??'').replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g,'').trim();
+  }
   function unitAudit(recipe,rows){
     if(!['independent','paired'].includes(recipe?.design)||!Array.isArray(rows)||rows.length<2||rows.length>10001||!Array.isArray(rows[0]))return null;
     const names=[recipe.group,recipe.subject,recipe.value];
     if(new Set(names).size!==3||!names.every(n=>typeof n==='string'&&n&&rows[0].filter(v=>v===n).length===1))return null;
     const [g,u,y]=names.map(n=>rows[0].indexOf(n)),units=new Map(),groups=new Set(),errors=[],paired=recipe.design==='paired';
     for(let i=1;i<rows.length;i++){
-      const row=rows[i]||[],group=String(row[g]??'').trim(),id=String(row[u]??'').trim(),v=String(row[y]??'').trim();
+      const row=rows[i]||[],group=String(row[g]??'').trim(),id=unitKey(row[u]),v=String(row[y]??'').trim();
       if(group)groups.add(group);
       if(!group||!id||!v||!Number.isFinite(Number(v))){
         errors.push({code:'missing',row:i,column:!group?g:!id?u:y});continue;
       }
       let unit=units.get(id);
       if(!unit){unit=new Map();units.set(id,unit);}
+      if(unit.size&&row[u]!==rows[unit.values().next().value][u]){
+        errors.push({code:'repeat',row:i,column:u,first:unit.values().next().value});continue;
+      }
       if(unit.size&&(!paired||unit.has(group))){
         errors.push({code:unit.has(group)?'repeat':'across',row:i,column:u,first:unit.get(group)||unit.values().next().value});
         continue;
@@ -143,6 +149,26 @@
   // A saved group count alone is not evidence of independent replication.
   // Show it separately from what can be reconciled against the identity column.
   function sampleReview(analysis,recipe,rows){
+    // Discovery stores confirmed paired views as one row per unit. They
+    // have no group_n; report complete records, not inferred independence.
+    const view=recipe?.parameters?.view;
+    if(recipe?.family==='gallery'&&['compare_paired_lines','compare_paired_change','paired_dumbbell'].includes(view)){
+      if(analysis?.view!==view||!Array.isArray(rows)||rows.length<2||rows.length>10001||
+         !Array.isArray(rows[0])||rows[0].length!==3||!['unit','before','after'].every(k=>rows[0].includes(k)))
+        return {status:'unavailable'};
+      const column=rows[0].indexOf('unit'),seen=new Map();
+      for(let i=1;i<rows.length;i++){
+        const row=rows[i],id=unitKey(row?.[column]);
+        if(!Array.isArray(row)||row.length!==3||!id||seen.has(id))
+          return {status:'conflict',issue:{row:i,column,code:!id?'missing':'repeat',first:seen.get(id)}};
+        seen.set(id,i);
+        for(const name of ['before','after']){
+          const c=rows[0].indexOf(name),v=row[c];
+          if(!String(v??'').trim()||!Number.isFinite(Number(v)))return {status:'conflict',issue:{row:i,column:c,code:'missing'}};
+        }
+      }
+      return {status:'paired',pairs:seen.size,subject:'unit',wide:true};
+    }
     const saved=bindingSummary(analysis,recipe,null).groups;
     if(!saved||saved.some(g=>g.n===null||g.n<1))return {status:'unavailable'};
     const unknown={status:'recorded',groups:saved};

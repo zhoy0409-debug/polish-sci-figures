@@ -9,13 +9,14 @@ import zipfile
 
 
 def _choices(value):
-    if not isinstance(value, dict) or set(value) - {'hidden', 'ids', 'formulas'}:
+    if not isinstance(value, dict) or set(value) - {'hidden', 'ids', 'formulas', 'percent'}:
         raise ValueError('Invalid workbook review choices')
     ids = value.get('ids', {})
     if (not isinstance(ids, dict) or len(ids) > 100
             or any(not isinstance(key, str) or not re.fullmatch(r'[1-9]\d?|100', key)
                    or mode not in ('raw', 'display') for key, mode in ids.items())
             or value.get('hidden', 'include') not in ('include', 'exclude')
+            or value.get('percent', 'stored') != 'stored'
             or value.get('formulas', 'cached') != 'cached'):
         raise ValueError('Invalid workbook review choices')
     return value
@@ -116,6 +117,9 @@ def _worksheet(sheet, header, archive, choices, block=None, following=None):
     # Stream cached values, ignoring unreliable worksheet dimension hints.
     sheet.reset_dimensions()
     review, padding, rows, numbers = {}, {}, [], []
+    # Record format evidence separately. Never transform a stored fraction
+    # into a percentage or assume the units of a neighbouring numeric cell.
+    scales = {}
     end, width = header - 1, 0
     start = header - 1 if block else header
     boundary_ok = following is None
@@ -157,6 +161,13 @@ def _worksheet(sheet, header, archive, choices, block=None, following=None):
             raw = _text(value)
             if number > header and type(value) in (int, float) and math.isfinite(value):
                 fmt = str(cell.number_format or '').strip()
+                # Percent signs in quoted literals, escapes and spacing
+                # directives do not instruct Excel to scale the number.
+                mask = re.sub(r'"[^"]*"|\\.|_.|\*.|\[[^\]]*\]', '', fmt)
+                entry = scales.setdefault(column, {})
+                kind = 'percent' if '%' in mask else 'plain'
+                if kind not in entry:
+                    entry[kind] = (address, raw)
                 if block and not is_formula:
                     raw = literals.get((number, column), raw)
                     # Excel may rewrite <v>11.0</v> as <v>11</v> on save.
@@ -188,6 +199,14 @@ def _worksheet(sheet, header, archive, choices, block=None, following=None):
         numbers.pop()
     for data in rows:
         data.extend([''] * (width - len(data)))
+    percentages = [v['percent'] for v in scales.values() if 'percent' in v]
+    if percentages:
+        # Prefer a change within one column over unrelated numeric columns.
+        mixed = next((v for v in scales.values() if len(v) == 2), None)
+        address, raw = mixed['percent'] if mixed else percentages[0]
+        plain = mixed['plain'] if mixed else next((v['plain'] for v in scales.values() if 'plain' in v), None)
+        review['percent'] = {'cell': address, 'stored': raw, 'columns': len(percentages),
+                             'sameColumn': bool(mixed), 'plainCell': plain[0] if plain else None}
     for column, changed in padding.items():
         raw = [row[column - 1] for row in rows[1:]]
         display = [changed.get(n, v) for n, v in zip(numbers[1:], raw)]
@@ -258,6 +277,7 @@ def _inspect(raw, sheet, header, choices, action):
     if 'errors' in review or 'missing' in review:
         issue = 'formula'
     elif not issue and (('hidden' in review and 'hidden' not in choices)
+                        or (review.get('percent', {}).get('plainCell') and 'percent' not in choices)
                         or ('cached' in review and 'formulas' not in choices)
                         or any(str(c['column']) not in choices.get('ids', {}) for c in review.get('padded', []))):
         issue = 'review'
@@ -314,6 +334,9 @@ def workbook_warnings(path, sheet, *, rules=None):
     warnings = []
     if review.get('hiddenHeader'):
         warnings.append('The header row is hidden.')
+    if pct := review.get('percent'):
+        locations = ', '.join(filter(None, (pct['cell'], pct['plainCell'])))
+        warnings.append(f"Check percentage scales at {locations}. Stored numbers are used without rescaling.")
     if review.get('hidden'):
         mode = 'excluded' if choices.get('hidden') == 'exclude' else 'included'
         warnings.append(f"{review['hidden']['count']} hidden rows are {mode}. Verify the intended observations.")

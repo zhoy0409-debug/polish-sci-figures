@@ -114,6 +114,18 @@ function inspect(lines,records,number,caption){
     for(const key of row.defs){if(!defs.has(key))defs.set(key,[]);defs.get(key).push(i+1);}
     for(const key of row.refs)refs.add(key);
   }
+  const joined=caption.unfoldFigures(lines.map(r=>r.text).join('\n'));
+  const excerpts=new Map();
+  let offset=0,start=0;
+  for(const [i,row] of lines.entries()){
+    offset+=row.text.length;
+    if(i===lines.length-1||joined[offset]==='\n'){
+      if(offset-start>30000)tooLarge();
+      excerpts.set(i,joined.slice(start,offset));
+      start=offset+1;
+    }
+    offset++;
+  }
   const add=(kind,index,label,targets=[])=>{
     if(items.length>=MAX_ENTRIES)tooLarge();
     items.push({kind,index:index+1,label,text:lines[index].text.slice(0,360),targets:targets.map(t=>t.id)});
@@ -127,8 +139,9 @@ function inspect(lines,records,number,caption){
       const at=defs.get(key);
       add(!at?'unresolved':at.length===1?'linked':'duplicate',i,key+(at?' → '+at.join(', '):''));
     }
-    if(!/(?:\bfig(?:ure)?s?\.?|图)\s*(?:s\s*)?\d+/i.test(row.text))continue;
-    const hit=caption.compare(row.text,records,number);
+    const text=excerpts.get(i);
+    if(!text||!caption.figureScopes(text).length)continue;
+    const hit=caption.compare(text,records,number);
     if(hit.missing.length)add('missing',i,hit.missing.join(', '));
     if(hit.ambiguous.length)add('duplicate',i,hit.ambiguous.join(', '));
     if(hit.unassigned)add('uncertain',i,'');

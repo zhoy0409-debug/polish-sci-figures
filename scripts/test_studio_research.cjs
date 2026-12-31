@@ -27,6 +27,11 @@ const revision='4'.repeat(64);
   assert.deepEqual(inspect(result),[{excerpt:0,reason:'Control count differs. Text 10, record 12'}]);
   assert.deepEqual(inspect(result.replace('10','12')),[]);
   assert.match(inspect(result.replace('2.48','2.81'))[1].reason,/interval mismatch/);
+  const mismatch=result.replace('2.48','2.81');
+  const transfer=R.exportPlan({schema:R.PLAN,number:'2',results:mismatch,question:'',
+    rows:R.propose(mismatch,'2',[record],C.references)},[record],'p');
+  assert.match(transfer.review[1].reason,/interval mismatch/);
+  assert(!transfer.review[1].reason.includes('95% CI'),'A warning should not disclose additional analysis values');
   assert.match(inspect('Fig. 2A: Control − Treatment = −2.48 (95% CI −3.00 to −1.95).')[0].reason,/Reversed/);
   assert.match(inspect('Control (n = 10) (Fig. 2A).')[0].reason,/precede/);
   assert.match(inspect('Fig. 2A: Control (n = 10), sensitivity analysis.')[0].reason,/analysis/);
@@ -107,6 +112,34 @@ assert.equal(supplementary.panel,'panel-2');assert.equal(supplementary.source,al
   }
 }
 const quarto=M.quartoLines('![a](a.png){#fig-mouse}\nSee @fig-mouse and @fig-missing.\n~~~{r}\n#| label: fig-score\n# @fig-skip\n~~~\nSee @fig-score.');
+{
+  const records=[{...refs[0],revision,groups:[{name:'Control',n:12}]}];
+  const lines=['Figure 2A: Control (n = 12).','Extended Data Fig. 2a: Control (n = 42).','Supplementary Fig. 2a: Control (n = 8).'];
+  const results=lines.join('\n');
+  for(const [i,number] of ['2','ED2','S2'].entries()){
+    const plan={schema:R.PLAN,number,question:'',results,rows:R.propose(results,number,records,C.references)};
+    assert.deepEqual(R.freshExcerpts(plan,'A'),[lines[i]]);
+    const handoff=R.exportPlan(plan,records,'p');
+    assert.equal(handoff.plan.results,lines[i]);
+    assert.deepEqual(handoff.plan.rows.map(r=>r.panel),['panel-1']);
+    assert.equal(handoff.review?.length||0,i===0?0:1);
+    if(i)assert.equal(handoff.review[0].excerpt,1);
+  }
+  for(const label of ['Extended Data Fig. 2a','Ext. Data Fig. 2a','ED Fig. 2a','扩展数据图2a','Fig. ED2a','Extended\nData Fig. 2a','ED\nFig. 2a','Extended Data\nFig. 2a']){
+    const text=label+': Control (n = 42).';
+    assert.deepEqual(C.figureScopes(text),['ED2']);
+    assert.equal(R.propose(text,'2',records,C.references).length,0);
+    const [proposal]=R.propose(text,'ED2',records,C.references);
+    assert.equal(proposal.panel,records[0].id);
+    assert.equal(proposal.source,text);
+    assert.deepEqual(M.inspect(M.quartoLines(text),records,'2',C),[]);
+    assert.deepEqual(M.inspect(M.quartoLines(text),records,'ED2',C).map(x=>x.kind),['count','panel']);
+  }
+  const legacy={...R.entry(records[0].id,'Fig. 2a: Control (n = 42).','primary','A'),revision};
+  assert(!R.bindingVerified({number:'2',results},legacy,records[0]));
+  assert.deepEqual(C.figureScopes('Extended Data Figs. 2a and 3b'),['ED2','ED3']);
+  assert.deepEqual(C.references('Extended Data Figs. 2a and 3b','ED3'),['B']);
+}
 const checks=M.inspect(quarto,refs,'2',C);
 assert.deepEqual(checks.map(r=>r.kind),['linked','unresolved','linked']);
 assert.equal(checks[1].index,2);
@@ -150,6 +183,13 @@ if(!process.argv[2]){console.log('Research contract OK');process.exit(0);}
   labelled.state.panels['panel-0'].label={text:'A',x:5,y:12,size:10,font:'Arial',color:'#000000',bold:true,manual:true};
   labelled.project.initialState=structuredClone(labelled.state);
   await H.loadProject(p,labelled);await open();
+  const multi='Fig. 2A: Control (n = 12).\nExtended Data Fig. 2a: Control (n = 42).';
+  await $('#researchResults').fill(multi);
+  await $('#researchNumberChoices').selectOption('ED2');
+  assert.equal(await $('#researchNumber').inputValue(),'ED2');
+  await click('researchSuggest');await click('researchUse');
+  await $('#researchResults').fill(multi.replace('42','43'));
+  assert.deepEqual(await $('#researchDialog .rs-list mark').allTextContents(),['2','3']);
   const claim='Fig. 2A: Control (n = 10).';
   await $('#researchNumber').fill('2');await $('#researchResults').fill('Fig. 2A. '+claim);
   await click('researchSuggest');await click('researchUse');

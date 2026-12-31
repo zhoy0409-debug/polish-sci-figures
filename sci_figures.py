@@ -576,6 +576,7 @@ def parser():
     root=argparse.ArgumentParser(description=__doc__); sub=root.add_subparsers(dest="command",required=True)
     p=sub.add_parser('discover',help='Discover scientifically suitable figures using shared local rules')
     p.add_argument('input');p.add_argument('--sheet',default=0);p.add_argument('--context',help='Local JSON declarations and column-role mappings');p.add_argument('--goal',default='auto',choices=['auto','overview','distribution','effect','uncertainty']);p.add_argument('--out',help='New output directory with real-data editable previews');p.add_argument('--json',action='store_true')
+    p.add_argument('--link-views',action='store_true',help='Link candidate views of exactly the same rendered input table in the saved project (requires --out)')
     def discover_command(args):
         sys.path.insert(0,str(MAKE/'scripts'))
         from figure_discovery import command
@@ -613,7 +614,7 @@ def parser():
     p=sub.add_parser('project-ops',help='Inspect a local Studio project or apply revision-checked operations to a new file (Node.js 18+)')
     p.add_argument('operation',choices=['inspect','apply','plan','evidence']);p.add_argument('project');p.add_argument('--patch');p.add_argument('--assignments');p.add_argument('--out');p.add_argument('--confirm-scientific-change',action='store_true')
     p.add_argument('--results', help='Local UTF-8 Results excerpt to propose a new plan')
-    p.add_argument('--figure',help='Scope explicit figure references to e.g. 2 or S1')
+    p.add_argument('--figure',help='Use 2 for main Fig. 2, ED2 for Extended Data Fig. 2, or S2 for Supplementary Fig. 2')
     def project_operations(args):
         node=shutil.which('node')
         if not node:raise ValueError('Project operations CLI requires Node.js 18+; use Figure Studio for browser-only preflight.')

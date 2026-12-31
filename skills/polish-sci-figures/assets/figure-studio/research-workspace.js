@@ -6,7 +6,7 @@
 })(globalThis,function(){
 'use strict';
 const PLAN='figure-studio-research/1',EXCHANGE='figure-studio-evidence/1';
-const {figureScopes,references,spans,compare,effectMessage,estimateLine}=typeof module==='object'&&module.exports?require('./figure-caption.js'):globalThis.StudioFigureCaption;
+const {figureScopes,unfoldFigures,figurePicker,validFigure,references,spans,compare,effectMessage,estimateLine}=typeof module==='object'&&module.exports?require('./figure-caption.js'):globalThis.StudioFigureCaption;
 const ROLES={
   unknown:['待定','Undecided'],primary:['主要结果','Main result'],context:['研究概况','Overview'],
   image:['代表性图像','Representative image'],quant:['定量比较','Quantification'],
@@ -42,7 +42,15 @@ function suggest(text){
 function sentences(text){
   // Never turn "Supplementary Fig. S3" into two unrelated sentences.
   // Keep the original characters and offsets for excerpt navigation.
-  return text.split(/(?<=[。！？!?])|(?<!\b(?:fig(?:ure)?s?|supp)\.)(?:\r?\n|(?<=\.)\s+(?![\s\d]))/iu).map(s=>s.trim()).filter(Boolean);
+  const unfolded=unfoldFigures(text);
+  const parts=unfolded.split(/(?<=[。！？!?])|(?<!\b(?:fig(?:ure)?s?|supp|ext)\.)(?:\r?\n|(?<=\.)\s+(?![\s\d]))/iu).map(s=>s.trim()).filter(Boolean);
+  if(unfolded===text)return parts;
+  let offset=0;
+  return parts.map(part=>{
+    const start=unfolded.indexOf(part,offset);
+    offset=start+part.length;
+    return text.slice(start,offset);
+  });
 }
 // Store one excerpt per line, preserving the v1 plan schema. Rebuild offsets
 // against the current document on every edit, including old joined excerpts.
@@ -65,6 +73,8 @@ function sourceMatches(plan,row){
   // An exact quote from another figure still cannot verify this one. This
   // also covers plans created before supplemental prefixes were recognised.
   const number=(plan.number||'').trim().toUpperCase();
+  const scopes=figureScopes(row.source);
+  if(scopes.length>1||scopes.some(id=>!validFigure(id)))return false;
   if(number)for(const line of sentences(row.source)){
     const scope=figureScopes(line);
     if(scope.length&&!scope.includes(number))return false;
@@ -74,7 +84,21 @@ function sourceMatches(plan,row){
     if(labels.length&&!labels.includes(row.reference.trim().toUpperCase()))return false;
   }
   if(!plan.results.trim())return !row.reference;
-  return anchors(plan,row).every(a=>a.index>=0);
+  const parts=anchors(plan,row);
+  if(parts.some(a=>a.index<0))return false;
+  if(!number)return true;
+  // A selected substring like "Fig. 2a" inside "Extended Data Fig. 2a"
+  // must retain its original scope, even in previously saved projects.
+  let offset=0;
+  const ranges=scopedSentences(plan.results).map(({source,scope})=>{
+    const start=plan.results.indexOf(source,offset);
+    offset=start+source.length;
+    return {start,end:offset,scope};
+  });
+  return parts.every(({line,index})=>{
+    const range=ranges.find(({start,end})=>start<=index&&index+line.length<=end);
+    return range&&(!range.scope.length||range.scope.length===1&&range.scope[0]===number);
+  });
 }
 // Count manuscript locations, not panel bindings. One sentence may support
 // multiple panels. A partial, missing or ambiguous quote has no reliable count.
@@ -106,7 +130,7 @@ function bindingVerified(plan,row,panel){
 }
 // Confirming the panel link is separate from checking numbers. Only compare
 // complete, traceable quotes, never a former excerpt or an inferred subgroup.
-function excerptFindings(plan,row,records,t){
+function excerptFindings(plan,row,records,t,showEstimate=true){
   const panel=row&&records.find(r=>r.id===row.panel);
   if(!panel||panel.blank||panel.pending||!row.source.trim()||!plan.results.trim()||
       unmatchedReference(plan,row,panel)||!sourceMatches(plan,row))return [];
@@ -124,7 +148,7 @@ function excerptFindings(plan,row,records,t){
     }else{
       for(const n of hit.counts)issues.push(n.name+t(' 样本量不符，文中 '+n.text+'，记录 '+n.record,' count differs. Text '+n.text+', record '+n.record));
       if(hit.unassigned)issues.push(t('样本量无法唯一归组。','Group count could not be assigned.'));
-      for(const e of hit.effects)if(e.status!=='consistent')issues.push(effectMessage(e,t));
+      for(const e of hit.effects)if(e.status!=='consistent')issues.push(effectMessage(showEstimate?e:{...e,display:''},t));
       // Measurements preceding a trailing figure reference are deliberately
       // outside the caption parser's scope. Never report them as a match.
       if(!issues.length&&numeric.test(line.slice(0,spans(line,number)[0]?.start)))
@@ -148,7 +172,7 @@ function propose(text,number,records,refs){
   const out=[],known=new Map();
   for(const {source,scope,explicit} of scopedSentences(text)){
     if(number&&scope.length&&!scope.includes(number.toUpperCase()))continue;
-    const ambiguous=new Set(scope).size>1;
+    const ambiguous=scope.length>1||scope.some(id=>!validFigure(id));
     const labels=ambiguous?[]:refs(source,number.toUpperCase());
     const add=(panel,ref)=>{if(out.length>=24||source.length>900)throw Error('请按图拆分长段落 / Split the results by figure or sentence');
       const row=entry(panel,source,suggest(source),ref);out.push(row);return row;};
@@ -165,6 +189,13 @@ function propose(text,number,records,refs){
     }
   }
   return out;
+}
+function freshExcerpts(plan,ref){
+  const number=plan.number.trim().toUpperCase();
+  if(!ref)return [];
+  return scopedSentences(plan.results).filter(({source,scope,explicit})=>
+    (!scope.length||scope.length===1&&explicit&&scope[0]===number)&&
+    references(source,number).includes(ref)).map(item=>item.source);
 }
 function audit(plan,records,t){
   const findings=[],used=new Set(),tables=new Map();
@@ -228,7 +259,12 @@ function exportPlan(plan,records,projectId,includeShared=false){
   const scoped=scopePlan(plan,includeShared);
   for(const row of scoped.rows)if(row.revision&&!bindingVerified(scoped,row,records.find(r=>r.id===row.panel)))row.revision='';
   const active=new Set(scoped.rows.map(r=>r.panel));
+  // Only compare excerpts that actually survived the export filter. Carry
+  // review flags, never a claim of statistical validation or hidden data.
+  const review=scoped.rows.flatMap((row,i)=>excerptFindings(scoped,row,records,(_,en)=>en,false)
+    .map(({excerpt,reason})=>({row:i+1,excerpt:excerpt+1,panel:row.panel,reason})));
   return {schema:EXCHANGE,projectId,plan:scoped,
+    ...(review.length?{review}:{}),
     panels:records.filter(r=>!scoped.number||active.has(r.id)).map(({id,label,revision,groups,method,pending,annotation})=>
       ({id,label,revision,groups,method,pending,...(!pending&&annotation?{annotation}:{})}))};
 }
@@ -470,10 +506,13 @@ function mount(host){
   }
   function planning(){
     const intro=el('div','','rs-grid');
-    const no=input('researchNumber',plan.number,12,v=>{plan.number=v;suggestion.replaceChildren();});no.autocomplete="off";no.placeholder='2 / S1';
+    const no=input('researchNumber',plan.number,12,v=>{plan.number=v;suggestion.replaceChildren();});no.autocomplete="off";no.placeholder='2 / ED2 / S2';
     const question=input('researchQuestion',plan.question,500,v=>{plan.question=v;for(const row of plan.rows)row.revision='';redraw();});question.placeholder=t('这张图要回答哪个问题？','Which question does this figure address?');
-    intro.append(field(t('图号','Figure'),no),field(t('科学问题','Question'),question));
+    const numberBox=el('div');numberBox.append(field(t('图号','Figure'),no));
+    intro.append(numberBox,field(t('科学问题','Question'),question));
     const results=input('researchResults',plan.results,18000,v=>{plan.results=v;suggestion.replaceChildren();},true);results.rows=4;
+    const picker=figurePicker(no,results,t);
+    numberBox.append(picker.menu);
     results.placeholder=t('粘贴结果段。建议每行一个结果，可带图号，如 Fig. 2A。','Paste Results, one finding per line if possible. Include references such as Fig. 2A.');
     const bar=el('div','','rs-actions'),suggestion=el('div'),list=el('div','','rs-list');
     const order=el('div');
@@ -590,16 +629,30 @@ function mount(host){
               }
             }
             if(!matches){
-              conflict.append(el('p',t('原记录 · ','Previous · ')+row.source));
               const ref=(row.reference||panel.label||'').toUpperCase();
-              const fresh=sentences(plan.results).filter(s=>ref&&references(s,plan.number.trim().toUpperCase()).includes(ref));
+              const fresh=freshExcerpts(plan,ref);
+              const updated=fresh.join('\n');
+              const previous=el('p',t('原记录 · ','Previous · '));
+              conflict.append(previous);
               if(fresh.length){
-                const updated=fresh.join('\n');
-                conflict.append(el('p',t('当前原文 · ','Current · ')+updated));
+                const current=el('p',t('当前原文 · ','Current · '));
+                const old=Array.from(row.source),next=Array.from(updated);
+                let left=0,right=0;
+                while(left<Math.min(old.length,next.length)&&old[left]===next[left])left++;
+                while(right<Math.min(old.length,next.length)-left&&old.at(-1-right)===next.at(-1-right))right++;
+                for(const [node,text] of [[previous,old],[current,next]]){
+                  node.append(text.slice(0,left).join(''));
+                  if(left+right<text.length)node.append(el('mark',text.slice(left,text.length-right).join('')));
+                  node.append(text.slice(text.length-right).join(''));
+                }
+                conflict.append(current);
                 if(updated.length<=900&&updated!==row.source)conflict.append(button(t('采用当前原句并重新核对','Use current excerpt and recheck'),()=>{
                   row.source=updated;change();touch();redraw();list.children[i].scrollIntoView({block:'nearest'});
                 }));
-              }else conflict.append(el('p',t('未找到唯一原句，请补充上下文或重新选择。','No unique match. Add context or reassign the excerpt.')));
+              }else{
+                previous.append(row.source);
+                conflict.append(el('p',t('未找到唯一原句，请核对图号或重新选择。','No unique match. Check the figure number or reassign the excerpt.')));
+              }
             }
           };
           refreshSource();links.append(locate);
@@ -617,6 +670,7 @@ function mount(host){
     }
     bar.append(button(t('预览面板建议','Suggest panels'),()=>{
       resetPreview();
+      if(plan.number.trim()&&!validFigure(plan.number.trim()))throw Error(t('请填写图号，如 2、ED2 或 S2。','Enter a figure number such as 2, ED2 or S2.'));
       const proposed=propose(plan.results,plan.number.trim(),records,StudioFigureCaption.references);
       if(!proposed.length)throw Error(t('没有可用的结果句，请检查图号。','No matching sentences. Check figure number.'));
       const preview=el('article','','rs-card');
@@ -625,6 +679,7 @@ function mount(host){
       for(const [i,row] of proposed.entries()){
         const excerpt=el('p',[(i+1)+'.',row.reference,proposed.length===1?ROLES[row.role][+en()]:'',row.source].filter(Boolean).join(' '));
         excerpt.tabIndex=-1;sources.append(excerpt);
+        for(const issue of excerptFindings(plan,row,records,t))excerpt.append(el('span',' · '+issue.reason,'rs-warn'));
       }
       readingOrder(outline,proposed,sources);preview.append(outline,sources);
       const adopt=stageProposal(proposed);
@@ -916,5 +971,5 @@ function mount(host){
   doc.addEventListener('studio:open-source-data',openSources);
   by('shareOpen')?.addEventListener('studio-comments',async()=>{await open(3);const box=by('researchNewNotes')?.closest('details');if(box){box.open=true;box.scrollIntoView({block:'nearest'});}});
 }
-return {PLAN,EXCHANGE,validate,propose,entry,anchors,updateImpact,bindingVerified,excerptFindings,scopePlan,audit,inventory,importPlan,exportPlan,sharingFile,mount};
+return {PLAN,EXCHANGE,validate,propose,entry,anchors,updateImpact,bindingVerified,excerptFindings,freshExcerpts,scopePlan,audit,inventory,importPlan,exportPlan,sharingFile,mount};
 });

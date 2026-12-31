@@ -165,3 +165,18 @@ assert.equal(index([1,2]).find(pointB),null);
  colors[0].recordRows=[1,2];assert.equal(run().find(links[1]),null);
 }
 console.log('PASS workbook history, comparison priorities, source projection, paired records, verified mark mapping and ambiguous input rejection');
+
+{
+ const original=[['ID','Time','Measure'],['a','B','7'],['a','A','5']];
+ const source={kind:'xlsx',sheet:"Group A",headerRow:3,choices:{hidden:'exclude'},worksheetRows:[3,5,8]};
+ const asset={recipe:{},table:{rows:[['unit','before','after'],['a','5','7']],source,sha256:'ok'},
+  discovery:{sourceRows:original,tableKey:'ok',declarations:{roles:{unit:'ID',group:'Time',value:'Measure'},pair_order:['A','B']}}};
+ const cells=field=>trace.sourceCells(asset,{paired:{field},indexes:[1]},trace.mapping(asset));
+ assert.deepEqual(cells('delta'),["'Group A'!C8","'Group A'!C5"]);
+ source.mapping={targets:original[0],indices:[0,1,26]};
+ assert.deepEqual(cells('after'),["'Group A'!AA5"]);
+ source.edited=true;assert.deepEqual(cells('before'),[]);
+ source.edited=false;source.worksheetRows=null;assert.deepEqual(cells('before'),[]);
+ source.choices.hidden='include';assert.deepEqual(cells('link'),["'Group A'!AA5","'Group A'!AA4"]);
+ asset.discovery.tableKey='stale';assert.deepEqual(cells('delta'),[]);
+}

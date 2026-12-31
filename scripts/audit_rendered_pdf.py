@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import sys
 import json
 import math
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import pypdfium2 as pdf
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/polish-sci-figures/scripts"))
-from studio_pdf import inspect_final_page as inspect
+from studio_pdf import inspect_final_page as inspect, review_user_units
 
 
 def editor_min_pt(path: Path) -> float:
@@ -32,22 +33,25 @@ def audit(path, preview=None, min_pt=8.):
         raise ValueError("Minimum type size must be positive and finite")
     if path.stat().st_size > 64000000:
         raise ValueError("Inspect smaller files (64 MB maximum)")
-    doc = pdf.PdfDocument(path)
+    data = path.read_bytes()
+    doc = pdf.PdfDocument(data)
     try:
         if not 1 <= len(doc) <= 60:
             raise ValueError("Inspect 1–60 pages per file")
+        units = review_user_units(data, len(doc))
         if preview:
             preview.mkdir(parents=True, exist_ok=False)
         pages = []
         for n in range(len(doc)):
             page = doc[n]
             try:
-                pages.append(inspect(page, n+1, preview, min_pt))
+                pages.append(inspect(page, n+1, preview, min_pt, user_unit=units[n]))
             finally:
                 page.close()
         return dict(schema="figure-studio-pdf-review/1", pages=pages,
+                    source_sha256=hashlib.sha256(data).hexdigest(),
                     min_pt=min_pt, diagnostic_key="Red: geometry. Blue: type below threshold.",
-                    limits="Candidates only, up to 500 per page. Check internal clipping, rotated labels, outlines, images, fonts and form objects visually. Bounds in default PDF units from bottom left. Verify custom UserUnit scaling manually.")
+                    limits="Candidates only, up to 500 per page. Check internal clipping, rotated labels, outlines, images, fonts and form objects visually. Bounds in default PDF units from bottom left. Page and text sizes include verified UserUnit scaling.")
     finally:
         doc.close()
 

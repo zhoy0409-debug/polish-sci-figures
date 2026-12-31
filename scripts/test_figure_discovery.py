@@ -3,12 +3,44 @@ from pathlib import Path
 import base64, io, json, subprocess, sys, tempfile, unittest
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'skills/make-sci-data-figures/scripts'),str(ROOT/'skills/polish-sci-figures/scripts'),str(ROOT/'scripts')]
-from figure_discovery import discover, summary
+from figure_discovery import discover, discovery_project, summary
 from studio_server import regenerate
 from studio_discovery import import_table
 from build_discovery_registry import build
 
 class DiscoveryTests(unittest.TestCase):
+    def test_ambiguous_unit_ids_stop_discovery_and_both_renderers_without_rewriting_values(self):
+        import pandas as pd
+        from figure_workbench import analyse
+        from studio_statistics import analyze
+        context=dict(data_level='raw', design='independent', unit_confirmed=True, outcome_type='continuous',
+                     technical_replicates='no', nesting='none', reference_group='A')
+        rows=[['unit','group','value'],['private01','A','1'],['02','A','3'],['2','A','2'],
+              ['p 1','B','5'],['p1','B','6'],['private02','B','8']]
+        self.assertTrue(discover(rows,context)['candidates'])
+        config=dict(mode='raw',group='group',unit='unit',value='value',design='independent',
+                    method='welch',family='all_pairs',design_confirmed=True,unit_role='independent_experimental_unit')
+        for suffix in [' ', '\u200b', '\u2060', '\ufeff']:
+            with self.subTest(suffix=repr(suffix)):
+                rows[-1][0]='private01'+suffix
+                result=discover(rows,context)
+                self.assertFalse(result['candidates'])
+                self.assertIn('ambiguous_id',result['profile']['confirmation_needed'])
+                message='\n'.join(summary(result))
+                self.assertIn('2, 7',message)
+                self.assertNotIn('private01',message)
+                with self.assertRaisesRegex(ValueError,'2 and 7'):
+                    analyse(pd.DataFrame(rows[1:], columns=rows[0]),'group','value',['A','B'],'independent','unit')
+                with self.assertRaisesRegex(ValueError,'2 and 7'):
+                    analyze({},rows,config)
+                self.assertEqual(rows[-1][0],'private01'+suffix)
+        paired=[['unit','before','after'],['A','1','2'],['B','2','6'],['C','5','1']]
+        candidate=discover(paired,{**context,'design':'paired'})['candidates'][0]
+        rendering=candidate['rendering']
+        rendering['rows'][2][0]='A\u200b'
+        with self.assertRaisesRegex(ValueError,'2 and 3'):
+            regenerate(**rendering)
+
     def test_pair_names_survive_regeneration_reflow_and_cache(self):
         import xml.etree.ElementTree as ET
         from studio_server import reflow
@@ -160,6 +192,20 @@ class DiscoveryTests(unittest.TestCase):
         for invalid in [{'data':'bad'}, {'data':payload['data'],'filename':'private'}, {'data':payload['data'],'sheet':True}]:
             with self.assertRaises(ValueError):import_table(invalid)
 
+    def test_discovery_links(self):
+        rows=[['group','value'],['A','1'],['B','2']]
+        def panel(i,table=rows,sha='a'*64):
+            return dict(name=str(i),id=f'panel-{i}',initialVariant='source',table=dict(rows=table,sha256=sha))
+        panels=[panel(0),panel(1),panel(2,rows[:-1]),panel(3,sha='b'*64)]
+        independent=discovery_project(rows,{},panels,False)
+        linked=discovery_project(rows,{},panels,True)
+        self.assertNotEqual(independent['id'],linked['id'])
+        self.assertNotEqual(linked['id'],discovery_project(rows,{'design':'paired'},panels,True)['id'])
+        self.assertFalse(any('dataLink' in p for p in independent['initialState']['panels'].values()))
+        states=list(linked['initialState']['panels'].values())
+        self.assertEqual(states[0]['dataLink'],states[1]['dataLink'])
+        self.assertFalse(any('dataLink' in p for p in states[2:]))
+
     def test_cli_export(self):
         with tempfile.TemporaryDirectory() as tmp:
             target=Path(tmp)/'results'
@@ -168,6 +214,24 @@ class DiscoveryTests(unittest.TestCase):
             result=json.loads(proc.stdout);self.assertEqual(result['candidates'][0]['renderer_status'],'rendered')
             self.assertIn(str(target/'figure-discovery.html'), '\n'.join(summary(result, target)))
             html=(target/'figure-discovery.html').read_text(encoding='utf-8')
+            path=target/'figure-discovery.project.json'
+            project=json.loads(path.read_text(encoding='utf-8'))
+            self.assertEqual(result['project'],dict(file=path.name,id=project['project']['id'],linked_views=0))
+            self.assertEqual(project['state'],project['project']['initialState'])
+            inspect=subprocess.run([sys.executable,str(ROOT/'sci_figures.py'),'project-ops','inspect',str(path)],capture_output=True,text=True,encoding='utf-8')
+            self.assertEqual(inspect.returncode,0,inspect.stderr)
+            source=target/'results.txt'
+            excerpt='Extended Data Fig. 2a: example.'
+            source.write_text('Fig. 2a: main.\n'+excerpt+'\nSupplementary Fig. 2a: supplement.',encoding='utf-8')
+            evidence=subprocess.run([sys.executable,str(ROOT/'sci_figures.py'),'project-ops','evidence',str(path),'--results',str(source),'--figure','ED2'],capture_output=True,text=True,encoding='utf-8')
+            self.assertEqual(evidence.returncode,0,evidence.stderr)
+            self.assertEqual(json.loads(evidence.stdout)['plan']['results'],excerpt)
+            rejected=subprocess.run([sys.executable,str(ROOT/'sci_figures.py'),'project-ops','inspect',str(target/'discovery.json')],capture_output=True,text=True,encoding='utf-8')
+            self.assertNotEqual(rejected.returncode,0)
+            self.assertIn(path.name,rejected.stderr+rejected.stdout)
+            invalid=subprocess.run([sys.executable,str(ROOT/'sci_figures.py'),'discover','any.csv','--link-views'],capture_output=True,text=True,encoding='utf-8')
+            self.assertNotEqual(invalid.returncode,0)
+            self.assertIn('--out',invalid.stderr+invalid.stdout)
             self.assertIn('ResearchDiscovery',html);self.assertIn('figureDiscoveryDialog',html);self.assertNotIn('__STUDIO_KNOWLEDGE__',html)
 
 if __name__=='__main__':unittest.main()

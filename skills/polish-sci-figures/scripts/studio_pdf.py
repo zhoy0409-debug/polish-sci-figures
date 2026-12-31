@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import ctypes as C
 from contextlib import closing
+import hashlib
 import io
 import math
 import re
@@ -622,12 +623,9 @@ def import_pdf_page(data: bytes, page_index: int = 0) -> dict:
             return result
 
 
-def strokes(obj):
-    """Flatten one bounded PDF path in page coordinates, respecting move-to."""
+def _path_edges(obj, close_open=False):
+    """In page coordinates. Only fills implicitly close open subpaths."""
     _, raw = _engine()
-    mode, stroke = C.c_int(), C.c_int()
-    if not raw.FPDFPath_GetDrawMode(obj, mode, stroke) or not stroke.value:
-        return
     matrix = obj.get_matrix()
     n = raw.FPDFPath_CountSegments(obj)
     if not 0 <= n <= 5000:
@@ -642,6 +640,8 @@ def strokes(obj):
         point = matrix.on_point(x.value, y.value)
         kind = raw.FPDFPathSegment_GetType(item)
         if kind == raw.FPDF_SEGMENT_MOVETO:
+            if close_open and last and last != start:
+                yield last, start
             last = start = point
             controls = []
         elif last and kind == raw.FPDF_SEGMENT_LINETO:
@@ -664,14 +664,82 @@ def strokes(obj):
         if start and raw.FPDFPathSegment_GetClose(item):
             yield last, start
             last = start
+    if close_open and last and last != start:
+        yield last, start
 
 
-def intersects(line, rect):
+def strokes(obj):
+    """Yield the stroke centre lines for callers that only need geometry."""
+    _, raw = _engine()
+    mode, stroke = C.c_int(), C.c_int()
+    if raw.FPDFPath_GetDrawMode(obj, mode, stroke) and stroke.value:
+        yield from _path_edges(obj)
+
+
+def _review_path(obj, *, after_text):
+    """Collect painted geometry, without modifying the open page."""
+    _, raw = _engine()
+    mode, stroke = C.c_int(), C.c_int()
+    if not raw.FPDFPath_GetDrawMode(obj, mode, stroke):
+        raise ValueError("path paint")
+
+    def alpha(getter):
+        rgba = [C.c_uint() for _ in range(4)]
+        if not getter(obj, *rgba):
+            raise ValueError("unknown path colour")
+        return rgba[3].value
+
+    lines, fill = [], []
+    matrix, width = obj.get_matrix(), C.c_float()
+    if stroke.value and alpha(raw.FPDFPageObj_GetStrokeColor):
+        if not raw.FPDFPageObj_GetStrokeWidth(obj, width):
+            raise ValueError("unknown stroke width")
+        lines = list(_path_edges(obj))
+    # Translucent highlights do not establish that a label is hidden.
+    if after_text and mode.value and alpha(raw.FPDFPageObj_GetFillColor) == 255:
+        fill = list(_path_edges(obj, close_open=True))
+    return lines, fill, mode.value == raw.FPDF_FILLMODE_ALTERNATE, matrix, width.value
+
+
+def _paint_bounds(obj, raw):
+    """Exclude marks clipped away from the label. Complex masks need review."""
+    left, bottom, right, top = obj.get_bounds()
+    clip = raw.FPDFPageObj_GetClipPath(obj)
+    count = raw.FPDFClipPath_CountPaths(clip) if clip else 0
+    # This is only a broad-phase exclusion. Never infer exact coverage from
+    # the bounding box of a curved clip. Keep the extra work per path bounded.
+    for i in range(min(count, 8)):
+        n = raw.FPDFClipPath_CountPathSegments(clip, i)
+        if not 1 <= n <= 8:
+            continue
+        xs, ys = [], []
+        for j in range(n):
+            segment = raw.FPDFClipPath_GetPathSegment(clip, i, j)
+            x, y = C.c_float(), C.c_float()
+            if not segment or not raw.FPDFPathSegment_GetPoint(segment, x, y):
+                break
+            xs.append(x.value)
+            ys.append(y.value)
+        else:
+            left, bottom = max(left, min(xs)), max(bottom, min(ys))
+            right, top = min(right, max(xs)), min(top, max(ys))
+    return left, bottom, right, top
+
+
+def intersects(line, rect, matrix=None, width=0.):
     (x, y), (u, v) = line
     left, bottom, right, top = rect
+    # A line with unit normal n has transformed half-width w |M^T n| / 2.
+    # Keep the existing edge inset to exclude minor kerning intersections.
+    length = math.hypot(u-x, v-y)
+    nx = ny = radius = 0.
+    if matrix is not None and width > 0 and length:
+        nx, ny = (y-v)/length, (u-x)/length
+        radius = width * .5 * math.hypot(matrix.a*nx + matrix.b*ny,
+                                         matrix.c*nx + matrix.d*ny)
     first, last = 0., 1.
-    for pos, delta, low, high in [(x, u-x, left, right), (y, v-y, bottom, top)]:
-        pad = (high-low)*.16
+    for pos, delta, low, high, normal in [(x, u-x, left, right, nx), (y, v-y, bottom, top, ny)]:
+        pad = (high-low)*.16 - radius*abs(normal)
         low, high = low+pad, high-pad
         if abs(delta) < 1e-8:
             if not low < pos < high:
@@ -682,6 +750,30 @@ def intersects(line, rect):
         if last <= first:
             return False
     return (last-first)*((u-x)**2+(v-y)**2)**.5 > .25
+
+
+def _fill_over_text(edges, alternate, box):
+    """Sample the inner text box with the actual fill rule, including holes.
+
+    This is a candidate for review, not an assertion about individual glyphs.
+    Bounds alone would also flag hollow axes and frames.
+    """
+    left, bottom, right, top = box
+    hits = 0
+    for yf in (.24, .5, .76):
+        y = bottom + (top-bottom)*yf
+        winding = [0, 0, 0]
+        for (x0, y0), (x1, y1) in edges:
+            if (y0 > y) == (y1 > y):
+                continue
+            x = x0 + (y-y0)*(x1-x0)/(y1-y0)
+            for index, xf in enumerate((.18, .5, .82)):
+                if x > left + (right-left)*xf:
+                    winding[index] += 1 if y1 > y0 else -1
+        hits += sum(bool(n % 2 if alternate else n) for n in winding)
+        if hits >= 2:
+            return True
+    return False
 
 
 def overlap(a, b):
@@ -750,6 +842,28 @@ def mark_preview(page, image, issues):
     return marked
 
 
+def review_user_units(data: bytes, page_count: int):
+    """PDFium returns default user-space dimensions without applying UserUnit.
+
+    Read page dictionaries once per document. Do not guess physical dimensions
+    when the parsers disagree or a page supplies an invalid scale.
+    """
+    units = [None] * page_count
+    try:
+        from pypdf import PdfReader
+        with PdfReader(io.BytesIO(data), strict=False) as reader:
+            if len(reader.pages) != page_count:
+                return units
+            for i, page in enumerate(reader.pages):
+                value = page['/UserUnit'] if '/UserUnit' in page else 1.
+                if isinstance(value, (int, float)) and math.isfinite(value) and 0 < value <= 75000:
+                    units[i] = float(value)
+    except Exception:
+        # Geometry checks still work in native coordinates.
+        return [None] * page_count
+    return units
+
+
 def review_page_preview(data: bytes, index: int, min_pt: float) -> dict:
     """Render one bounded, transient page only on user request. Never embed it in reports."""
     if type(index) is not int or not 0 <= index < 60:
@@ -763,24 +877,29 @@ def review_page_preview(data: bytes, index: int, min_pt: float) -> dict:
         try:
             with closing(doc[index]) as page:
                 _page_info(page, index)
-                report = inspect_final_page(page, index+1, min_pt=min_pt)
+                report = inspect_final_page(page, index+1, min_pt=min_pt,
+                                            user_unit=review_user_units(data, len(doc))[index])
                 size = max(page.get_size())
                 with closing(page.render(scale=min(3., 2100/size))) as bitmap:
                     image = bitmap.to_pil()
                     boxes = list(_review_boxes(page, image.width, image.height, report['candidates']))
                     buffer = io.BytesIO()
                     image.save(buffer, format='PNG')
-                    return dict(page=index+1, boxes=boxes,
+                    smallest = report['smallest_bounds_pt']
+                    target = [dict(code="small-text", bounds_pt=smallest)] if smallest else []
+                    return dict(page=index+1, boxes=boxes, source_sha256=hashlib.sha256(data).hexdigest(),
+                                smallest_box=next(_review_boxes(page, image.width, image.height, target), None),
                                 png=base64.b64encode(buffer.getvalue()).decode('ascii'))
         except pdf.PdfiumError as exc:
             raise ValueError('Could not preview this PDF page.') from exc
 
 
-def inspect_final_page(page, number, preview=None, min_pt=8.):
+def inspect_final_page(page, number, preview=None, min_pt=8., user_unit=1.):
     """Inspect visible native text and line geometry without extracting text content."""
     pdf, raw = _engine()
     texts, paths, issues = [], [], []
-    skipped = bitmaps = segments = comparisons = 0
+    skipped = int(user_unit is None)
+    bitmaps = segments = comparisons = 0
     for i, obj in enumerate(page.get_objects(max_depth=1)):
         if i >= 30000 or segments > 80000:
             skipped += 1
@@ -797,18 +916,20 @@ def inspect_final_page(page, number, preview=None, min_pt=8.):
                 # The second basis vector is the transformed type height.
                 matrix, em = obj.get_matrix(), C.c_float()
                 size = None
-                if raw.FPDFTextObj_GetFontSize(obj, em):
-                    pts = em.value * math.hypot(matrix.c, matrix.d)
+                if user_unit is not None and raw.FPDFTextObj_GetFontSize(obj, em):
+                    pts = em.value * math.hypot(matrix.c, matrix.d) * user_unit
                     if math.isfinite(pts) and pts > 0:
                         size = pts
                 if size is None:
                     skipped += 1
                 texts.append((i, bounds, size))
             elif obj.type == raw.FPDF_PAGEOBJ_PATH:
-                lines = list(strokes(obj))
-                if lines:
-                    paths.append((i, lines))
-                    segments += len(lines)
+                lines, fill, alternate, matrix, width = _review_path(obj, after_text=bool(texts))
+                if lines or fill:
+                    box = _paint_bounds(obj, raw)
+                    if box[0] <= box[2] and box[1] <= box[3]:
+                        paths.append((i, lines, fill, alternate, matrix, width, box))
+                    segments += len(lines) + len(fill)
             elif obj.type == raw.FPDF_PAGEOBJ_IMAGE:
                 bitmaps += 1
             else:
@@ -816,12 +937,22 @@ def inspect_final_page(page, number, preview=None, min_pt=8.):
         except (ValueError, pdf.PdfiumError):
             skipped += 1
     for i, bounds, _ in texts:
-        for j, lines in paths:
-            comparisons += len(lines)
+        for j, lines, fill, alternate, matrix, width, box in paths:
+            comparisons += 1
             if comparisons > 2000000:
                 break
-            if any(intersects(line, bounds) for line in lines):
-                issues.append(dict(code="text-stroke", text_object=i, path_object=j, bounds_pt=list(bounds)))
+            if (not lines and j <= i) or (box[2] < bounds[0] or box[3] < bounds[1] or
+                                         box[0] > bounds[2] or box[1] > bounds[3]):
+                continue
+            comparisons += len(lines) + (3*len(fill) if j > i else 0)
+            if comparisons > 2000000:
+                break
+            # Only later fills can paint over text. Earlier strokes can still
+            # interfere visually with a label, so keep checking crossings.
+            covered = j > i and fill and _fill_over_text(fill, alternate, bounds)
+            if covered or any(intersects(line, bounds, matrix, width) for line in lines):
+                issues.append(dict(code="text-overpaint" if covered else "text-stroke",
+                                   text_object=i, path_object=j, bounds_pt=list(bounds)))
                 if len(issues) >= 500:
                     break
         if comparisons > 2000000 or len(issues) >= 500:
@@ -851,9 +982,15 @@ def inspect_final_page(page, number, preview=None, min_pt=8.):
                         mark_preview(page, image, issues).save(f, format="PNG")
             finally:
                 bitmap.close()
-    smallest = min((pt for _, _, pt in texts if pt is not None), default=None)
-    return dict(page=number, native_text=len(texts), stroked_paths=len(paths),
-                smallest_pt=round(smallest, 4) if smallest is not None else None,
+    smallest = min((item for item in texts if item[2] is not None), key=lambda r: r[2], default=None)
+    # PDFium's displayed dimensions already include the crop and page rotation.
+    # Keep object bounds in native coordinates for FPDF_PageToDevice.
+    w, h = page.get_size()
+    return dict(page=number, native_text=len(texts), stroked_paths=sum(bool(p[1]) for p in paths),
+                user_unit=user_unit, width_pt=w*user_unit if user_unit else None,
+                height_pt=h*user_unit if user_unit else None,
+                smallest_pt=round(smallest[2], 4) if smallest else None,
+                smallest_bounds_pt=list(smallest[1]) if smallest else None,
                 images=bitmaps, skipped=skipped, candidates=issues, diagnostic=diagnostic,
                 coverage="unavailable" if not texts else "partial" if skipped or bitmaps else "native",
                 result="review" if issues else "manual" if skipped or bitmaps or not texts else "no_candidate")
@@ -867,14 +1004,15 @@ def review_pdf(data: bytes, min_pt: float) -> dict:
     with _LOCK, _open(data) as doc:
         if len(doc) > 60:
             raise ValueError('Review up to 60 PDF pages at a time.')
+        units = review_user_units(data, len(doc))
         pages = []
         for n in range(len(doc)):
             try:
                 with closing(doc[n]) as page:
-                    info = _page_info(page, n)
-                    report = inspect_final_page(page, n + 1, min_pt=min_pt)
-                    report.update(width_pt=info['widthPt'], height_pt=info['heightPt'])
+                    _page_info(page, n)
+                    report = inspect_final_page(page, n + 1, min_pt=min_pt, user_unit=units[n])
                     pages.append(report)
             except pdf.PdfiumError as exc:
                 raise ValueError('Could not review this PDF page.') from exc
-    return dict(schema='figure-studio-pdf-review/1', min_pt=min_pt, pages=pages)
+    return dict(schema='figure-studio-pdf-review/1', min_pt=min_pt,
+                source_sha256=hashlib.sha256(data).hexdigest(), pages=pages)

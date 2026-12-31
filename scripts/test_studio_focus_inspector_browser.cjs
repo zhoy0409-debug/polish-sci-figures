@@ -50,17 +50,42 @@ fs.mkdirSync(folder,{recursive:true});
  assert(sized.state.panels['panel-0'].markStyle.pointScale>1);
  await click('#focusSource');await $('#editableData input[data-row="5"]').waitFor();await shot('source');
  await click('#drawerBack');await click('#commandSearch');
- for(const [id,word] of [['marks','把点变大'],['axes','统一Y轴'],['chart-variants','散点'],['stat-annotation','加显著性星号'],['stat-annotation','显著性横线'],['stat-annotation','P 值保留三位'],['layout','拼成两排'],['print-figure','把图存成PDF'],['data-table','原数据在哪'],['history-undo','恢复上一步'],['panel-label','加ABC'],['annotations','如何画虚线'],['focus-canvas','只看画布']]){
+ for(const [id,word] of [['marks','把点变大'],['axes','统一Y轴'],['chart-variants','散点'],['stat-annotation','统计星号'],['chart-variants','换图表类型'],['chart-variants','用同一份数据换图'],['stat-annotation','加显著性星号'],['stat-annotation','显著性横线'],['stat-annotation','P 值保留三位'],['layout','拼成两排'],['print-figure','把图存成PDF'],['data-table','原数据在哪'],['history-undo','恢复上一步'],['panel-label','加ABC'],['annotations','如何画虚线'],['focus-canvas','只看画布']]){
    await $('#commandQuery').fill(word);
    assert.equal(await $('#commandDialog button[id^=command-]').getAttribute('id'),'command-'+id,word);
  }
  await $('#commandQuery').fill('');await p.keyboard.press('Escape');
  const beforePreview=await H.save(p);
- for(const q of ['改成 85 mm','width 8.5 cm']){
+ await search('换图表类型');
+ const tiles=p.locator('#candidates .view-tile');
+ assert.equal(await tiles.count(),5);
+ for(const tile of await tiles.all()){
+   const box=await tile.boundingBox();assert(box.y>0&&box.y+box.height<=720);
+   assert.equal(await tile.locator('svg').count(),1);
+ }
+ const originalChart=await $('#artboard').innerText();
+ const boxPlot=$('#candidates [data-view="box_raw_points"]');
+ await boxPlot.hover();await p.waitForTimeout(150);
+ assert.equal(await $('#artboard').innerText(),originalChart);
+ assert.equal(await $('#literaturePreviewDialog').isVisible(),false);
+ await boxPlot.click();await $('#applyLiteraturePreview:enabled').waitFor();
+ assert.match(await $('#literaturePreviewTitle').innerText(),/箱线图/);
+ await click('#closeLiteraturePreview');
+ assert.deepEqual((await H.save(p)).state,beforePreview.state);
+ await click('#drawerBack');
+ for(const term of ['换成箱型图','把散点改成箱线图']){
+   await search(term);await $('#applyLiteraturePreview:enabled').waitFor();
+   assert.match(await $('#literaturePreviewTitle').innerText(),/箱线图/);
+   await click('#closeLiteraturePreview');
+ }
+ for(const q of ['改成 85 mm','width 8.5 cm','单栏85mm']){
    await search(q);await $('#imageExportDialog').waitFor();
    assert.equal(Number(await $('#imageExportWidth').inputValue()),85);
    await p.keyboard.press('Escape');
  }
+ await search('双栏 183 mm');await $('#imageExportDialog').waitFor();
+ assert.equal(Number(await $('#imageExportWidth').inputValue()),183);
+ await p.keyboard.press('Escape');
  await click('#commandSearch');await $('#commandQuery').fill('比例尺 85 mm');
  assert.equal(await p.locator('#command-preview-width').count(),0);
  await $('#commandQuery').fill('宽度 3000 mm');

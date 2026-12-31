@@ -50,8 +50,24 @@
 #qualityPdfStatus{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 #qualityPdf{scroll-margin-block-start:78px}
 #qualityWidth[aria-invalid=true]{border-color:var(--fs-text-primary)}
-#qualityPdf .quality-actions button{height:auto;white-space:normal}
+#qualityPdf .quality-actions button{height:auto;white-space:normal;padding:6px 9px;font-size:12px}
 #qualityPdfRecheck{flex:1 0 100%}
+#qualityPdf .pdf-placement{margin-block:12px 8px}
+#qualityPdf .pdf-placement label{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:7px;font-weight:600}
+#qualityPdfWidth{width:96px;min-width:0;text-align:end;font-variant-numeric:tabular-nums}
+#qualityPdfWidth[aria-invalid=true]{outline:2px solid #ca781b}
+#qualityPdf .pdf-sizes,#qualityPdf .pdf-page-actions{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+#qualityPdf .pdf-sizes button,#qualityPdf .pdf-page-actions button{height:auto;min-height:30px;white-space:normal;font-size:12px;padding:5px 9px;border-radius:8px}
+#qualityPdf .pdf-sizes button[aria-pressed=true]{border-color:var(--fs-accent);color:var(--fs-accent-text);background:var(--fs-surface-2)}
+#qualityPdf .pdf-page-card{display:grid;gap:8px;margin:8px 0;padding:11px 12px;border:1px solid var(--fs-stroke-subtle);border-radius:12px;background:var(--fs-surface-2);font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#qualityPdf .pdf-page-card p{margin:0;line-height:1.5}
+.pdf-type-sizes{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px}
+.pdf-type-sizes small,.pdf-type-sizes b{display:block}
+.pdf-type-sizes small{font-size:12px;color:var(--fs-text-secondary)}
+.pdf-type-sizes b{font-size:18px;line-height:1.35}
+.pdf-type-sizes .pdf-arrow{color:var(--fs-text-secondary)}
+.pdf-type-sizes .pdf-type-low b{text-decoration:underline;text-decoration-color:#ca781b;text-underline-offset:4px}
+#qualityPdf .pdf-size-warning{padding-inline-start:9px;border-inline-start:3px solid #ca781b;font-size:12px}
 #imageExportDialog .image-export-dimensions input{font-variant-numeric:tabular-nums}
 @media(max-height:640px){
   #imageExportDialog{padding:14px}
@@ -115,7 +131,7 @@
 #qualityUseProject{color:var(--fs-accent);font-size:12px}
 #pdfFindingViewer{box-sizing:border-box;width:min(94vw,930px);max-height:94vh;padding:16px 20px;border:1px solid var(--fs-surface-outline);border-radius:16px;background:var(--fs-inspector-bg);color:var(--fs-text-primary)}
 #pdfFindingViewer::backdrop{background:#091a2c70}
-#pdfFindingViewer>div:not(.pdf-review-viewport){display:flex;align-items:center;justify-content:space-between;gap:10px}
+#pdfFindingViewer>div:not(.pdf-review-viewport){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 #pdfFindingViewer p{font-size:14px;font-weight:600;margin:0}
 .pdf-review-viewport{overflow:auto;max-height:calc(90vh - 146px);margin:12px 0;background:#fff;border-radius:6px}
 .pdf-review-paper{position:relative}

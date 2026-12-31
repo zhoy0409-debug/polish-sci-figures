@@ -66,6 +66,7 @@ const StudioDataSources=(()=>{
    if(c.hidden)labels.push(c.hidden==='exclude'?t('排除隐藏行','Hidden rows excluded'):t('包含隐藏行','Hidden rows included'));
    for(const [col,mode] of Object.entries(c.ids||{}))labels.push(t('第 ','Column ')+col+t(' 列','')+' '+(mode==='display'?t('显示值','displayed'):t('原值','stored')));
    if(c.formulas)labels.push(t('已核对公式缓存','Verified formula cache'));
+   if(c.percent==='stored')labels.push(t('百分比使用存储值','Stored percentage values'));
   }
   if(source.edited)labels.push(text.edited());
   labels.push('SHA-256 '+String(source.sha256||'').slice(0,12));

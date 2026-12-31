@@ -19,6 +19,11 @@ def summary(result, destination=None):
     for warning in result.get('workbook_warnings', []):
         yield f"[WORKBOOK REVIEW] {warning}"
     pending = list(profile['confirmation_needed'])
+    if 'ambiguous_id' in pending and profile.get('unit_issue'):
+        pending.remove('ambiguous_id')
+        problem = profile['unit_issue']
+        lines = ', '.join(str(i + 1) for i in dict.fromkeys((problem['first'], problem['row'])))
+        yield f"Check unit IDs in imported table row(s) {lines} for surrounding spaces or invisible characters. No records were merged."
     if 'binary_continuous_conflict' in pending:
         pending.remove('binary_continuous_conflict')
         yield "Only 0/1 values were found. Check the outcome column or choose a binary analysis instead of continuous comparisons."
@@ -46,14 +51,47 @@ def summary(result, destination=None):
         if not destination:
             yield "Add --out NEW_DIRECTORY to render editable previews."
         elif any(c['renderer_status'] == 'rendered' for c in candidates):
-            yield f"Open: {Path(destination) / 'figure-discovery.html'}"
+            if result.get('project'):
+                yield f"Open project / 打开工程: {Path(destination) / result['project']['file']}"
+                if result['project']['linked_views']:
+                    yield f"Linked views / 联动图: {result['project']['linked_views']}"
+            yield f"Browser preview / 网页预览: {Path(destination) / 'figure-discovery.html'}"
         else:
             yield "No preview rendered. Review the table and renderer requirements."
     if destination:
         yield f"Report: {Path(destination) / 'discovery.json'}"
 
 
+def discovery_project(rows, declarations, panels, link_views):
+    from figure_studio import digest
+    # Identical values do not imply the same project: role and design changes
+    # must not inherit another analysis's autosave or reviewer log.
+    identity = {'rows': rows, 'declarations': declarations,
+                'views': [p['name'] for p in panels], 'link_views': link_views}
+    key = digest(json.dumps(identity, ensure_ascii=False, sort_keys=True).encode())[:20]
+    states = {p['id']: {'variant': p['initialVariant'], 'edits': {}} for p in panels}
+    if link_views:
+        # All panels are from this one import. Do not equate a projection
+        # with the full table, or link merely by matching file name or size.
+        for i, panel in enumerate(panels):
+            if 'dataLink' in states[panel['id']]:
+                continue
+            table = panel['table']
+            same = [other for other in panels[i:] if table.get('sha256')
+                    and table['sha256'] == other['table'].get('sha256')
+                    and table['rows'] == other['table']['rows']]
+            if len(same) > 1:
+                for item in same:
+                    states[item['id']]['dataLink'] = f'table-{key}-{i}'
+    state = {'order': list(states), 'columns': min(2, len(states)), 'gap': 12, 'panels': states}
+    return {'schema': 'figure-studio/1', 'id': key, 'title': 'Figure Discovery',
+            'panels': panels, 'initialState': state}
+
+
 def command(args):
+    link_views = bool(getattr(args, 'link_views', False))
+    if link_views and not args.out:
+        raise ValueError('--link-views requires --out NEW_DIRECTORY')
     sys.path.insert(0,str(ROOT));from sci_figures import read_table, excel_warnings
     frame=read_table(Path(args.input),args.sheet,preserve_text=True,excel_options_file=getattr(args,'excel_options',None)).fillna('')
     rows=[list(map(str,frame.columns)),*frame.astype(str).values.tolist()]
@@ -68,7 +106,7 @@ def command(args):
         dest.mkdir(parents=True)
         sys.path.insert(0,str(ROOT/'skills/polish-sci-figures/scripts'))
         from studio_server import regenerate
-        from figure_studio import write_html, digest
+        from figure_studio import write_html, write_project
         panels=[]
         for candidate in result['candidates']:
             try:
@@ -79,9 +117,13 @@ def command(args):
                 candidate['renderer_status']='rendered';panels.append(panel)
             except (ValueError,KeyError,TypeError):candidate['renderer_status']='contract_rejected'
         if panels:
-            # Use the existing project/state contract, preserving normal editing and undo.
-            project={'schema':'figure-studio/1','id':digest(json.dumps(rows).encode())[:20],'title':'Figure Discovery','panels':panels,'initialState':{'order':[p['id'] for p in panels],'columns':min(2,len(panels)),'gap':12,'panels':{p['id']:{'variant':p['initialVariant'],'edits':{}} for p in panels}}}
+            project = discovery_project(rows, declarations, panels, link_views)
+            filename = 'figure-discovery.project.json'
+            write_project(project, dest / filename)
             write_html(project,dest/'figure-discovery.html')
+            states = project['initialState']['panels']
+            result['project'] = {'file': filename, 'id': project['id'],
+                                 'linked_views': sum('dataLink' in v for v in states.values())}
         (dest/'discovery.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
     if args.json:
         print(json.dumps(result,ensure_ascii=False,indent=2))

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v1.21.0 — Figure Studio 0.17.0
+
+- Import Excel, CSV or TSV on the blank canvas, or paste cells with headers. Expand study design settings when needed. Restore the previous source after a failed replacement.
+- Review invisible ID differences and mixed percentage formats before plotting. Check complete pairs and trace individual points to verified Excel cells.
+- Click a thumbnail to preview a chart without changing the project. Apply or cancel explicitly. Search for a box plot, statistical stars or a single-column width in mm.
+- Estimate PDF type size at the intended placement width and locate text potentially covered by later fills or strokes. Review crops, outlined text and images visually.
+- Distinguish main, supplementary and Extended Data figures. Compare linked sentences between revisions. Reopen the discovery project or opt into linking compatible views from one run with --link-views.
+
 ## v1.20.0 — Figure Studio 0.16.0
 
 - Set paired column roles in table headers. Preview signed changes, reverse the contrast or isolate incomplete records. Check each new worksheet separately and trace flagged values to Excel cells when original coordinates are available.

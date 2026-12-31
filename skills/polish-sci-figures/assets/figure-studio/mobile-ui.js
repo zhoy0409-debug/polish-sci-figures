@@ -146,7 +146,9 @@ const StudioMobileUI = (() => {
     function refresh(){
       if(destroyed)return;
       const next=media.matches;
-      if(enabled!==next){resetGesture('viewport-change');enabled=next;body.classList.toggle('studio-mobile',enabled);tab='canvas';}
+      if(enabled!==next){resetGesture('viewport-change');enabled=next;body.classList.toggle('studio-mobile',enabled);
+        tab=enabled&&body.classList.contains('chart-preview-open')?'adjustments':'canvas';
+      }
       for(const item of localized){if(item.attribute)item.node.setAttribute(item.attribute,T(item.key));else item.node.textContent=T(item.key);}
       hint.textContent=T(session.mode==='pan'?'单指移动画布，双指缩放':'单指选择或编辑，双指移动和缩放');
       updateRegions();

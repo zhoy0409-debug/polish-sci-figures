@@ -204,7 +204,8 @@
     const advanced=node('details'),advancedTitle=node('summary',t('字号与线宽阈值','Text & stroke thresholds'));
     advanced.id='qualityAdvanced';advanced.append(advancedTitle,form,note);
     section.append(heading,previewBar,workflow,primary,status,firstFigureActions,results,advanced,actions,handoff,layouts,collaboration);doc.body.append(section);
-    const refreshPdf=mountPdfReview({host,node,t,advanced,activeSettings});
+    const refreshPdf=mountPdfReview({host,node,t,advanced,activeSettings,
+      currentWidth:()=>selectedOutput()?.widthMm??host.currentOutput?.()?.widthMm??host.keptProfile?.()?.widthMm});
     const captions=host.captionPanels&&typeof StudioFigureCaption!=='undefined'?StudioFigureCaption.mount(host):null;
     if(captions)layouts.before(captions.element);
     if(host.planning){
@@ -657,6 +658,7 @@
         width.min=saved?'1':'20';
         if(saved)format.value=saved.format;
         if((doc.activeElement!==width&&!widthError)||force)width.value=String(+(saved?.widthMm??out.widthMm).toFixed(3));
+        refreshPdf.syncWidth?.();
         describe();
       };
       function plan(profile,widthMm,dpi){
@@ -689,6 +691,7 @@
           if(w!==returnScope.widthMm){
             returnScope.widthMm=w;
             delete returnScope.heightMm;
+            refreshPdf.syncWidth?.();
             describe();scanFigure(returnScope);
           }
           return;
@@ -1018,7 +1021,15 @@
   }
   // A file review is independent of the open canvas. Never mark a project or
   // export as checked on the basis of a separately chosen document.
-  function mountPdfReview({host,node,t,advanced,activeSettings}){
+  function pdfPlacement(page,targetMm,minPt){
+    const sourceMm=Number.isFinite(page.width_pt)&&page.width_pt>0?page.width_pt*25.4/72:null;
+    const ratio=sourceMm===null?null:targetMm===null?1:targetMm/sourceMm;
+    const size=page.smallest_pt==null||ratio===null?null:page.smallest_pt*ratio;
+    return {page:page.page,source_width_mm:sourceMm,placed_width_mm:targetMm??sourceMm,
+      ratio,original_min_pt:page.smallest_pt,estimated_min_pt:size,
+      below_minimum:size===null?null:size<minPt-.005};
+  }
+  function mountPdfReview({host,node,t,advanced,activeSettings,currentWidth}){
     const box=node('details');box.id='qualityPdf';
     box.append(node('summary',t('复检成品 PDF','Review a final PDF')));
     advanced.before(box);
@@ -1036,7 +1047,36 @@
     for(const button of [choose,recheck,save,clear])button.type='button';
     controls.append(recheck,choose,save,clear);save.hidden=clear.hidden=recheck.hidden=true;
     box.append(node('p',t('仅在本机读取 · 最多 20 MB、60 页 · 不更改工程','On-device only · Up to 20 MB and 60 pages · Project unchanged'),'quality-note'),input,controls,line,result);
-    let report=null,name='',sourceFile=null,checkedProfile=null;
+    let report=null,name='',sourceFile=null,checkedProfile=null,checkedAt=null;
+    // Width only changes a projection of the measured PDF. It never resizes
+    // the figure or invalidates the original file's geometry.
+    const sizing=node('div',null,'pdf-placement'),caption=node('label',t('刊登宽度（mm）','Placed width (mm)'));
+    const width=node('input'),options=node('div',null,'pdf-sizes'),hint=node('p',null,'quality-note');
+    Object.assign(width,{id:'qualityPdfWidth',type:'number',min:'1',max:'2000',step:'any'});
+    caption.htmlFor=width.id;caption.append(width);
+    const follow=node('button',t('跟随画布','Follow canvas')),original=node('button',t('原页尺寸','Original size'));
+    const presetWidths=[89,183];
+    const presets=presetWidths.map(value=>{
+      const b=node('button',value+' mm');
+      b.onclick=()=>setWidth('custom',value);
+      return b;
+    });
+    options.append(follow,...presets,original);
+    for(const b of options.children)b.type='button';
+    sizing.append(caption,options,hint);sizing.hidden=true;line.before(sizing);
+    let widthMode='canvas';
+    const activeWidth=()=>widthMode==='original'?null:width.valueAsNumber;
+    const validWidth=()=>widthMode==='original'||(Number.isFinite(activeWidth())&&activeWidth()>=1&&activeWidth()<=2000);
+    const autoWidth=()=>{const n=currentWidth();return Number.isFinite(n)&&n>=1&&n<=2000?+n.toFixed(3):null;};
+    function setWidth(mode,mm){
+      const selected=mode==='canvas'?autoWidth():mm;
+      widthMode=mode==='canvas'&&!selected?'original':mode;
+      width.value=widthMode==='original'?'':String(selected);
+      paint();
+    }
+    width.oninput=()=>{widthMode='custom';paint();};
+    follow.onclick=()=>setWidth('canvas');
+    original.onclick=()=>setWidth('original');
     // The PDF is local and independent of canvas edits. Only its review
     // criteria can invalidate the findings, including while a scan is in flight.
     const profileKey=()=>JSON.stringify(host.keptProfile?.()||null);
@@ -1047,28 +1087,31 @@
       return report&&minPt!==null&&minPt===report.min_pt&&checkedProfile===profileKey();
     }
     // Preview data lives only in this dialog, never in the project or the JSON report.
-    async function locate(start,labels){
+    async function locate(start,labels,mode='findings'){
       const owner=report,file=sourceFile;
       if(!owner||!file||!host.previewReviewedPage)return;
-      const all=owner.pages.flatMap(page=>page.candidates.map((issue,index)=>({page,issue,index})));
+      const findings=mode==='findings',minimum=mode==='minimum';
+      const all=findings?owner.pages.flatMap(page=>page.candidates.map((issue,index)=>({page,issue,index}))):
+        owner.pages.map(page=>({page}));
       const viewer=node('dialog'),header=node('div'),notice=node('p'),bar=node('div'),viewport=node('div'),paper=node('div'),frame=node('div');
-      const close=node('button',t('关闭','Close')),prev=node('button',t('上一处','Previous')),next=node('button',t('下一处','Next')),zoom=node('button');
+      const close=node('button',t('关闭','Close')),zoom=node('button');
+      const prev=node('button',findings?t('上一处','Previous'):t('上一页','Previous page'));
+      const next=node('button',findings?t('下一处','Next'):t('下一页','Next page'));
       for(const b of [close,prev,next,zoom])b.type='button';
-      viewer.id='pdfFindingViewer';viewer.setAttribute('aria-label',t('PDF 问题定位','PDF findings'));
+      viewer.id='pdfFindingViewer';viewer.setAttribute('aria-label',findings?t('PDF 问题定位','PDF findings'):t('成品 PDF 预览','Final PDF preview'));
       notice.setAttribute('role','status');viewport.className='pdf-review-viewport';paper.className='pdf-review-paper';
       frame.className='pdf-review-rect';frame.hidden=true;header.append(notice,close);bar.append(prev,zoom,next);
       viewport.append(paper);viewer.append(header,viewport,bar);box.ownerDocument.body.append(viewer);
       let at=start,shown=null,detail=false,serial=0;
       function center(){
         if(!shown)return;
-        const rect=shown.boxes[all[at].index],img=paper.firstChild;
+        const rect=findings?shown.boxes[all[at].index]:minimum?shown.smallest:null,img=paper.firstChild;
         paper.style.width=detail?'220%':'100%';
         frame.hidden=!rect;
-        frame.classList.toggle('pdf-small',all[at].issue.code==='small-text');
+        frame.classList.toggle('pdf-small',minimum||all[at].issue?.code==='small-text');
         zoom.textContent=detail?t('整页','Fit width'):t('放大查看','Zoom in');
-        zoom.disabled=!rect;
+        zoom.disabled=false;
         if(!rect){
-          notice.textContent+=' · '+t('标记在页外，请查看原件','Off page. Check the original.');
           viewport.scrollTop=viewport.scrollLeft=0;return;
         }
         const [x,y,r,b]=rect,W=img.naturalWidth,H=img.naturalHeight;
@@ -1079,7 +1122,10 @@
       async function show(index){
         const token=++serial;at=index;
         prev.disabled=next.disabled=zoom.disabled=true;
-        const {page,issue}=all[at],title=t('第 '+page.page+' 页','Page '+page.page)+' · '+labels[issue.code]+' · '+(at+1)+' / '+all.length;
+        const {page,issue}=all[at];
+        const subject=findings?labels[issue.code]:minimum&&page.smallest_pt!=null?
+          t('最小字号 ','Smallest text ')+page.smallest_pt+' pt':t('成品预览','Final page');
+        const title=t('第 '+page.page+' 页','Page '+page.page)+' · '+subject+' · '+(at+1)+' / '+all.length;
         notice.textContent=title;frame.hidden=true;
         let valid=()=>viewer.open&&report===owner&&token===serial;
         try{
@@ -1087,12 +1133,14 @@
             shown=null;paper.replaceChildren();notice.textContent=title+' · '+t('载入中…','Loading…');
             const pageData=await host.previewReviewedPage(file,owner.min_pt,page.page-1);
             if(!valid())return;
-            if(pageData.page!==page.page||pageData.boxes.length!==page.candidates.length)throw Error();
+            if(pageData.page!==page.page||pageData.boxes.length!==page.candidates.length||
+               (owner.source_sha256&&owner.source_sha256!==pageData.source_sha256))throw Error();
             const img=node('img');img.alt=t('成品页预览','Final page preview');img.src='data:image/png;base64,'+pageData.png;
             await img.decode();if(!valid())return;
-            shown={page:pageData.page,boxes:pageData.boxes};paper.replaceChildren(img,frame);
+            shown={page:pageData.page,boxes:pageData.boxes,smallest:pageData.smallest_box};paper.replaceChildren(img,frame);
           }
-          notice.textContent=title;center();
+          const offPage=findings?!shown.boxes[all[at].index]:minimum&&page.smallest_pt!=null&&!shown.smallest;
+          notice.textContent=title+(offPage?' · '+t('标记在页外，请查看原件','Off page. Check the original.'):'');center();
         }catch{if(valid())notice.textContent=title+' · '+t('预览不可用，请对照原件','Preview unavailable. Check the original.');}
         finally{if(valid()){prev.disabled=!at;next.disabled=at===all.length-1;}}
       }
@@ -1105,53 +1153,114 @@
       });
       viewer.showModal();show(start);
     }
+    // Rebuild only presentation rows. The width input retains focus and its
+    // in-progress decimal value while the user compares placement sizes.
+    const number=x=>String(+x.toFixed(2));
+    const cardText=(tag,text,cls)=>{const el=node(tag,null,cls);el.textContent=text;return el;};
     function paint(){
       if(!report)return;
       result.replaceChildren();
-      const minPt=currentThreshold(),stale=!currentReport(minPt);
-      save.hidden=save.disabled=stale;recheck.hidden=!stale;recheck.disabled=minPt===null;
-      line.classList.toggle('quality-warning',stale);
+      const minPt=currentThreshold(),stale=!currentReport(minPt),invalid=!validWidth();
+      const source=report.source_sha256?name+t(' · 文件版本 ',' · Revision ')+report.source_sha256.slice(0,8):name;
+      line.title=report.source_sha256?'SHA-256 · '+report.source_sha256:'';
+      save.hidden=save.disabled=stale||invalid;recheck.hidden=!stale;recheck.disabled=minPt===null;
+      line.classList.toggle('quality-warning',stale||invalid);
+      sizing.hidden=stale;
       if(stale){
-        line.textContent=name+' · '+(minPt===null?
+        line.textContent=source+' · '+(minPt===null?
           t('报告已过期。请先检查字号与线宽阈值。','Report out of date. Check the text and stroke thresholds.'):
           minPt===report.min_pt?
           t('期刊配置已更改，请重新检查。','Journal profile changed. Recheck the PDF.'):
           t('报告已过期，字号阈值 ','Report out of date. Text threshold ')+report.min_pt+' → '+minPt+' pt');
         return;
       }
+      const target=activeWidth(),projected=widthMode!=='original';
+      follow.setAttribute('aria-pressed',String(widthMode==='canvas'));
+      original.setAttribute('aria-pressed',String(!projected));
+      width.placeholder=t('原页','Original');
+      width.setAttribute('aria-invalid',String(invalid));
+      for(const [i,b] of presets.entries())b.setAttribute('aria-pressed',String(widthMode==='custom'&&presetWidths[i]===target));
+      hint.textContent=projected?
+        t('按整页等比缩放估算。裁切或局部放置请另核对。','Assumes proportional scaling of the full page. Check cropped placements separately.'):
+        t('只看 PDF 原页。输入宽度可预估缩放后的字号。','Original PDF only. Enter a width to estimate text after scaling.');
+      if(invalid){
+        line.textContent=t('请输入 1–2000 mm，或选择原页尺寸。','Enter 1–2000 mm or select Original size.');
+        return;
+      }
       const pages=report.pages,total=pages.reduce((n,p)=>n+p.candidates.length,0);
-      line.textContent=name+' · '+pages.length+t(' 页 · 字号阈值 ',' pages · Text threshold ')+report.min_pt+' pt · '+total+t(' 处待复核',' findings');
-      const labels={'small-text':t('字号偏小','Small text'),'page-clipping':t('超出页面','Outside page'),'text-overlap':t('文字可能重叠','Text overlap'),'text-stroke':t('线条可能穿字','Line across text')};
+      const estimates=pages.map(page=>pdfPlacement(page,target,minPt));
+      const small=projected?estimates.filter(v=>v.below_minimum).length:0;
+      const measured=!total&&pages.some(p=>p.coverage!=='native')?
+        t('部分内容需目视复核','Visual review needed'):
+        total+(total===1?t(' 处待复核',' finding'):t(' 处待复核',' findings'));
+      const scaleWarning=small+(small===1?t(' 页预计偏小',' page below threshold after scaling'):t(' 页预计偏小',' pages below threshold after scaling'));
+      line.textContent=source+' · '+pages.length+(pages.length===1?t(' 页',' page'):t(' 页',' pages'))+
+        t(' · 字号阈值 ',' · Text threshold ')+report.min_pt+' pt · '+
+        (small?(total?measured+' · ':'')+scaleWarning:measured);
+      const labels={'small-text':t('字号偏小','Small text'),'page-clipping':t('超出页面','Outside page'),'text-overlap':t('文字可能重叠','Text overlap'),'text-stroke':t('线条可能穿字','Line across text'),'text-overpaint':t('填充可能遮字','Fill may obscure text')};
       let offset=0;
-      for(const page of pages){
-        const counts={};
+      for(const [i,page] of pages.entries()){
+        const v=estimates[i],counts={},parts=[],card=node('div',null,'pdf-page-card');
+        const title=t('第 ','Page ')+page.page+t(' 页','');
+        card.append(cardText('strong',title+' · '+(v.source_width_mm===null?
+          t('无法核实原页尺寸','Page scale unavailable'):t('原页宽 ','Original width ')+number(v.source_width_mm)+' mm')));
+        if(page.smallest_pt!=null){
+          const sizes=node('div',null,'pdf-type-sizes');
+          function measure(label,pt,low){
+            const col=node('span');col.append(cardText('small',label),cardText('b',number(pt)+' pt'));
+            col.classList.toggle('pdf-type-low',low);
+            sizes.append(col);
+          }
+          measure(t('最小可测字号','Smallest measured text'),page.smallest_pt,page.smallest_pt<minPt-.005);
+          if(projected&&v.estimated_min_pt!==null){
+            sizes.append(cardText('span','→','pdf-arrow'));
+            measure(number(target)+t(' mm 时预计',' mm estimate'),v.estimated_min_pt,v.below_minimum);
+          }
+          card.append(sizes);
+          if(projected&&v.below_minimum){
+            card.append(cardText('p',t('预计低于 ','Estimated below ')+minPt+
+              t(' pt。可增大原稿字号或刊登宽度。',' pt. Increase source type size or placed width.'),'pdf-size-warning'));
+          }
+        }
         for(const item of page.candidates)counts[item.code]=(counts[item.code]||0)+1;
-        const row=node('p',null,'quality-note'),parts=[t('第 ','Page ')+page.page+t(' 页',' ')];
-        if(page.smallest_pt!=null)parts.push(t('最小可测字号 ','Smallest measured text ')+page.smallest_pt+' pt');
         for(const [code,count] of Object.entries(counts))parts.push((labels[code]||code)+' × '+count);
         if(page.coverage==='unavailable')parts.push(t('无可测文字，请目视复核','No measurable text. Check visually.'));
         else if(page.coverage==='partial')parts.push(t('仅部分可测','Partial coverage'));
-        else if(!page.candidates.length)parts.push(t('可测范围内未发现问题','No findings in measured content'));
-        row.textContent=parts.join(' · ');result.append(row);
-        if(host.previewReviewedPage&&page.candidates.length){
-          const start=offset,open=node('button',t('查看标记 · 第 '+page.page+' 页','Show findings · Page '+page.page));
-          open.type='button';open.onclick=()=>locate(start,labels);result.append(open);offset+=page.candidates.length;
+        else if(!page.candidates.length&&!(projected&&v.below_minimum))parts.push(t('原页可测范围内未发现问题','No findings in measured content on the original page'));
+        if(parts.length)card.append(cardText('p',parts.join(' · '),'quality-note'));
+        if(host.previewReviewedPage){
+          const start=offset,actions=node('div',null,'pdf-page-actions');
+          function action(label,index,mode){
+            const b=cardText('button',label);b.type='button';b.onclick=()=>locate(index,labels,mode);actions.append(b);
+          }
+          if(page.candidates.length)action(t('查看标记 · ','Show findings · ')+title,start,'findings');
+          if(projected&&v.below_minimum&&page.smallest_bounds_pt)action(t('定位最小字号','Locate smallest text'),i,'minimum');
+          action(t('查看成品','Preview page'),i,'pages');
+          card.append(actions);
         }
+        offset+=page.candidates.length;result.append(card);
       }
-      result.append(node('p',t('请对照原文件检查图片、转曲或旋转文字、字体、内部裁切、嵌套对象及自定义页面缩放。每页最多列出 500 处。','Check images, outlined or rotated text, fonts, internal clipping, nested objects and custom page scaling visually. Up to 500 findings per page.'),'quality-note'));
+      result.append(cardText('p',t('检查原页的字号、页边、文字重叠、描边和不透明填充。图片、转曲、旋转、嵌套、裁切、透明效果和自定义缩放请目视核对。每页最多 500 处。','Original-page checks cover type size, edges, overlaps, strokes and opaque fills. Inspect images, outlines, rotation, nesting, clipping, transparency and custom scaling visually. Up to 500 findings per page.'),'quality-note'));
     }
     function reset(){
-      report=null;name='';sourceFile=null;checkedProfile=null;input.value='';line.textContent='';result.replaceChildren();
-      line.classList.remove('quality-warning');save.hidden=clear.hidden=recheck.hidden=true;
+      report=null;name='';sourceFile=null;checkedProfile=null;checkedAt=null;input.value='';line.textContent='';line.title='';result.replaceChildren();
+      line.classList.remove('quality-warning');save.hidden=clear.hidden=recheck.hidden=sizing.hidden=true;
     }
     choose.onclick=()=>input.click();
     clear.onclick=()=>{reset();choose.focus();};
     save.onclick=()=>{
-      if(!currentReport(currentThreshold()))return paint();
-      host.download({...report,author:'a',createdAt:new Date().toISOString()},'figure-pdf-review.json');
+      if(!currentReport(currentThreshold())||!validWidth())return paint();
+      const profile=host.keptProfile?.(),target=activeWidth();
+      const placement={mode:widthMode,full_page:target!==null,target_width_mm:target,
+        profile_id:profile?.ruleId||null,profile_width_mm:profile?.widthMm??null,
+        pages:report.pages.map(page=>pdfPlacement(page,target,report.min_pt))};
+      const key=report.source_sha256?.slice(0,12)||'local';
+      const filename='figure-pdf-review-'+key+'-'+(target===null?'original':target+'mm')+'-'+report.min_pt+'pt.json';
+      host.download({...report,placement,checkedAt,source_bytes:sourceFile.size,author:'a',createdAt:new Date().toISOString()},filename);
     };
     async function check(file){
       if(!file||choose.disabled)return;
+      const followCanvas=file!==sourceFile||checkedProfile!==profileKey()||widthMode==='canvas';
       reset();
       if(!file.size||file.size>20000000){line.textContent=t('请选择不超过 20 MB 的非空 PDF。','Choose a nonempty PDF up to 20 MB.');return;}
       choose.disabled=true;
@@ -1160,13 +1269,17 @@
         checkedProfile=profileKey();
         line.textContent=t('正在本机检查 PDF…','Reviewing PDF locally…');
         report=await host.reviewPdf(file,minPt);
-        name=file.name;sourceFile=file;clear.hidden=false;paint();
+        checkedAt=new Date().toISOString();name=file.name;sourceFile=file;clear.hidden=false;
+        if(followCanvas)setWidth('canvas');else paint();
       }catch(error){
         reset();line.textContent=t('检查未完成。','Review incomplete. ')+error.message;
       }finally{choose.disabled=false;}
     }
     input.onchange=()=>check(input.files[0]);
     recheck.onclick=()=>check(sourceFile);
+    paint.syncWidth=()=>{
+      if(report&&widthMode==='canvas'&&autoWidth()!==activeWidth())setWidth('canvas');
+    };
     return paint;
   }
   return {mount,issueMessage,labelsByCode,basisText,reviewBasis,matchesOutput,reviewSummary,reviewText,attachReview,manualChecks};
