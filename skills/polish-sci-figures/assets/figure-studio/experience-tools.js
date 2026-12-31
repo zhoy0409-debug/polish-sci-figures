@@ -510,7 +510,7 @@ const StudioExperienceTools=(()=>{
         'data-table':['改数据','修改数据','编辑表格','看数据','看源表','原始数据','数据表','粘贴数据','edit data','edit table'],
         'figure-workbook':['源表','源数据','投稿材料','导出源数据','原始数据导出','导出excel','excel导出','导出表格','导出xlsx','source data','export excel','export data','export workbook'],
         'save-picture':['保存为图片','保存图片','存为图片','另存为图片','导出图片','图片另存为','export image','save picture'],
-        'swap-image':['换图','换图片','换一张图','换张图','替换这张图','替换图片','替换当前小图','replace image'],
+        'swap-image':['换图','换图片','换小图','换一张图','换张图','更换图','更换图片','更换小图','替换这张图','替换图片','替换当前小图','replace image','replace current panel'],
         'chart-variants':['换图型','换图形','换图表','切换图型','更换图型','change chart type'],
         'paper-figures':[...aliases['paper-figures'],'补充材料','补充图','supplementary figures'],
         'panel-templates':['组图','科研组图','组图模板','拼图模板','figure template'],
@@ -541,7 +541,11 @@ const StudioExperienceTools=(()=>{
         const pointSize=/^(?:调大|调小|放大|缩小|调整|设置|改变|修改)?(?:样本点|散点|圆点|点)(?:的)?(?:大小|尺寸)?$|^(?:pointsize|largerpoints|smallerpoints)$/.test(term)&&term!=='点'&&term!=='散点';
         function intent(value){
           if(pointColour)return 'marks';
-          if(/^(?:(?:用)?(?:同一份|同一|相同|当前|这份)数据)?(?:换|更换|切换|改|改变|修改)(?:图表类型|图表|图形|图型|图|图的类型)$|^(?:change|switch)charttype$/.test(value))return context.chart?'chart-variants':'discovery';
+          // “换图” replaces the current panel. Only a chart type or an
+          // explicit request to reuse the data selects another visualization.
+          const chartRequest=value.replace(/^用?(?:同一份|同一|相同|当前|这份)数据/,'');
+          if(/^(?:换|更换|切换|改|改变|修改)(?:图表类型|图表|图形|图型|图的类型)$|^(?:change|switch)charttype$/.test(chartRequest)||
+             (chartRequest!==value&&/^(?:换|更换|切换|改|改变|修改)图$/.test(chartRequest)))return context.chart?'chart-variants':'discovery';
           if(/^(?:统计|显著性|显著|差异)(?:学)?(?:显著性)?星号$|^(?:statistical|significance)stars?$/.test(value))return 'stat-annotation';
           if(/(?:显著性|差异|统计|比较|星号)(?:标注)?(?:横线|连线|括号|横杠)|(?:significance|statistical|comparison)(?:bar|line|bracket)s?|^p值(?:显示|保留|小数)/.test(value))return 'stat-annotation';
           if(/^(统一颜色|统一配色|改变配色|统一组别颜色)$/.test(value)&&context.chart)return 'palette';
