@@ -7,6 +7,7 @@
 - Select one panel and replace it in place with an image or PDF from the toolbar. Check both filenames after the change and undo to restore the original.
 - Cancelling, unreadable files and failed replacements leave the original intact. Locked panels remain protected. Use Import files for multiple files, tables and projects.
 - The context menu targets the panel under the pointer. Compact menus and toolbar controls fit smaller screens.
+- Fix reopening local JSON projects when WebKit loads a standalone HTML file directly.
 - Dragging dense figures skips unnecessary axis checks on unrelated elements while preserving checks on axes and anchored marks.
 
 ## v1.21.0 — Figure Studio 0.17.0

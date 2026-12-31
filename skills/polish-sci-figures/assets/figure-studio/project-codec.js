@@ -13,8 +13,9 @@
           result=new Blob([text],{type:'application/json'});
           if(result.size>limit){const error=Error('Project size limit');error.code='project_size_limit';throw error;}
         }else if(action==='parse'){
-          if(value.size>limit){const error=Error('Project size limit');error.code='project_size_limit';throw error;}
-          result=JSON.parse(await value.text());
+          const bytes=value instanceof ArrayBuffer;
+          if((bytes?value.byteLength:value.size)>limit){const error=Error('Project size limit');error.code='project_size_limit';throw error;}
+          result=JSON.parse(bytes?new TextDecoder().decode(value):await value.text());
         }else throw Error('Unsupported project operation');
         self.postMessage({ok:true,value:result});
       }catch(error){self.postMessage({ok:false,error:error.message,code:error.code||'project_processing_failed'});}
@@ -77,6 +78,16 @@
           worker.onmessageerror=()=>finish(false,Error('Project processing response could not be cloned'));
           signal?.addEventListener('abort',onAbort,{once:true});
           if(signal?.aborted){onAbort();return;}
+          // A file:// WebKit worker can receive a File but fail to read its bytes.
+          // Transfer ownership of the buffer and keep decoding and JSON parsing off the UI thread.
+          if(action==='parse'&&globalThis.location?.protocol==='file:'&&typeof value.arrayBuffer==='function'){
+            value.arrayBuffer().then(bytes=>{
+              if(finished)return;
+              if(bytes.byteLength!==value.size)throw Error('Incomplete project file');
+              worker.postMessage({action,value:bytes,limit},[bytes]);
+            }).catch(error=>finish(false,error));
+            return;
+          }
           // postMessage takes the immutable snapshot now, before this call
           // returns. Later edits cannot be marked as part of this download.
           worker.postMessage({action,value,limit});
